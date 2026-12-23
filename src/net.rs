@@ -9,7 +9,7 @@ use std::{
 use serde_json::Value;
 use ureq::{
     Agent, Proxy,
-    tls::{TlsConfig, TlsProvider},
+    tls::{RootCerts, TlsConfig, TlsProvider},
 };
 
 use crate::{
@@ -62,7 +62,9 @@ impl Http {
     pub fn new(proxy: Option<&str>) -> Result<Http> {
         let mut config = Agent::config_builder()
             .http_status_as_error(false)
-            .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).build())
+            .tls_config(
+                TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build(),
+            )
             .timeout_connect(Some(Duration::from_secs(10)));
         if let Some(p) = proxy.map(str::trim).filter(|p| !p.is_empty()) {
             config =
