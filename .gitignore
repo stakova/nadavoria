@@ -1,0 +1,23 @@
+# Secrets — never commit
+core/data/
+*.session.json
+session.json
+cookies*.txt
+*.cookies
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Builds / downloads
+dist/
+build/
+node_modules/
+shell/dist/
+
+# Local media used while testing
+*.webm
+*.m4a
+*.bin
