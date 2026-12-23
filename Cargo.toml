@@ -1,0 +1,35 @@
+[package]
+name = "nadavoria"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "software-renderer-systemfonts", "accessibility", "system-tray", "raw-window-handle-06"] }
+ureq = { version = "3.6", default-features = false, features = ["native-tls", "gzip", "json", "socks-proxy"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mkv", "isomp4", "aac", "opt-simd"] }
+symphonia-adapter-libopus = "0.3"
+cpal = "0.18"
+rtrb = "0.4"
+souvlaki = "0.9"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1_smol = "1"
+getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+[build-dependencies]
+slint-build = "1.19.1"
+winresource = "0.1"
+[dev-dependencies]
+tiny_http = "0.12"
+tempfile = "3"
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+[profile.dev.package."*"]
+opt-level = 2

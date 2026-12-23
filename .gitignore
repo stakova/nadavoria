@@ -23,3 +23,10 @@ shell/dist/
 *.webm
 *.m4a
 *.bin
+
+# Rust
+/target/
+!TESTDATA/tone.*
+
+# Agent scratch
+.superpowers/

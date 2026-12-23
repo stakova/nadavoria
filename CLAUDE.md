@@ -1,7 +1,7 @@
 # CLAUDE.md — Nadavoria
 
-Desktop music player for YouTube Music. The resolver prototype is done and verified; your job is
-to turn it into the full app.
+Desktop music player for YouTube Music: one native Rust process (Slint UI, no webview, no local
+server). `core/` is the Python prototype it was ported from, kept as a frozen reference.
 
 **Read `IMPLEMENTATION_SPEC.md` before touching code.** It holds the exact client descriptors,
 endpoints, parsing paths, format rules, edge cases and the milestone list. Do not re-derive
@@ -11,13 +11,19 @@ constants from memory.
 
 - Windows 11, Git Bash (MinGW64) — not WSL, not Linux. Use `/d/...` in shell, `D:/...` for
   anything a Windows binary consumes.
-- `python` is 3.14 (use `python`, not `python3`). Node 26 / npm 11, Go 1.27, Rust 1.98, ffmpeg
+- `python` is 3.14 (use `python`, not `python3`). Node 26 / npm 11, Go 1.27, Rust 1.100.1
+  (pinned in `rust-toolchain.toml`; libopus needs `cmake`), ffmpeg
   and ffprobe available on PATH.
 - Work in `D:/Tugas/Project/nadavoria`. Deliverables stay in the project; never write to Desktop.
 
 ## Layout
 
 ```
+src/                      the app; one module per concern, listed in the plan's File Structure
+ui/*.slint                the interface
+TESTDATA/                 recorded answers and test tones (no real media URLs)
+tests/live.rs             network suite, only with NADAVORIA_LIVE=1
+docs/superpowers/plans/   the implementation plan
 core/server.py            working resolver + Range proxy + HTTP API (extend this)
 core/account.py           signed-in layer: cookie import, SAPISIDHASH, account index, history ping
 core/smoke.py             resolver smoke matrix — run it first when something breaks
@@ -31,6 +37,17 @@ reference/                 read-only upstream Go clone (158 MB, gitignored; cons
 ```
 
 ## Run and verify
+
+```bash
+cd /d/Tugas/Project/nadavoria
+cargo test                                      # offline
+cargo clippy --all-targets -- -D warnings
+NADAVORIA_LIVE=1 cargo test --test live         # against YouTube
+cargo run --release -- --selftest               # resolver matrix: run first when something breaks
+cargo run --release                             # the app
+```
+
+The Python reference:
 
 ```bash
 cd /d/Tugas/Project/nadavoria/core
@@ -61,11 +78,11 @@ both are gitignored. Run with it set if the user keeps one outside the project, 
    Never log or commit a media URL; redact `url` fields in `TESTDATA/` fixtures.
 3. Implement resolver rules in spec §3.7 (last-byte check, expiry, 403 re-resolve, host failover,
    backoff) before building UI.
-4. Every endpoint goes through the loopback core on `127.0.0.1`; the frontend never talks to
-   youtube.com directly.
-5. Work milestone by milestone from spec §5. Commit after each. Run `python -m pytest` before
-   each commit; the live suite is gated on `NADAVORIA_LIVE=1`.
-6. When something breaks after a YouTube-side change, run `core/smoke.py` first: it prints which
+4. `src/ui/` never talks to YouTube itself (thumbnails aside): it goes through `player`,
+   `catalog`, `account`, `cache` and `lyrics`. No local port is opened.
+5. Work task by task from the plan. Commit after each. Run `cargo test` and clippy before each
+   commit; the live suite is gated on `NADAVORIA_LIVE=1`.
+6. When something breaks after a YouTube-side change, run `nadavoria --selftest` first: it prints which
    client answered, the chosen itag/bitrate, and whether the last-byte check passed.
 7. Account layer: `core/account.py`. Audio stays anonymous (VISIONOS/IOS) even when signed in;
    the session only powers signed catalog calls and history reports

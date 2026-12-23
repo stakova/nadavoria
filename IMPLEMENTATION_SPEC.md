@@ -306,20 +306,14 @@ history ping carry the session.
 
 ## 4. Target architecture
 
-Keep two processes. The shell is replaceable; the resolver is the fragile part and stays isolated.
+**Decided 2026-12-24: one native Rust process.** No webview, no sidecar, no local HTTP server.
+Measured idle, a Slint window took 6.9 MB in one process against 101 MB in seven for WebView2.
+The plan is `docs/superpowers/plans/2026-12-24-nadavoria-native-rust.md`; its "Departures from the spec" table wins
+over §4–§6 and §8 below, which stay as the feature list. §3 is binding as written.
 
-```
-nadavoria/
-  core/                    sidecar (Python 3.14 stdlib, or port to Rust/Go later)
-    server.py              HTTP API + Range proxy + resolver (extend the existing file)
-    resolver/              extract functions out of server.py when it grows
-    tests/                 pytest unit tests against recorded fixtures
-  shell/                   desktop app (pick one: Tauri v2 preferred, Electron acceptable)
-  web/                     shared frontend assets
-  TESTDATA/                recorded anonymous player answers (redact URLs)
-  RESEARCH.md              background analysis
-  IMPLEMENTATION_SPEC.md   this file
-```
+- §4.1 no longer applies: no port is opened.
+- §4.2 routes became Rust functions (`catalog`, `account`, `resolver`, `cache`, `lyrics`).
+- §4.3 `<audio>`, browser storage and `mediaSession` became the cpal engine, JSON files and SMTC.
 
 ### 4.1 Security of the sidecar
 
@@ -387,6 +381,8 @@ Shell choice guidance:
 
 ## 5. Milestones (execute in order, commit after each)
 
+> Superseded by the tasks of the native plan (§4). Kept for the acceptance criteria.
+
 > Account layer status: `core/account.py` already implements cookie sign-in (SAPISIDHASH),
 > account verification, `report_play` (videostatsPlaybackUrl ping) and `recent_history`.
 > `core/selftest_auth.py` passes offline. The signed-in **live** check needs the user's
@@ -452,6 +448,9 @@ Shell choice guidance:
 
 ## 6. Testing strategy
 
+> Now `cargo test` offline, `NADAVORIA_LIVE=1 cargo test --test live`, and
+> `nadavoria --selftest` in place of pytest and `core/smoke.py`.
+
 - **Offline (default CI)**: fixture tests only. No network. Fixtures are recorded JSON responses
   with media URLs removed.
 - **Live (opt-in)**: `NADAVORIA_LIVE=1 python -m pytest core/tests/test_live.py -q`, covering:
@@ -491,10 +490,9 @@ Shell choice guidance:
 
 ## 8. Definition of done
 
-- `python core/server.py --selftest` passes.
-- `pytest` suite passes offline; live suite passes with `NADAVORIA_LIVE=1`.
+- `nadavoria --selftest` passes.
+- `cargo test` passes offline; the live suite passes with `NADAVORIA_LIVE=1`.
 - The built desktop app: search → play → queue → next/prev → seek → lyrics → download → restart
   with cached track plays offline.
-- No direct calls from the frontend to `youtube.com` / `googlevideo.com`; all traffic goes through
-  the loopback core.
+- `src/ui/` makes no network calls of its own to YouTube (thumbnails aside).
 - README documents the exact build commands that were actually run on this machine.
