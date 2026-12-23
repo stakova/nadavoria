@@ -200,7 +200,7 @@ fetch("/api/health").then((r) => r.json()).then(() => { $("pill").innerHTML = "c
 
 function refreshAuth() {
   fetch("/api/auth/status").then((r) => r.json()).then((j) => {
-    signedIn = !!j.signedIn;
+    signedIn = !!j.signedIn && j.sessionValid !== false;
     let label = signedIn ? (j.name || "Account") + " · sign out" : "Sign in";
     if (signedIn && j.watchHistory === false) label = (j.name || "Account") + " · History off";
     $("signin").textContent = label;
@@ -208,7 +208,7 @@ function refreshAuth() {
       ? (j.watchHistory === false
           ? "YouTube watch history is OFF for this account: plays are sent but not kept. Turn it on at myactivity.google.com"
           : "Plays are added to this account's YouTube Music history")
-      : "";
+      : (j.note || "");
     if (signedIn) loadAccounts(j.authUser);
     else { $("account").style.display = "none"; $("account").innerHTML = ""; }
   }).catch(() => {});

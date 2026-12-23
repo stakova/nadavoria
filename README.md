@@ -9,10 +9,12 @@ YouTube Music streaming core + player UI (research prototype).
   `docs/architecture/`, `internal/stream/innertube.go`, `internal/youtube/client.go`).
 - `core/server.py` — stdlib-only resolver + HTTP API + Range-capable stream proxy.
 - `core/account.py` — optional account layer: cookie sign-in (SAPISIDHASH), account check,
-  history reporting (`videostatsPlaybackUrl`), recent-history lookup.
+  multi-account switch (`X-Goog-AuthUser`), history reporting (`videostatsPlaybackUrl`),
+  recent-history lookup.
+- `core/smoke.py` — resolver smoke matrix (run when something breaks).
 - `core/selftest_auth.py` — offline checks for the account layer (signing formula, parsing,
   ping endpoint, signed-out behaviour).
-- `core/web/index.html` — minimal player UI (search, queue, `<audio>`, Sign in button).
+- `core/web/index.html` — minimal player UI (search, queue, `<audio>`, Sign in, account switcher).
 - `research/probe_*.py` — probes that produced the evidence in `RESEARCH.md`.
 
 ## Run
@@ -21,7 +23,19 @@ YouTube Music streaming core + player UI (research prototype).
 cd /d/Tugas/Project/nadavoria/core
 python server.py 8760
 # open http://127.0.0.1:8760/
+python smoke.py          # resolver smoke test
+python selftest_auth.py  # offline account-layer checks
 ```
+
+Signed-in mode is optional: paste a `Cookie` header from music.youtube.com into the UI (Sign in).
+The session file is written to `$NADA_SESSION` if set, else `core/data/session.json`, and is
+gitignored. No credentials are stored in this repo.
+
+## Hand-off
+
+The folder is a self-contained git repo for a coding agent: `CLAUDE.md` (entry, rules) →
+`IMPLEMENTATION_SPEC.md` (contract + milestones) → `core/` (working PoC to extend).
+`reference/` is an untracked read-only reference clone; do not scan it wholesale.
 
 API:
 - `GET /api/health`

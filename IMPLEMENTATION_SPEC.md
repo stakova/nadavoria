@@ -230,7 +230,11 @@ the two can coexist: `docs/streams.md` says the audio route never carries cookie
 in to `music.youtube.com`. Required cookie: one of `SAPISID`, `__Secure-1PAPISID`,
 `__Secure-3PAPISID`. Verify by calling `account/account_menu` signed; parse
 `actions[0].openPopupAction.popup.multiPageMenuRenderer.header.activeAccountHeaderRenderer.accountName`.
-If the name is empty, reject the session. Persist to `core/data/session.json` (never log values).
+If the name is empty, reject the session. Persist to
+`os.environ.get("NADA_SESSION")` if set, else `core/data/session.json` — both gitignored; never
+log values, never commit them, never put them in `TESTDATA/`. The repo you were handed contains
+no credentials; for the signed-in live check ask the user to paste a fresh `Cookie` header into
+the UI (Sign in) or `POST /api/auth/cookie`.
 
 **Multi-account sessions: `X-Goog-AuthUser` is the account index.** A browser session may hold
 several Google accounts, numbered from 0 in the order the browser knows them; the cookies do not
@@ -453,9 +457,12 @@ Shell choice guidance:
 - **Live (opt-in)**: `NADAVORIA_LIVE=1 python -m pytest core/tests/test_live.py -q`, covering:
   search returns ≥ 10 tracks; resolve a known video id; last-byte check 206; full stream returns
   matching Content-Length; Range 0-1023 yields exactly 1024 bytes.
-- **Smoke script** `core/smoke.py`: prints a small matrix for the requested video id (client
-  used, status, itag, bitrate, last-byte status, direct-URL yes/no). Useful when the client
-  fingerprint rotates — the first thing to run.
+- **Smoke script** `core/smoke.py` (already present, `python core/smoke.py`): prints one line per
+  video with client, itag, mime, bitrate, size, host, direct-URL yes/no, last-byte check and
+  `adKeys`. Verified 2026-12-23: dQw4w9WgXcQ → VISIONOS itag 251, 5F28ye50-Kc → 251,
+  BSTsnWoslP4 → itag 140 AAC (official MV), all direct + last-byte ok.
+- **Git**: the folder is a git repo (initial commit made, `reference/` and any session file are
+  gitignored). Commit after each milestone.
 
 ---
 

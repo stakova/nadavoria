@@ -267,6 +267,15 @@ def account_index() -> int:
     return _auth_user()
 
 
+def _logged_in(n: dict) -> bool | None:
+    """Whether YouTube answered as signed in: the `logged_in` tracking param (0/1)."""
+    for s in (n.get("responseContext", {}) or {}).get("serviceTrackingParams", []) or []:
+        for p in s.get("params", []) or []:
+            if p.get("key") == "logged_in":
+                return p.get("value") == "1"
+    return None
+
+
 def whoami() -> dict:
     cs = cookies()
     if not cs:
@@ -276,11 +285,18 @@ def whoami() -> dict:
         n = _post("account/account_menu", body, _headers(None, "67", web_mix_version(), cs))
     except Exception:
         return {}
+    if _logged_in(n) is False:
+        return {}
     h = (n.get("actions", [{}])[0].get("openPopupAction", {}).get("popup", {})
          .get("multiPageMenuRenderer", {}).get("header", {}).get("activeAccountHeaderRenderer", {}))
     name = "".join(r.get("text", "") for r in (h.get("accountName", {}).get("runs") or [])) or \
            h.get("accountName", {}).get("simpleText", "")
     return {"name": name, "handle": h.get("channelHandle", {}).get("simpleText", "")}
+
+
+def session_alive() -> bool:
+    """Whether YouTube still accepts the stored cookies (not merely present)."""
+    return bool(whoami().get("name"))
 
 
 # ---------------------------------------------------------- history reporting --
@@ -362,16 +378,19 @@ def history_page() -> dict:
                  _headers(None, "67", web_mix_version(), cs))
 
 
-def history_enabled() -> bool:
-    """Whether the account's YouTube watch history is on.
+def history_enabled() -> bool | None:
+    """Whether the account's YouTube watch history is on (None when the session is invalid).
 
     YouTube Music's history page carries a `musicNotifierShelfRenderer` advertising
     "Turn on your YouTube watch history..." when the setting is paused/off; without
-    it, plays are accepted (204) but never appear in the history.
+    it, plays are accepted (204) but never appear in the history. A logged-out answer
+    has neither, so check `logged_in` first.
     """
     try:
         n = history_page()
     except Exception:
         return False
+    if _logged_in(n) is False:
+        return None
     shelf = json.dumps(n.get("contents", {}))
     return "Turn on your YouTube watch history" not in shelf

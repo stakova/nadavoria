@@ -372,9 +372,13 @@ class Handler(BaseHTTPRequestHandler):
                     "authUser": account.account_index()}
             if body["signedIn"]:
                 try:
-                    body["watchHistory"] = account.history_enabled()
+                    body["sessionValid"] = account.session_alive()
+                    body["watchHistory"] = account.history_enabled() if body["sessionValid"] else None
                 except Exception:
+                    body["sessionValid"] = None
                     body["watchHistory"] = None
+            if body.get("sessionValid") is False:
+                body["note"] = "stored cookie is no longer accepted; paste a fresh Cookie header"
             return self._json(200, body)
         if u.path == "/api/auth/accounts":
             try:
