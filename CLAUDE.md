@@ -11,21 +11,44 @@ constants from memory.
 
 - Windows 11, Git Bash (MinGW64) — not WSL, not Linux. Use `/d/...` in shell, `D:/...` for
   anything a Windows binary consumes.
-- `python` is 3.14 (use `python`, not `python3`). Node 26 / npm 11, Go 1.27, Rust 1.98 available.
+- `python` is 3.14 (use `python`, not `python3`). Node 26 / npm 11, Go 1.27, Rust 1.98, ffmpeg
+  and ffprobe available on PATH.
 - Work in `D:/Tugas/Project/nadavoria`. Deliverables stay in the project; never write to Desktop.
 
 ## Layout
 
 ```
-core/server.py            working resolver + Range proxy + /api/health (extend this)
+core/server.py            working resolver + Range proxy + HTTP API (extend this)
+core/account.py           signed-in layer: cookie import, SAPISIDHASH, account index, history ping
+core/smoke.py             resolver smoke matrix — run it first when something breaks
+core/selftest_auth.py     offline checks for the account layer
 core/web/index.html       throwaway player UI; replace with the real frontend
-research/probe_*.py       raw probes, useful when the client fingerprint changes
-reference/                 read-only Go reference implementation
-RESEARCH.md               background analysis
+research/probe_*.py       raw probes that derived the constants
 IMPLEMENTATION_SPEC.md    the contract — single source of truth
+reference/                 read-only upstream Go clone (158 MB, gitignored; consult, do not scan
+                          wholesale — key files: docs/streams.md, docs/architecture/stream.md,
+                          internal/stream/innertube.go, internal/youtube/{client,auth,history}.go)
 ```
 
-Run baseline: `cd core && python server.py 8760` then `http://127.0.0.1:8760/`.
+## Run and verify
+
+```bash
+cd /d/Tugas/Project/nadavoria/core
+python server.py 8760            # serves the UI + API on http://127.0.0.1:8760/
+python smoke.py                  # resolver matrix: client / itag / bitrate / lastbyte / adKeys
+python selftest_auth.py          # offline signing + parsing checks
+```
+
+Starting/stopping on Windows: the port must be free before starting (a stale `python.exe` keeps
+serving old code silently). Find the owner with
+`netstat -ano | tr -d '\r' | grep LISTENING | grep ':8760 '` then
+`MSYS2_ARG_CONV_EXCL='*' taskkill /PID <pid> /F`. Start the server with `background=true`.
+
+The repo as handed over contains **no credentials**. Signed-in mode is opt-in: the user pastes a
+fresh `Cookie` header from music.youtube.com into the UI (Sign in button) or `POST
+/api/auth/cookie`. The session file is `$NADA_SESSION` if set, else `core/data/session.json`;
+both are gitignored. Run with it set if the user keeps one outside the project, e.g.
+`NADA_SESSION="D:/Tugas/Project/nadavoria-secrets/session.json" python server.py 8760`.
 
 ## Rules
 
@@ -33,19 +56,23 @@ Run baseline: `cd core && python server.py 8760` then `http://127.0.0.1:8760/`.
    `https://www.youtube.com/youtubei/v1/player`, anonymous, with its own `visitorData` from
    `/youtubei/v1/visitor_id`. Catalog uses `WEB_REMIX` id/67 against `music.youtube.com`.
    Never swap them.
-2. Never log or commit a media URL. Redact `url` fields in `TESTDATA/` fixtures.
+2. Always send a `Range` header upstream (a no-Range googlevideo reply is throttled to ~30 KB/s),
+   and validate the stream's last byte before handing a URL to the player. See spec §3.7.
+   Never log or commit a media URL; redact `url` fields in `TESTDATA/` fixtures.
 3. Implement resolver rules in spec §3.7 (last-byte check, expiry, 403 re-resolve, host failover,
    backoff) before building UI.
-4. Every endpoint goes through the loopback core on `127.0.0.1` with a per-run bearer token;
-   the frontend never talks to youtube.com directly.
+4. Every endpoint goes through the loopback core on `127.0.0.1`; the frontend never talks to
+   youtube.com directly.
 5. Work milestone by milestone from spec §5. Commit after each. Run `python -m pytest` before
    each commit; the live suite is gated on `NADAVORIA_LIVE=1`.
 6. When something breaks after a YouTube-side change, run `core/smoke.py` first: it prints which
    client answered, the chosen itag/bitrate, and whether the last-byte check passed.
 7. Account layer: `core/account.py`. Audio stays anonymous (VISIONOS/IOS) even when signed in;
    the session only powers signed catalog calls and history reports
-   (`playbackTracking.videostatsPlaybackUrl` ping, `ver=2&c=WEB_REMIX&cpn=`). Never leak cookie
-   values into logs or files other than `core/data/session.json`. See spec §3.11.
+   (`playbackTracking.videostatsPlaybackUrl` ping, `ver=2&c=WEB_REMIX&cpn=`). Cookie values stay
+   in the session file only. See spec §3.11.
 8. Multi-account sessions: the account is chosen by `X-Goog-AuthUser` (0..N), not by the cookies.
    Ask `/api/auth/accounts` for the list and `/api/auth/account` to switch; the browser's own page
    says which index it uses in `ytcfg.SESSION_INDEX`. History pings go to the selected index only.
+   A stored cookie YouTube no longer accepts shows `sessionValid: false` in `/api/auth/status` —
+   re-paste rather than debugging history.
