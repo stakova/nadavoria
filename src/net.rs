@@ -1,0 +1,232 @@
+//! Blocking HTTP. The only module that opens connections.
+
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use serde_json::Value;
+use ureq::{
+    Agent, Proxy,
+    tls::{TlsConfig, TlsProvider},
+};
+
+use crate::{
+    error::{Error, Result},
+    innertube::VISION_AGENT,
+};
+
+/// How long a server that did not connect is asked last.
+const DOWN_FOR: Duration = Duration::from_secs(600);
+const MAX_JSON: u64 = 16 << 20;
+
+pub struct Origins {
+    pub www: String,
+    pub music: String,
+    pub lrclib: String,
+}
+
+impl Default for Origins {
+    fn default() -> Origins {
+        Origins {
+            www: "https://www.youtube.com".into(),
+            music: "https://music.youtube.com".into(),
+            lrclib: "https://lrclib.net".into(),
+        }
+    }
+}
+
+impl Origins {
+    /// Everything at one address, for tests.
+    pub fn all(base: &str) -> Origins {
+        Origins { www: base.into(), music: base.into(), lrclib: base.into() }
+    }
+}
+
+pub struct RangeReply {
+    pub status: u16,
+    /// The whole file's size, as `Content-Range` tells it.
+    pub total: Option<u64>,
+    pub body: Vec<u8>,
+    /// Which of the given URLs answered.
+    pub used: usize,
+}
+
+pub struct Http {
+    agent: Agent,
+    down: Mutex<HashMap<String, Instant>>,
+}
+
+impl Http {
+    pub fn new(proxy: Option<&str>) -> Result<Http> {
+        let mut config = Agent::config_builder()
+            .http_status_as_error(false)
+            .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).build())
+            .timeout_connect(Some(Duration::from_secs(10)));
+        if let Some(p) = proxy.map(str::trim).filter(|p| !p.is_empty()) {
+            config =
+                config.proxy(Some(Proxy::new(p).map_err(|_| Error::Net("this proxy address is not valid".into()))?));
+        }
+        Ok(Http { agent: config.build().into(), down: Mutex::default() })
+    }
+
+    pub fn post_json(&self, url: &str, headers: &[(&str, String)], body: &Value) -> Result<Value> {
+        let mut rq = self.agent.post(url).header("Content-Type", "application/json");
+        for (k, v) in headers {
+            rq = rq.header(*k, v);
+        }
+        let mut res = rq
+            .config()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build()
+            .send(body.to_string())
+            .map_err(Error::net)?;
+        let status = res.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(Error::Http(status));
+        }
+        let bytes = res.body_mut().with_config().limit(MAX_JSON).read_to_vec().map_err(Error::net)?;
+        serde_json::from_slice(&bytes).map_err(|_| Error::Parse("not JSON"))
+    }
+
+    /// The answer's status and body, which fails past `max` bytes.
+    pub fn get(&self, url: &str, headers: &[(&str, String)], max: u64) -> Result<(u16, Vec<u8>)> {
+        let mut rq = self.agent.get(url);
+        for (k, v) in headers {
+            rq = rq.header(*k, v);
+        }
+        let mut res = rq.config().timeout_global(Some(Duration::from_secs(20))).build().call().map_err(Error::net)?;
+        let body = res.body_mut().with_config().limit(max).read_to_vec().map_err(Error::net)?;
+        Ok((res.status().as_u16(), body))
+    }
+
+    /// Bytes `start..=end_incl` of a file that several servers hold. A server that does not
+    /// connect hands over to the next; any answer, a refusal too, is final.
+    pub fn get_range(&self, urls: &[String], start: u64, end_incl: u64) -> Result<RangeReply> {
+        let order = self.order(urls);
+        let mut last = Error::Net("no server to ask".into());
+        for (n, &i) in order.iter().enumerate() {
+            let connect = if n + 1 < order.len() { 3 } else { 10 };
+            let sent = self
+                .agent
+                .get(&urls[i])
+                .header("User-Agent", VISION_AGENT)
+                .header("Range", format!("bytes={start}-{end_incl}"))
+                // The bytes are counted, so they must not come compressed.
+                .header("Accept-Encoding", "identity")
+                .config()
+                .timeout_connect(Some(Duration::from_secs(connect)))
+                .timeout_recv_response(Some(Duration::from_secs(15)))
+                .timeout_per_read(Some(Duration::from_secs(15)))
+                .build()
+                .call();
+            let mut res = match sent {
+                Ok(res) => res,
+                Err(e) => {
+                    self.down.lock().unwrap().insert(host(&urls[i]).into(), Instant::now());
+                    last = Error::net(e);
+                    continue;
+                }
+            };
+            self.down.lock().unwrap().remove(host(&urls[i]));
+            let status = res.status().as_u16();
+            let total =
+                res.headers().get("content-range").and_then(|v| v.to_str().ok()?.rsplit('/').next()?.parse().ok());
+            let limit = end_incl.saturating_sub(start) + 2;
+            let body = if status == 206 {
+                res.body_mut().with_config().limit(limit).read_to_vec().map_err(Error::net)?
+            } else {
+                vec![]
+            };
+            return Ok(RangeReply { status, total, body, used: i });
+        }
+        Err(last)
+    }
+
+    /// Indexes of `urls`, those of servers that lately did not connect last.
+    fn order(&self, urls: &[String]) -> Vec<usize> {
+        let mut down = self.down.lock().unwrap();
+        down.retain(|_, at| at.elapsed() < DOWN_FOR);
+        let mut order: Vec<usize> = (0..urls.len()).collect();
+        order.sort_by_key(|&i| down.contains_key(host(&urls[i])));
+        order
+    }
+}
+
+pub fn host(url: &str) -> &str {
+    url.split("//").nth(1).unwrap_or("").split(['/', '?']).next().unwrap_or("")
+}
+
+pub fn encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// A raw (still encoded) query parameter of `url`.
+pub fn query<'a>(url: &'a str, name: &str) -> Option<&'a str> {
+    let q = url.split_once('?')?.1.split('#').next()?;
+    q.split('&').find_map(|p| {
+        let (k, v) = p.split_once('=').unwrap_or((p, ""));
+        (k == name).then_some(v)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testserver::{Resp, TestServer};
+
+    #[test]
+    fn range_fails_over_to_next_server() {
+        let good = TestServer::start(|r| Resp::media(r, &[7u8; 100]));
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead = format!("http://{}/a", closed.local_addr().unwrap());
+        drop(closed);
+        let http = Http::new(None).unwrap();
+        let urls = [dead.clone(), format!("{}/a", good.base)];
+        let r = http.get_range(&urls, 0, 9).unwrap();
+        assert_eq!((r.status, r.body.len(), r.used, r.total), (206, 10, 1, Some(100)));
+        assert_eq!(http.order(&urls), vec![1, 0]);
+        assert_eq!(http.order(&[dead]), vec![0]);
+    }
+
+    #[test]
+    fn refusal_is_an_answer_not_a_failover() {
+        let refuses = TestServer::start(|_| Resp::new(403, "no"));
+        let other = TestServer::start(|r| Resp::media(r, &[7u8; 100]));
+        let r = Http::new(None)
+            .unwrap()
+            .get_range(&[format!("{}/a", refuses.base), format!("{}/a", other.base)], 0, 9)
+            .unwrap();
+        assert_eq!((r.status, r.used), (403, 0));
+        assert_eq!(other.count("/"), 0);
+    }
+
+    #[test]
+    fn json_errors_carry_the_status_and_no_url() {
+        let s = TestServer::start(|_| Resp::new(503, "x"));
+        let http = Http::new(None).unwrap();
+        assert!(matches!(http.post_json(&s.base, &[], &serde_json::json!({})), Err(Error::Http(503))));
+        let e = http.get("http://127.0.0.1:1/secret?ip=1", &[], 10).unwrap_err();
+        assert!(!e.to_string().contains("secret"), "{e}");
+    }
+
+    #[test]
+    fn bodies_are_bounded() {
+        let s = TestServer::start(|_| Resp::new(200, vec![0u8; 1000]));
+        assert!(Http::new(None).unwrap().get(&s.base, &[], 100).is_err());
+    }
+
+    #[test]
+    fn a_bad_proxy_is_an_error() {
+        assert!(Http::new(Some("nonsense://x y")).is_err());
+        assert!(Http::new(Some("socks5://127.0.0.1:1080")).is_ok());
+    }
+}
