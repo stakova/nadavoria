@@ -1,9 +1,9 @@
 import { Theme } from "theme.slint";
 import { Button, Chip, Cover, Field, Icon, Link, Scroll, Swap, Title } from "controls.slint";
-import { Backend, Nav, Now, Page, Phase } from "state.slint";
+import { Backend, Nav, Now, Page, Phase, Words } from "state.slint";
 import { RowView } from "tracklist.slint";
 import { SettingsView } from "settings.slint";
-import { LyricsView } from "nowplaying.slint";
+import { LyricsView, Timing } from "nowplaying.slint";
 
 component SearchBar inherits VerticalLayout {
     spacing: 12px;
@@ -211,6 +211,13 @@ export component Content inherits Rectangle {
         x: root.list-x;
         y: root.lyrics-y - self.preferred-height - 8px;
         visible: Page.nav == Nav.now-playing;
+    }
+    if Page.nav == Nav.now-playing && Words.synced && Words.note == "": Timing {
+        x: root.width - self.width - root.margin;
+        y: sides.y + (sides.preferred-height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        opacity: root.enter;
     }
 
     if Page.nav == Nav.settings: SettingsView {

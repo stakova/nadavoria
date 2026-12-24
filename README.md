@@ -60,6 +60,10 @@ YouTube's player API refuses; keep it up to date, an old one finds less.
 Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
 can change that.
 
+**Lyrics timing.** The times come from LRCLIB, where volunteers write them, or from YouTube's captions,
+so some are off. − and + above the lyrics move them half a second earlier or later. It is remembered
+for each song; a click on the number puts it back.
+
 **Floating lyrics.** F, the button beside Lyrics, or the tray icon's menu opens a small window over
 everything else with the lyrics and the player's buttons. Drag it to move it and its edges to resize
 it; wider makes the words larger, higher shows more lines. At its lowest it shows the sung line alone, and

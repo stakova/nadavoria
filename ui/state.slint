@@ -129,6 +129,8 @@ export global Words {
     // What lies behind them, made from the cover.
     in property <image> mist;
     in property <bool> synced;
+    // By how many seconds they come later than written.
+    in property <float> shift;
     in property <string> source;
     // Why there are none.
     in property <string> note;
@@ -187,6 +189,8 @@ export global Backend {
     callback volume(float);
     callback shuffle();
     callback repeat();
+    // Moves the lyrics of this track by so many seconds; 0 puts them back.
+    callback shift-lyrics(float);
     callback dismiss();
     // Opens or closes the small window with the lyrics.
     callback float();

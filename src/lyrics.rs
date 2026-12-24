@@ -171,6 +171,11 @@ pub fn passed(parts: &[Part], i: usize, at_ms: u32, duration_ms: u32) -> f32 {
     (at_ms.saturating_sub(from) as f32 / to.saturating_sub(from).max(1) as f32).min(1.0)
 }
 
+/// Where in the lyrics a position of the track is, when they come `shift_ms` later than written.
+pub fn clock(position_s: f64, shift_ms: i32) -> u32 {
+    (position_s * 1000.0 - f64::from(shift_ms)).max(0.0) as u32
+}
+
 /// The part that is on at a time.
 pub fn active(parts: &[Part], at_ms: u32) -> Option<usize> {
     parts.partition_point(|p| p.at_ms <= at_ms).checked_sub(1)
@@ -184,6 +189,15 @@ mod tests {
         testserver::{Req, Resp, TestServer, fixture},
     };
     use serde_json::json;
+
+    #[test]
+    fn shifted_lyrics_come_later_or_earlier() {
+        let parts = stage(&parse_lrc("[00:01.00]one\n[00:10.00]two"), 20_000);
+        let on = |s, shift| active(&parts, clock(s, shift)).map(|i| &*parts[i].text);
+        assert_eq!((on(10.0, 0), on(10.0, 500), on(10.5, 500)), (Some("two"), Some("one"), Some("two")));
+        assert_eq!((on(9.6, 0), on(9.6, -500)), (Some("one"), Some("two")));
+        assert_eq!(clock(0.2, 500), 0, "never before the start");
+    }
 
     fn line(at_ms: u32, text: &str) -> Line {
         Line { at_ms, text: text.into() }

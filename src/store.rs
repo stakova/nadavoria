@@ -1,6 +1,7 @@
 //! Where things are kept, and JSON files that survive a crash.
 
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     fs::{self, File},
     io::Write,
@@ -93,6 +94,20 @@ pub struct Settings {
     pub theme: String,
     /// Where the floating lyrics lie on the desktop, and how large: left, top, width, height in pixels.
     pub floating: Option<[i32; 4]>,
+    /// By how many ms the lyrics of a track come later than written, for those that somebody set right.
+    pub lyrics_shift: BTreeMap<String, i32>,
+}
+
+impl Settings {
+    /// Moves a track's lyrics; 0 puts them back.
+    pub fn shift_lyrics(&mut self, id: &str, by_ms: i32) {
+        const MOST_MS: i32 = 60_000;
+        let was = self.lyrics_shift.remove(id).unwrap_or(0);
+        let now = if by_ms == 0 { 0 } else { (was + by_ms).clamp(-MOST_MS, MOST_MS) };
+        if now != 0 {
+            self.lyrics_shift.insert(id.into(), now);
+        }
+    }
 }
 
 impl Default for Settings {
@@ -105,6 +120,7 @@ impl Default for Settings {
             close_to_tray: true,
             theme: String::new(),
             floating: None,
+            lyrics_shift: BTreeMap::new(),
         }
     }
 }
@@ -175,6 +191,24 @@ mod tests {
         let s: Settings = read_json(&d.path().join("absent.json"));
         assert!(s.close_to_tray);
         assert!(!d.path().join("absent.json.bad").exists());
+    }
+
+    #[test]
+    fn lyrics_are_shifted_for_one_track() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        let mut s = Settings::default();
+        s.shift_lyrics("a", 500);
+        s.shift_lyrics("a", 500);
+        s.shift_lyrics("b", -500);
+        write_json(&p, &s).unwrap();
+        let mut s: Settings = read_json(&p);
+        assert_eq!((s.lyrics_shift["a"], s.lyrics_shift["b"], s.lyrics_shift.len()), (1000, -500, 2));
+        s.shift_lyrics("a", 0);
+        s.shift_lyrics("b", 500);
+        assert!(s.lyrics_shift.is_empty(), "what is as written is not kept");
+        s.shift_lyrics("a", 90_000);
+        assert_eq!(s.lyrics_shift["a"], 60_000);
     }
 
     #[test]

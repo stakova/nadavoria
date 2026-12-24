@@ -514,6 +514,7 @@ impl Ui {
             ui.mist();
         });
         on!(on_float, |ui| ui.float());
+        on!(on_shift_lyrics, |ui, by| ui.shift_lyrics((by * 1000.0).round() as i32));
         on!(on_dismiss, |ui| ui.app.player.dismiss());
         on!(on_sign_in, |ui| {
             let data = ui.app.paths.data.clone();
@@ -1485,13 +1486,27 @@ impl Ui {
         w.set_source(l.map_or("", |l| l.source).into());
         w.set_note(if l.is_some() { "" } else { note }.into());
         w.set_can_retry(retry);
+        w.set_shift(self.shift_ms() as f32 / 1000.0);
         self.float_words();
         self.keep_beat(&self.app.player.snapshot());
     }
 
+    /// By how much the lyrics that show come later than written.
+    fn shift_ms(&self) -> i32 {
+        let shifts = &self.app.settings.lock().unwrap().lyrics_shift;
+        shifts.get(&*self.words_of.borrow()).copied().unwrap_or(0)
+    }
+
+    fn shift_lyrics(&self, by_ms: i32) {
+        let id = self.words_of.borrow().clone();
+        self.change(|s| s.shift_lyrics(&id, by_ms));
+        Words::get(&self.window).set_shift(self.shift_ms() as f32 / 1000.0);
+        self.show_active(self.told.get().0);
+    }
+
     fn show_active(&self, position_s: f64) {
         let parts = self.parts.borrow();
-        let at = (position_s * 1000.0) as u32;
+        let at = lyrics::clock(position_s, self.shift_ms());
         let i = lyrics::active(&parts, at);
         let w = Words::get(&self.window);
         // Only the dots of a break show how far it is.
@@ -1813,7 +1828,7 @@ impl Ui {
         let w = Words::get(&self.window);
         let (at, when) = self.told.get();
         let on = if self.app.player.snapshot().playing { when.elapsed().as_secs_f64().min(TRUST_S) } else { 0.0 };
-        let i = lyrics::active(&self.parts.borrow(), ((at + on) * 1000.0) as u32);
+        let i = lyrics::active(&self.parts.borrow(), lyrics::clock(at + on, self.shift_ms()));
         f.set_active(i.map_or(-1, |i| i as i32));
         f.set_synced(w.get_synced());
         f.set_note(w.get_note());

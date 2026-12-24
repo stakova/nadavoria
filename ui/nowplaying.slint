@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Button, Scroll } from "controls.slint";
+import { Button, Hint, IconButton, Scroll } from "controls.slint";
 import { Backend, WordLine, Words } from "state.slint";
 
 // Three dots that fill while nobody sings.
@@ -176,7 +176,7 @@ component SungView inherits Rectangle {
                     fade: clamp((slot.y + self.y + root.size * 0.5) / (root.size * 1.2), 0, 1);
                     clicked => {
                         root.browse = 0px;
-                        Backend.seek(l.at);
+                        Backend.seek(max(0, l.at + Words.shift));
                     }
                 }
             }
@@ -219,6 +219,31 @@ component WordsView inherits Scroll {
             font-size: Theme.small-size;
         }
     }
+}
+
+// Sets the lyrics right where they come too early or too late.
+export component Timing inherits HorizontalLayout {
+    spacing: 2px;
+    IconButton { icon: "\u{E738}"; label: "Lyrics half a second earlier"; size: 12px; clicked => { Backend.shift-lyrics(-0.5); } }
+    Rectangle {
+        width: 64px;
+        height: 36px;
+        border-radius: min(self.height / 2, Theme.corner-radius * 2);
+        background: back.has-hover && Words.shift != 0 ? Theme.hover : Theme.hover.with-alpha(0);
+        accessible-role: button;
+        accessible-label: Words.shift == 0 ? "Lyrics timing" : "Put the lyrics timing back";
+        accessible-action-default => { Backend.shift-lyrics(0); }
+        Text {
+            text: Words.shift == 0 ? "Timing" : (Words.shift > 0 ? "+" : "−") + abs(Words.shift) + " s";
+            color: Words.shift == 0 ? Theme.dim : Theme.accent;
+            font-size: Theme.small-size;
+            font-weight: 600;
+            accessible-role: none;
+        }
+        back := TouchArea { enabled: Words.shift != 0; clicked => { Backend.shift-lyrics(0); } }
+        Hint { on: back.has-hover; text: Words.shift != 0 ? "Put it back" : ""; }
+    }
+    IconButton { icon: "\u{E710}"; label: "Lyrics half a second later"; size: 12px; clicked => { Backend.shift-lyrics(0.5); } }
 }
 
 export component LyricsView inherits Rectangle {
