@@ -1,3 +1,6 @@
+import { Theme } from "theme.slint";
+import { Icon } from "controls.slint";
+
 // It shares no global with the window.
 export component Tray inherits SystemTrayIcon {
     in property <image> picture;
@@ -17,5 +20,108 @@ export component Tray inherits SystemTrayIcon {
         MenuSeparator { }
         MenuItem { title: "Show Nadavoria"; activated => { root.show-window(); } }
         MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}
+
+component Entry inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    callback pointed;
+    height: max(36px, Theme.text-size + 20px);
+    border-radius: min(10px, Theme.corner-radius);
+    background: touch.pressed ? Theme.pressed : Theme.hover.with-alpha(root.on ? 0.1 : 0);
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        changed has-hover => { if (self.has-hover) { root.pointed(); } }
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        x: 12px;
+        width: 16px;
+        text: root.icon;
+        font-size: 15px;
+        color: root.on ? Theme.text : Theme.dim;
+    }
+    Text {
+        x: 42px;
+        height: 100%;
+        text: root.text;
+        color: Theme.text;
+        font-size: Theme.text-size;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// The menu of the tray's symbol in the look of the app. Windows' own one takes no colours; it only
+// shows when this one cannot be had.
+export component TrayMenu inherits Window {
+    in property <bool> playing;
+    callback toggle();
+    callback previous();
+    callback next();
+    callback show-window();
+    callback quit();
+    callback shut();
+    title: "Nadavoria menu";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.background-end;
+    default-font-family: Theme.font;
+    width: max(212px, Theme.text-size * 15);
+    height: list.preferred-height;
+    forward-focus: keys;
+
+    // The entry that the pointer or the arrow keys are on.
+    property <int> at: -1;
+    function choose(i: int) {
+        root.shut();
+        if (i == 0) { root.toggle(); }
+        if (i == 1) { root.previous(); }
+        if (i == 2) { root.next(); }
+        if (i == 3) { root.show-window(); }
+        if (i == 4) { root.quit(); }
+    }
+
+    Rectangle { background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.shut(); return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.Tab) { root.at = mod(root.at + 1, 5); return accept; }
+            if (e.text == Key.UpArrow) { root.at = root.at <= 0 ? 4 : root.at - 1; return accept; }
+            if ((e.text == Key.Return || e.text == Key.Space) && root.at >= 0) { root.choose(root.at); return accept; }
+            reject
+        }
+        list := VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            for entry[i] in [
+                { icon: root.playing ? "\u{E769}" : "\u{E768}", text: root.playing ? "Pause" : "Play" },
+                { icon: "\u{E892}", text: "Previous" },
+                { icon: "\u{E893}", text: "Next" },
+            ]: Entry {
+                icon: entry.icon;
+                text: entry.text;
+                on: root.at == i;
+                pointed => { root.at = i; }
+                clicked => { root.choose(i); }
+            }
+            Rectangle { height: 8px; }
+            for entry[i] in [
+                { icon: "\u{E8A7}", text: "Show Nadavoria" },
+                { icon: "\u{E7E8}", text: "Quit" },
+            ]: Entry {
+                icon: entry.icon;
+                text: entry.text;
+                on: root.at == i + 3;
+                pointed => { root.at = i + 3; }
+                clicked => { root.choose(i + 3); }
+            }
+        }
     }
 }

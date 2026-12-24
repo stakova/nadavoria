@@ -18,8 +18,8 @@ use std::{
 use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray, Who,
-    WordLine, Words,
+    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray, TrayMenu,
+    Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -119,6 +119,9 @@ struct Ui {
     window: AppWindow,
     /// Without it the window cannot hide.
     tray: Option<Tray>,
+    /// The tray's menu while it is open.
+    menu: RefCell<Option<TrayMenu>>,
+    menu_watch: Timer,
     hidden: Cell<bool>,
     media: RefCell<Option<Media>>,
     /// Where the row lies that has the keyboard.
@@ -250,6 +253,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
         app,
         window,
         tray,
+        menu: RefCell::default(),
+        menu_watch: Timer::default(),
         hidden: Cell::new(false),
         media: RefCell::default(),
         focused: Cell::new(None),
@@ -284,7 +289,12 @@ pub fn run(app: Arc<App>) -> Result<()> {
     ui.go(Place::Home);
     ui.show_player();
     // The window gets its handle once the loop runs, and is hidden until then.
-    later(|ui| ui.show());
+    later(|ui| {
+        ui.show();
+        if ui.tray.is_some() && !shell::on_tray_menu(|| later(|ui| ui.open_menu())) {
+            log::line("the tray keeps Windows' own menu");
+        }
+    });
     let r = slint::run_event_loop_until_quit().map_err(broken);
     let _ = ui.window.hide();
     UI.set(None);
@@ -334,6 +344,53 @@ fn strip_cards(s: &Strip, columns: usize) -> impl Iterator<Item = CardData> {
         }
         c
     })
+}
+
+/// What the entries of the tray's menu do, in ours and in Windows' own.
+macro_rules! answer {
+    ($ui:expr, $menu:expr) => {
+        let me = Rc::downgrade($ui);
+        $menu.on_show_window(move || me.upgrade().into_iter().for_each(|ui| ui.show()));
+        $menu.on_quit(|| drop(slint::quit_event_loop()));
+        let p = $ui.app.player.clone();
+        $menu.on_toggle(move || p.toggle());
+        let p = $ui.app.player.clone();
+        $menu.on_previous(move || p.previous());
+        let p = $ui.app.player.clone();
+        $menu.on_next(move || p.next());
+    };
+}
+
+/// Hands a theme's fonts and measures to a window.
+fn put_shape(l: &Look, t: &Theme) {
+    l.set_font(t.font.as_str().into());
+    l.set_title_font(t.title_font.as_str().into());
+    l.set_icon_font(t.icon_font.as_str().into());
+    l.set_text_size(t.text_size);
+    l.set_title_size(t.title_size);
+    l.set_title_weight(t.title_weight as i32);
+    l.set_corner_radius(t.corner_radius);
+    l.set_cover_radius(t.cover_radius);
+    l.set_row_height(t.row_height);
+    l.set_card_size(t.card_size);
+    l.set_sidebar_width(t.sidebar_width);
+    l.set_motion(t.motion);
+    l.set_lyrics_blur(t.lyrics_blur);
+    l.set_still(t.motion == 0.0 || shell::still());
+}
+
+fn put_colors(l: &Look, t: &Theme) {
+    let c = |[r, g, b, a]: theme::Rgba| slint::Color::from_argb_u8(a, r, g, b);
+    l.set_background(c(t.background));
+    l.set_background_end(c(t.background_end));
+    l.set_surface(c(t.surface));
+    l.set_raised(c(t.raised));
+    l.set_text(c(t.text));
+    l.set_dim(c(t.dim));
+    l.set_accent(c(t.accent));
+    l.set_on_accent(c(t.on_accent));
+    l.set_error(c(t.error));
+    l.set_shadow(c(t.shadow));
 }
 
 impl Ui {
@@ -510,15 +567,7 @@ impl Ui {
         on!(on_row_focused, |ui, y| ui.focused.set((y >= 0.0).then_some(y)));
         if let Some(t) = &self.tray {
             t.set_picture(shell::icon());
-            let me = Rc::downgrade(self);
-            t.on_show_window(move || me.upgrade().into_iter().for_each(|ui| ui.show()));
-            t.on_quit(|| drop(slint::quit_event_loop()));
-            let p = self.app.player.clone();
-            t.on_toggle(move || p.toggle());
-            let p = self.app.player.clone();
-            t.on_previous(move || p.previous());
-            let p = self.app.player.clone();
-            t.on_next(move || p.next());
+            answer!(self, t);
         }
         let me = Rc::downgrade(self);
         self.window.window().on_close_requested(move || {
@@ -573,22 +622,8 @@ impl Ui {
             d.changed = theme::changed(&folder, &name);
             d.own = own.clone();
         }
-        let l = Look::get(&self.window);
-        l.set_font(own.font.as_str().into());
-        l.set_title_font(own.title_font.as_str().into());
-        l.set_icon_font(own.icon_font.as_str().into());
-        l.set_text_size(own.text_size);
-        l.set_title_size(own.title_size);
-        l.set_title_weight(own.title_weight as i32);
-        l.set_corner_radius(own.corner_radius);
-        l.set_cover_radius(own.cover_radius);
-        l.set_row_height(own.row_height);
-        l.set_card_size(own.card_size);
-        l.set_sidebar_width(own.sidebar_width);
-        l.set_motion(own.motion);
-        l.set_lyrics_blur(own.lyrics_blur);
+        put_shape(&Look::get(&self.window), &own);
         self.mist();
-        l.set_still(own.motion == 0.0 || shell::still());
         Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
         self.recolor(true);
         self.lay_out();
@@ -656,18 +691,7 @@ impl Ui {
         }
         d.shown = tone::between(&d.from, &d.to, way * way * (3.0 - 2.0 * way));
         let t = &d.shown;
-        let l = Look::get(&self.window);
-        let c = |[r, g, b, a]: theme::Rgba| slint::Color::from_argb_u8(a, r, g, b);
-        l.set_background(c(t.background));
-        l.set_background_end(c(t.background_end));
-        l.set_surface(c(t.surface));
-        l.set_raised(c(t.raised));
-        l.set_text(c(t.text));
-        l.set_dim(c(t.dim));
-        l.set_accent(c(t.accent));
-        l.set_on_accent(c(t.on_accent));
-        l.set_error(c(t.error));
-        l.set_shadow(c(t.shadow));
+        put_colors(&Look::get(&self.window), t);
         shell::title_bar(self.window.window(), t.background, t.text);
     }
 
@@ -1574,6 +1598,65 @@ impl Ui {
             self.mist();
         }
         self.keep_beat(&s);
+    }
+
+    /// Opens the tray's menu beside the pointer. It closes with a choice, Esc, or a click elsewhere.
+    fn open_menu(self: &Rc<Self>) {
+        self.close_menu();
+        let m = match TrayMenu::new() {
+            Ok(m) => m,
+            Err(e) => return log::line(&format!("no tray menu: {e}")),
+        };
+        {
+            let d = self.dress.borrow();
+            put_shape(&m.global::<Look>(), &d.own);
+            put_colors(&m.global::<Look>(), &d.shown);
+        }
+        m.set_playing(self.app.player.snapshot().playing);
+        answer!(self, m);
+        let me = Rc::downgrade(self);
+        m.on_shut(move || me.upgrade().into_iter().for_each(|ui| ui.close_menu()));
+        let at = shell::pointer();
+        // On the right screen from the start, whose scale it takes.
+        m.window().set_position(slint::PhysicalPosition::new(at.0, at.1));
+        shell::cloak(m.window(), true);
+        if let Err(e) = m.show() {
+            return log::line(&format!("no tray menu: {e}"));
+        }
+        shell::cloak(m.window(), true);
+        *self.menu.borrow_mut() = Some(m);
+        let (me, mut open, mut had_keys) = (Rc::downgrade(self), false, false);
+        self.menu_watch.start(TimerMode::Repeated, Duration::from_millis(15), move || {
+            let Some(ui) = me.upgrade() else { return };
+            let shut = {
+                let menu = ui.menu.borrow();
+                let Some(w) = menu.as_ref().map(|m| m.window()) else { return };
+                if !open && shell::painted(w) {
+                    shell::place_menu(w, at);
+                    shell::cloak(w, false);
+                    shell::raise(w);
+                    open = true;
+                    false
+                } else {
+                    let front = shell::in_front(w);
+                    had_keys |= front;
+                    // Windows may keep the keyboard elsewhere: then only a click tells.
+                    open && !front && (had_keys || shell::clicked_beside(w))
+                }
+            };
+            if shut {
+                ui.close_menu();
+            }
+        });
+    }
+
+    fn close_menu(&self) {
+        self.menu_watch.stop();
+        if let Some(m) = self.menu.take() {
+            let _ = m.hide();
+            // It may be the one that asks.
+            let _ = slint::spawn_local(async move { drop(m) });
+        }
     }
 
     /// Tray and media flyout, which the window need not be open for.

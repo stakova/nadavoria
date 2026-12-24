@@ -119,6 +119,7 @@ pub fn icon() -> slint::Image {
 unsafe extern "system" {
     fn SetForegroundWindow(window: *mut c_void) -> i32;
     fn AllowSetForegroundWindow(process: u32) -> i32;
+    fn GetAsyncKeyState(key: i32) -> i16;
     fn GetUpdateRect(window: *mut c_void, rect: *mut c_void, erase: i32) -> i32;
     fn SystemParametersInfoW(what: u32, n: u32, out: *mut c_void, change: u32) -> i32;
 }
@@ -151,6 +152,110 @@ pub fn cloak(window: &slint::Window, on: bool) {
 /// Whether the window has painted all that Windows asked for.
 pub fn painted(window: &slint::Window) -> bool {
     hwnd(window).is_none_or(|h| unsafe { GetUpdateRect(h, std::ptr::null_mut(), 0) } == 0)
+}
+
+/// Calls `open` for a right click on the tray's symbol, in place of Windows' own menu. `false`
+/// when the symbol's window is not found: then that menu stays.
+pub fn on_tray_menu(open: fn()) -> bool {
+    use std::sync::OnceLock;
+    use windows::{
+        Win32::{
+            Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+            UI::WindowsAndMessaging::*,
+        },
+        core::w,
+    };
+    // Slint's `items/system_tray/windows.rs`.
+    const FROM_SYMBOL: u32 = WM_APP + 1;
+    static OPEN: OnceLock<fn()> = OnceLock::new();
+    static SLINTS: OnceLock<isize> = OnceLock::new();
+    unsafe extern "system" fn hear(window: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if m == FROM_SYMBOL && matches!(lp.0 as u32 & 0xffff, WM_RBUTTONUP | WM_CONTEXTMENU) {
+            OPEN.get().into_iter().for_each(|open| open());
+            return LRESULT(0);
+        }
+        // SAFETY: this only runs once the window's own procedure is kept in `SLINTS`.
+        unsafe {
+            let own = SLINTS.get().map(|p| {
+                std::mem::transmute::<isize, unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT>(*p)
+            });
+            CallWindowProcW(own, window, m, wp, lp)
+        }
+    }
+    unsafe {
+        let mut window = HWND::default();
+        loop {
+            window = match FindWindowExW(None, Some(window), w!("SlintSystemTrayWindow"), None) {
+                Ok(w) if !w.is_invalid() => w,
+                _ => return false,
+            };
+            let mut process = 0;
+            GetWindowThreadProcessId(window, Some(&mut process));
+            if process == std::process::id() {
+                break;
+            }
+        }
+        let own = GetWindowLongPtrW(window, GWLP_WNDPROC);
+        if own == 0 || SLINTS.set(own).is_err() || OPEN.set(open).is_err() {
+            return false;
+        }
+        SetWindowLongPtrW(window, GWLP_WNDPROC, hear as *const () as isize) != 0
+    }
+}
+
+/// Where the pointer is, in pixels of the whole desktop.
+pub fn pointer() -> (i32, i32) {
+    let mut p = Default::default();
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+/// The upper left corner of a menu that opens upwards from `at`, wholly inside `area`
+/// (left, top, right, bottom).
+fn menu_corner(at: (i32, i32), size: (i32, i32), area: (i32, i32, i32, i32)) -> (i32, i32) {
+    let into = |v: i32, from: i32, to: i32| v.min(to).max(from);
+    (into(at.0, area.0, area.2 - size.0), into(at.1 - size.1, area.1, area.3 - size.1))
+}
+
+/// Puts a menu beside the pointer, with round corners and no button in the taskbar.
+pub fn place_menu(window: &slint::Window, at: (i32, i32)) {
+    use windows::Win32::{
+        Foundation::{HWND, POINT},
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+        UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+        },
+    };
+    const CORNERS: u32 = 33;
+    const GAP: i32 = 8;
+    let Some(h) = hwnd(window) else { return };
+    let round = 2i32;
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let style = GetWindowLongPtrW(HWND(h), GWL_EXSTYLE);
+        let style = style & !(WS_EX_APPWINDOW.0 as isize) | WS_EX_TOOLWINDOW.0 as isize;
+        SetWindowLongPtrW(HWND(h), GWL_EXSTYLE, style);
+        DwmSetWindowAttribute(h, CORNERS, (&raw const round).cast(), 4);
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: at.0, y: at.1 }, MONITOR_DEFAULTTONEAREST), &mut m);
+    }
+    let (size, a) = (window.size(), m.rcWork);
+    let area = (a.left + GAP, a.top + GAP, a.right - GAP, a.bottom - GAP);
+    let (x, y) = menu_corner(at, (size.width as i32, size.height as i32), area);
+    window.set_position(slint::PhysicalPosition::new(x, y));
+}
+
+/// Whether a mouse button is down with the pointer outside this window.
+pub fn clicked_beside(window: &slint::Window) -> bool {
+    let down = [1, 2].iter().any(|button| unsafe { GetAsyncKeyState(*button) } < 0);
+    let ((x, y), at, size) = (pointer(), window.position(), window.size());
+    let inside = (at.x..at.x + size.width as i32).contains(&x) && (at.y..at.y + size.height as i32).contains(&y);
+    down && !inside
+}
+
+/// Whether the keyboard goes to this window.
+pub fn in_front(window: &slint::Window) -> bool {
+    let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    hwnd(window) == Some(front.0)
 }
 
 /// Whether the user switched Windows' animation effects off.
@@ -248,6 +353,14 @@ pub fn first_instance(show: impl Fn() + Send + 'static) -> bool {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_menu_stays_on_its_screen() {
+        let screen = (0, 0, 1920, 1032);
+        assert_eq!(menu_corner((500, 900), (200, 240), screen), (500, 660), "up and to the right");
+        assert_eq!(menu_corner((1900, 1070), (200, 240), screen), (1720, 792), "clear of the taskbar");
+        assert_eq!(menu_corner((-1900, 5), (200, 240), (-1920, 0, 0, 1080)), (-1900, 0), "a taskbar at the top");
+    }
 
     #[test]
     fn media_event_maps_to_player() {
