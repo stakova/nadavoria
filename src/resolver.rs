@@ -14,7 +14,7 @@ use crate::{
     error::{Error, Result},
     fallback::{self, Rest, YtDlp},
     formats::{Container, Picked, Quality, pick_audio},
-    innertube::{Client, InnerTube, PLAYER_CLIENTS, valid_video_id},
+    innertube::{Client, InnerTube, valid_video_id},
     live::Live,
     log,
     net::{host, query},
@@ -23,6 +23,10 @@ use crate::{
 /// A stream is asked for again this long before YouTube stops serving it.
 const EXPIRY_MARGIN: u64 = 30 * 60;
 const TOTAL_TIME: Duration = Duration::from_secs(90);
+/// In this order. About 3 of 10 visitors get only the start of a file (measured 2026-12-24, when no iOS
+/// answer got more), so the first client is asked with several.
+const ASKED: [Client; 6] =
+    [Client::Vision, Client::Ios, Client::Vision, Client::Vision, Client::Vision, Client::Vision];
 const QUICK_TIME: Duration = Duration::from_secs(30);
 const NO_AUDIO: &str = "YouTube listed no audio this app can play";
 
@@ -144,12 +148,12 @@ impl Resolver {
         self.checked(id, "yt-dlp", picked)
     }
 
-    /// YouTube's player API: each client twice, with a new visitor whenever one is not trusted.
+    /// YouTube's player API, with a new visitor whenever one is not trusted.
     fn direct(&self, video_id: &str, quality: Quality) -> Result<Resolved> {
         let start = Instant::now();
         let mut last = Error::Refused("YouTube gave no stream".into());
         let mut unplayable = 0;
-        for client in PLAYER_CLIENTS.into_iter().chain(PLAYER_CLIENTS) {
+        for client in ASKED {
             if start.elapsed() > TOTAL_TIME {
                 break;
             }
@@ -158,7 +162,7 @@ impl Resolver {
                 Err(e) => {
                     unplayable = if matches!(e, Error::Unplayable(_)) { unplayable + 1 } else { 0 };
                     last = e;
-                    if unplayable == PLAYER_CLIENTS.len() {
+                    if unplayable == 2 {
                         break;
                     }
                 }
@@ -335,6 +339,13 @@ mod tests {
     }
 
     #[test]
+    fn several_bad_visitors_in_a_row_are_no_reason_to_give_up() {
+        let s = serve(|_, _, b| ok(b), |r| r.path.contains("c=E&"));
+        assert_eq!(file(resolver(&s).resolve(ID)).client, "VISIONOS");
+        assert_eq!(s.count("visitor_id"), 5);
+    }
+
+    #[test]
     fn bot_check_retries_once_with_new_visitor() {
         let s = serve(
             |n, _, b| if n == 0 { Resp::json(&fixture("visionos-player-bot-check", b)) } else { ok(b) },
@@ -496,13 +507,13 @@ mod tests {
         for _ in 0..4 {
             assert!(r.resolve(ID).is_err());
         }
-        assert_eq!(s.count("/player"), 16);
+        assert_eq!(s.count("/player"), 24);
         rescue(&mut r, &s.base, "");
         for _ in 0..4 {
             file(r.resolve(ID));
             r.forget(ID);
         }
-        assert_eq!(s.count("/player"), 16 + 12);
+        assert_eq!(s.count("/player"), 24 + 18);
     }
 
     #[test]

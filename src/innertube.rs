@@ -27,8 +27,6 @@ pub enum Client {
     Ios,
 }
 
-pub const PLAYER_CLIENTS: [Client; 2] = [Client::Vision, Client::Ios];
-
 impl Client {
     pub fn name(self) -> &'static str {
         match self {

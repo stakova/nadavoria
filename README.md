@@ -17,7 +17,7 @@ Release build on Windows 11, measured with `scripts/measure.ps1` on 2026-12-24:
 |---|---|---|
 | Memory after a search | 40 MB | 17.7 MB |
 | Memory while playing | 60 MB | 18.6 MB |
-| Memory after 5 minutes of a 10-hour mix | 60 MB | @MIX@ |
+| Memory after 5 minutes of a 10-hour mix | 60 MB | 19.8 MB |
 | CPU while playing, window hidden | 2 % of one core | 1.0 % |
 | Program file | 15 MB | 11.6 MB |
 | Start to window | | 156 ms |

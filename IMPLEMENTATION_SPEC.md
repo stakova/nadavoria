@@ -194,6 +194,10 @@ Never parse the duration from the last column; it holds the play count.
 5. **Backoff**: 3 refusals in a row → reset visitor, retry once, then pause the direct path for
    2 minutes, doubling to a 30-minute ceiling, until a resolve succeeds.
 
+> Measured 2026-12-24: about 3 of 10 visitors are served only the start of a file as VISIONOS, and IOS
+> was never served a whole one (0 of 20). The app therefore asks VISIONOS, IOS, then VISIONOS up to four
+> times more, each with a new visitor.
+
 ### 3.8 Fallback ladder (when the direct path fails)
 
 - Quick yt-dlp run (no JavaScript runtime needed):
