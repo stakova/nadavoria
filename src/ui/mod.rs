@@ -146,6 +146,8 @@ struct Ui {
     misty: Cell<(u32, u32)>,
     mist_of: RefCell<Option<MistOf>>,
     mist_soon: Timer,
+    /// Until the window has painted and may be seen.
+    reveal: Timer,
     save: Timer,
     /// What the timer will save is due then.
     saved: Cell<(u64, f32, bool, Repeat)>,
@@ -267,6 +269,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         misty: Cell::default(),
         mist_of: RefCell::default(),
         mist_soon: Timer::default(),
+        reveal: Timer::default(),
         save: Timer::default(),
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
@@ -275,15 +278,9 @@ pub fn run(app: Arc<App>) -> Result<()> {
     ui.dress();
     ui.go(Place::Home);
     ui.show_player();
-    let r = ui.window.show().and_then(|()| {
-        // The window gets its handle once the loop runs.
-        later(|ui| {
-            ui.show_player();
-            ui.recolor(true);
-        });
-        slint::run_event_loop_until_quit()
-    });
-    let r = r.map_err(broken);
+    // The window gets its handle once the loop runs, and is hidden until then.
+    later(|ui| ui.show());
+    let r = slint::run_event_loop_until_quit().map_err(broken);
     let _ = ui.window.hide();
     UI.set(None);
     if let Err(e) = write_json(&ui.app.paths.state(), &ui.app.player.saved()) {
@@ -476,12 +473,24 @@ impl Ui {
 
     fn show(self: &Rc<Self>) {
         self.hidden.set(false);
+        let window = self.window.window();
+        shell::cloak(window, !window.is_visible());
         if let Err(e) = self.window.show() {
             log::line(&format!("window not shown: {e}"));
         }
-        shell::raise(self.window.window());
         self.show_player();
         self.recolor(true);
+        let (me, began) = (Rc::downgrade(self), Instant::now());
+        self.reveal.start(TimerMode::Repeated, Duration::from_millis(5), move || {
+            let Some(ui) = me.upgrade() else { return };
+            let window = ui.window.window();
+            // Whatever happens, it does not stay away.
+            if shell::painted(window) || began.elapsed() > Duration::from_millis(500) {
+                ui.reveal.stop();
+                shell::cloak(window, false);
+                shell::raise(window);
+            }
+        });
     }
 
     /// Puts on the theme that the settings name, from its file.

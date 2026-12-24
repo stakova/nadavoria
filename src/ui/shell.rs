@@ -119,6 +119,7 @@ pub fn icon() -> slint::Image {
 unsafe extern "system" {
     fn SetForegroundWindow(window: *mut c_void) -> i32;
     fn AllowSetForegroundWindow(process: u32) -> i32;
+    fn GetUpdateRect(window: *mut c_void, rect: *mut c_void, erase: i32) -> i32;
     fn SystemParametersInfoW(what: u32, n: u32, out: *mut c_void, change: u32) -> i32;
 }
 
@@ -136,6 +137,20 @@ pub fn title_bar(window: &slint::Window, ground: Rgba, ink: Rgba) {
         let color = u32::from_le_bytes([r, g, b, 0]);
         unsafe { DwmSetWindowAttribute(h, what, (&raw const color).cast(), 4) };
     }
+}
+
+/// Keeps a window off the screen while it counts as shown. Windows shows one that has not painted
+/// yet as a white sheet.
+pub fn cloak(window: &slint::Window, on: bool) {
+    const CLOAK: u32 = 13;
+    let Some(h) = hwnd(window) else { return };
+    let on = i32::from(on);
+    unsafe { DwmSetWindowAttribute(h, CLOAK, (&raw const on).cast(), 4) };
+}
+
+/// Whether the window has painted all that Windows asked for.
+pub fn painted(window: &slint::Window) -> bool {
+    hwnd(window).is_none_or(|h| unsafe { GetUpdateRect(h, std::ptr::null_mut(), 0) } == 0)
 }
 
 /// Whether the user switched Windows' animation effects off.
