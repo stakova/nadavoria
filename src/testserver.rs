@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    io::Write,
     sync::{Arc, Mutex},
 };
 
@@ -84,7 +85,10 @@ impl TestServer {
                     seen.lock().unwrap().push(req.clone());
                     let r = handler(&req);
                     if r.hang_up {
-                        drop(rq.into_writer());
+                        // tiny_http keeps the socket open whatever is dropped, and the client would
+                        // sit out its timeout; no HTTP at all fails it at once, as a reset does.
+                        let mut w = rq.into_writer();
+                        let _ = w.write_all(b"gone\r\n\r\n").and_then(|()| w.flush());
                         continue;
                     }
                     let mut out = tiny_http::Response::from_data(r.body).with_status_code(r.status);
@@ -120,4 +124,49 @@ pub fn fixture(name: &str, media: &str) -> serde_json::Value {
     let text = std::fs::read_to_string(format!("{}/TESTDATA/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap();
     let text = text.replace("{{media}}", media).replace("{{timedtext}}", media).replace("{{expire}}", "4000000000");
     serde_json::from_str(&text).unwrap()
+}
+
+/// A stand-in for YouTube that serves `data` as every video's Opus stream. `hook` may answer first.
+pub fn youtube(data: Vec<u8>, hook: impl Fn(&Req) -> Option<Resp> + Send + Sync + 'static) -> TestServer {
+    TestServer::start(move |r| {
+        if let Some(resp) = hook(r) {
+            resp
+        } else if r.path.contains("visitor_id") {
+            Resp::json(&serde_json::json!({"responseContext": {"visitorData": "V"}}))
+        } else if r.path.contains("/youtubei/v1/player") {
+            Resp::json(&playable(r, data.len(), 251))
+        } else if r.path.contains("/videoplayback") {
+            Resp::media(r, &data)
+        } else {
+            Resp::new(404, "")
+        }
+    })
+}
+
+/// A player answer with one stream of `size` bytes and 12 s.
+pub fn playable(r: &Req, size: usize, itag: u32) -> serde_json::Value {
+    let id = r.json()["videoId"].as_str().unwrap_or("").to_string();
+    let mime = if itag == 140 { "audio/mp4; codecs=\"mp4a.40.2\"" } else { "audio/webm; codecs=\"opus\"" };
+    serde_json::json!({
+        "playabilityStatus": {"status": "OK"},
+        "videoDetails": {"videoId": id, "lengthSeconds": "12"},
+        "streamingData": {"adaptiveFormats": [{
+            "itag": itag, "mimeType": mime, "bitrate": 100000, "contentLength": size.to_string(),
+            "approxDurationMs": "12000", "audioChannels": 2,
+            "url": format!("http://{}/videoplayback?id={id}&itag={itag}&expire=4000000000", r.headers["host"]),
+        }]}
+    })
+}
+
+/// Bytes that differ everywhere, so a misplaced chunk shows.
+pub fn noise(n: usize) -> Vec<u8> {
+    (0..n as u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect()
+}
+
+pub fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+    let start = std::time::Instant::now();
+    while !ok() {
+        assert!(start.elapsed().as_secs() < 15, "waited in vain for {what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }

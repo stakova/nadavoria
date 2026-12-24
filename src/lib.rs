@@ -1,4 +1,5 @@
 pub mod account;
+pub mod cache;
 pub mod catalog;
 pub mod error;
 pub mod formats;
