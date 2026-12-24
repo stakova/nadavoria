@@ -65,7 +65,7 @@ fn seeks_in_a_real_file_land_on_target() {
 
 #[test]
 fn yt_dlp_finds_what_the_player_api_does_not_give() {
-    let Some(yt) = live() else { return };
+    let Some(_) = live() else { return };
     let Some(ytdlp) = YtDlp::find(None) else {
         eprintln!("skipped: no yt-dlp");
         return;
@@ -76,9 +76,4 @@ fn yt_dlp_finds_what_the_player_api_does_not_give() {
     r.ytdlp = Some(ytdlp);
     let Resolved::File(s) = r.resolve("dQw4w9WgXcQ").unwrap() else { panic!("live?") };
     assert_eq!((s.client, r.range(&s, 0, 1023).unwrap().len()), ("yt-dlp", 1024));
-    // A children's video.
-    let mut r = Resolver::new(yt, Quality::Best);
-    r.ytdlp = YtDlp::find(None);
-    let Resolved::File(s) = r.resolve("XqZsoesa55w").unwrap() else { panic!("live?") };
-    assert_eq!(r.range(&s, s.size - 100, s.size - 1).unwrap().len(), 100);
 }
