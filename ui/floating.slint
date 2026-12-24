@@ -2,8 +2,18 @@ import { Theme } from "theme.slint";
 import { IconButton } from "controls.slint";
 import { WordLine } from "state.slint";
 
+// How high words are at a size and a width.
+component Probe inherits Text {
+    visible: false;
+    font-family: Theme.title-font;
+    font-weight: 700;
+    wrap: word-wrap;
+    accessible-role: none;
+}
+
 // One line of a song that fits its room: a little too long, it becomes smaller; far too long, it
-// takes two lines of about the same length.
+// takes two lines of about the same length. Where long words leave no room for that, it becomes
+// smaller still, so that nothing is cut.
 component Sung inherits Rectangle {
     in property <string> words;
     in property <color> ink;
@@ -12,23 +22,29 @@ component Sung inherits Rectangle {
     in property <length> most: 1000px;
     property <float> fits: root.width / max(1px, whole.preferred-width);
     property <bool> breaks: root.fits < 0.75;
-    property <float> scale: root.breaks ? clamp(root.fits * 1.8, 0.56, 0.85) : min(1, root.fits * 0.99);
+    property <float> first: clamp(root.fits * 1.8, 0.56, 0.85);
+    property <float> scale: !root.breaks ? min(1, root.fits * 0.99)
+        : large.preferred-height <= root.most ? root.first
+        : medium.preferred-height <= root.most ? root.first * 0.85
+        : small.preferred-height <= root.most ? root.first * 0.7 : root.first * 0.55;
     height: min(shown.preferred-height, root.most);
     accessible-role: text;
     accessible-label: root.words;
-    whole := Text {
-        visible: false;
+    whole := Probe { text: root.words; font-size: root.size; wrap: no-wrap; }
+    large := Probe { text: root.words; font-size: root.size * root.first; width: root.width; }
+    medium := Probe { text: root.words; font-size: root.size * root.first * 0.85; width: root.width; }
+    small := Probe { text: root.words; font-size: root.size * root.first * 0.7; width: root.width; }
+    // The same number of lines, more alike in length.
+    wide := Probe { text: root.words; font-size: shown.font-size; width: root.width; }
+    even := Probe {
         text: root.words;
-        font-family: Theme.title-font;
-        font-size: root.size;
-        font-weight: 700;
-        accessible-role: none;
+        font-size: shown.font-size;
+        width: min(root.width, whole.preferred-width * root.scale / 2 + root.size * 2.2);
     }
     shown := Text {
-        property <length> long: whole.preferred-width * root.scale;
         x: root.centred ? (root.width - self.width) / 2 : 0px;
-        // Half of it, and room for the word that would be cut there.
-        width: root.breaks ? min(root.width, self.long / 2 + root.size * 2.2) : min(root.width, self.long + 2px);
+        width: !root.breaks ? min(root.width, whole.preferred-width * root.scale + 2px)
+            : even.preferred-height <= wide.preferred-height ? even.width : root.width;
         height: root.height;
         text: root.words;
         color: root.ink;

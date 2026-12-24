@@ -221,10 +221,29 @@ component WordsView inherits Scroll {
     }
 }
 
+// Moves the lyrics a tenth of a second, and goes on while it is held.
+component Nudge inherits IconButton {
+    in property <float> by;
+    property <bool> held;
+    size: 12px;
+    clicked => {
+        if (!root.held) { Backend.shift-lyrics(root.by); }
+        root.held = false;
+    }
+    Timer {
+        interval: root.held ? 70ms : 450ms;
+        running: root.pressed;
+        triggered => {
+            root.held = true;
+            Backend.shift-lyrics(root.by);
+        }
+    }
+}
+
 // Sets the lyrics right where they come too early or too late.
 export component Timing inherits HorizontalLayout {
     spacing: 2px;
-    IconButton { icon: "\u{E738}"; label: "Lyrics half a second earlier"; size: 12px; clicked => { Backend.shift-lyrics(-0.5); } }
+    Nudge { icon: "\u{E738}"; label: "Lyrics earlier, hold for more"; by: -0.1; }
     Rectangle {
         width: 64px;
         height: 36px;
@@ -243,7 +262,7 @@ export component Timing inherits HorizontalLayout {
         back := TouchArea { enabled: Words.shift != 0; clicked => { Backend.shift-lyrics(0); } }
         Hint { on: back.has-hover; text: Words.shift != 0 ? "Put it back" : ""; }
     }
-    IconButton { icon: "\u{E710}"; label: "Lyrics half a second later"; size: 12px; clicked => { Backend.shift-lyrics(0.5); } }
+    Nudge { icon: "\u{E710}"; label: "Lyrics later, hold for more"; by: 0.1; }
 }
 
 export component LyricsView inherits Rectangle {
