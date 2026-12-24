@@ -12,8 +12,10 @@ use serde_json::Value;
 use crate::net::{Http, Origins};
 use crate::{
     error::{Error, Result},
+    fallback::{self, Rest, YtDlp},
     formats::{Container, Picked, Quality, pick_audio},
     innertube::{Client, InnerTube, PLAYER_CLIENTS, valid_video_id},
+    live::Live,
     log,
     net::{host, query},
 };
@@ -21,6 +23,8 @@ use crate::{
 /// A stream is asked for again this long before YouTube stops serving it.
 const EXPIRY_MARGIN: u64 = 30 * 60;
 const TOTAL_TIME: Duration = Duration::from_secs(90);
+const QUICK_TIME: Duration = Duration::from_secs(30);
+const NO_AUDIO: &str = "YouTube listed no audio this app can play";
 
 #[derive(Clone)]
 pub struct Stream {
@@ -45,16 +49,24 @@ pub struct Resolver {
     pub yt: Arc<InnerTube>,
     quality: Mutex<Quality>,
     streams: Mutex<HashMap<String, Stream>>,
+    /// Asked for what the player API refuses.
+    pub ytdlp: Option<YtDlp>,
+    rest: Mutex<Rest>,
 }
 
 impl Resolver {
     pub fn new(yt: Arc<InnerTube>, quality: Quality) -> Resolver {
-        Resolver { yt, quality: Mutex::new(quality), streams: Mutex::default() }
+        Resolver { yt, quality: Mutex::new(quality), streams: Mutex::default(), ytdlp: None, rest: Mutex::default() }
     }
 
     pub fn set_quality(&self, q: Quality) {
         *self.quality.lock().unwrap() = q;
         self.streams.lock().unwrap().clear();
+    }
+
+    /// The live stream behind a manifest that `resolve` gave.
+    pub fn live(&self, manifest: &str) -> Result<Live> {
+        Live::open(self.yt.clone(), manifest, *self.quality.lock().unwrap())
     }
 
     pub fn forget(&self, video_id: &str) {
@@ -74,7 +86,7 @@ impl Resolver {
             }
         }
         let quality = *self.quality.lock().unwrap();
-        let resolved = self.direct(video_id, quality)?;
+        let resolved = self.find(video_id, quality)?;
         if let Resolved::File(s) = &resolved {
             log::line(&format!(
                 "{video_id}: {} itag {} at {} bit/s from {}, until {}",
@@ -87,6 +99,49 @@ impl Resolver {
             self.streams.lock().unwrap().insert(video_id.into(), s.clone());
         }
         Ok(resolved)
+    }
+
+    /// Asks YouTube, and yt-dlp for what YouTube refuses.
+    fn find(&self, video_id: &str, quality: Quality) -> Result<Resolved> {
+        let start = Instant::now();
+        let Some(ytdlp) = &self.ytdlp else { return self.direct(video_id, quality) };
+        let mut why = Error::Refused("YouTube refused to send this track; try again in a while".into());
+        if !self.rest.lock().unwrap().resting(self.yt.now()) {
+            match self.direct(video_id, quality) {
+                Ok(r) => {
+                    self.rest.lock().unwrap().succeeded();
+                    return Ok(r);
+                }
+                Err(e @ Error::Unplayable(_)) => return Err(e),
+                Err(e) => why = e,
+            }
+            if matches!(why, Error::Refused(_)) {
+                self.rest.lock().unwrap().refused(self.yt.now());
+            }
+        }
+        log::line(&format!("{video_id}: {why}; asking yt-dlp"));
+        let no_audio = matches!(&why, Error::Refused(w) if w == NO_AUDIO);
+        // Without a network the full run would only take longer to find nothing.
+        let runs: &[bool] = match why {
+            _ if no_audio => &[false],
+            Error::Net(_) => &[true],
+            _ => &[true, false],
+        };
+        for &quick in runs {
+            let left = TOTAL_TIME.saturating_sub(start.elapsed());
+            let budget = if quick { left.min(QUICK_TIME) } else { left };
+            match self.rescue(ytdlp, video_id, quality, quick, budget) {
+                Ok(s) => return Ok(Resolved::File(s)),
+                Err(e) => log::line(&format!("{video_id}: yt-dlp, quick {quick}: {e}")),
+            }
+        }
+        Err(why)
+    }
+
+    fn rescue(&self, ytdlp: &YtDlp, id: &str, q: Quality, quick: bool, budget: Duration) -> Result<Stream> {
+        let (picked, available_at) = fallback::read(&(ytdlp.run)(&ytdlp.args(id, q, quick), budget)?)?;
+        std::thread::sleep(fallback::wait(available_at, self.yt.now()));
+        self.checked(id, "yt-dlp", picked)
     }
 
     /// YouTube's player API: each client twice, with a new visitor whenever one is not trusted.
@@ -130,8 +185,7 @@ impl Resolver {
                 m => Ok(Resolved::Live { manifest: m.into() }),
             };
         }
-        let picked = pick_audio(&answer.json, quality)
-            .ok_or_else(|| Error::Refused("YouTube listed no audio this app can play".into()))?;
+        let picked = pick_audio(&answer.json, quality).ok_or_else(|| Error::Refused(NO_AUDIO.into()))?;
         let stream = self.checked(video_id, client.name(), picked);
         if matches!(stream, Err(Error::Refused(_))) {
             self.yt.drop_visitor(&answer.visitor);
@@ -229,7 +283,7 @@ mod tests {
         TestServer::start(move |r| {
             let base = format!("http://{}", r.headers["host"]);
             if r.path.contains("visitor_id") {
-                let id = ["A", "B", "C", "D", "E"][visits.fetch_add(1, SeqCst)];
+                let id = ["A", "B", "C", "D", "E"][visits.fetch_add(1, SeqCst) % 5];
                 Resp::json(&json!({"responseContext": {"visitorData": id}}))
             } else if r.path.contains("/player") {
                 let visitor = r.headers["x-goog-visitor-id"].clone();
@@ -362,6 +416,93 @@ mod tests {
         let r = resolver(&s);
         let st = file(r.resolve(ID));
         assert!(matches!(r.range(&st, 0, 9), Err(Error::Refused(_))));
+    }
+
+    /// A yt-dlp that finds the test server's file, and what it was run with.
+    fn rescue(r: &mut Resolver, base: &str, fails: &'static str) -> Arc<Mutex<Vec<String>>> {
+        let (runs, base) = (Arc::new(Mutex::new(vec![])), base.to_string());
+        let seen = runs.clone();
+        r.ytdlp = Some(YtDlp::fake(move |args, budget| {
+            assert!(budget <= TOTAL_TIME);
+            let kind = if args.iter().any(|a| a.contains("visionos")) { "quick" } else { "full" };
+            seen.lock().unwrap().push(kind.to_string());
+            if fails.contains(kind) {
+                return Err(Error::Refused("yt-dlp found nothing at https://x/y".into()));
+            }
+            let url = format!("{base}/videoplayback?expire=4000000000&itag=251");
+            Ok(json!({"url": url, "ext": "webm", "acodec": "opus", "format_id": "251", "filesize": 2000000})
+                .to_string()
+                .into_bytes())
+        }));
+        runs
+    }
+
+    #[test]
+    fn yt_dlp_helps_when_youtube_refuses() {
+        let s = serve(|_, _, _| Resp::new(500, ""), |_| true);
+        let mut r = resolver(&s);
+        let runs = rescue(&mut r, &s.base, "");
+        let st = file(r.resolve(ID));
+        assert_eq!((st.client, st.itag, st.size, st.expires_at), ("yt-dlp", 251, 2000000, 4_000_000_000));
+        assert_eq!(s.requests("/videoplayback")[0].range(), Some((1999999, 1999999)));
+        file(r.resolve(ID));
+        assert_eq!(*runs.lock().unwrap(), ["quick"]);
+
+        let runs = rescue(&mut r, &s.base, "quick");
+        r.forget(ID);
+        file(r.resolve(ID));
+        assert_eq!(*runs.lock().unwrap(), ["quick", "full"]);
+    }
+
+    #[test]
+    fn a_video_without_streams_skips_the_quick_run() {
+        let s = serve(
+            |_, _, b| {
+                let mut v = fixture("visionos-player", b);
+                v["streamingData"]["adaptiveFormats"] = json!([]);
+                Resp::json(&v)
+            },
+            |_| true,
+        );
+        let mut r = resolver(&s);
+        let runs = rescue(&mut r, &s.base, "");
+        file(r.resolve(ID));
+        assert_eq!(*runs.lock().unwrap(), ["full"]);
+    }
+
+    #[test]
+    fn yt_dlp_is_not_asked_about_an_age_gate() {
+        let s = serve(|_, _, b| Resp::json(&fixture("visionos-player-age", b)), |_| true);
+        let mut r = resolver(&s);
+        let runs = rescue(&mut r, &s.base, "");
+        assert!(matches!(r.resolve(ID), Err(Error::Unplayable(_))));
+        assert!(runs.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_last_error_is_the_players() {
+        let s = serve(|_, _, b| ok(b), |_| false);
+        let mut r = resolver(&s);
+        let runs = rescue(&mut r, &s.base, "quick full");
+        let why = r.resolve(ID).err().unwrap().to_string();
+        assert_eq!(why, "YouTube's media server refused the stream (HTTP 403)");
+        assert_eq!(runs.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_player_api_rests_only_with_yt_dlp() {
+        let s = serve(|_, _, b| Resp::json(&fixture("visionos-player-bot-check", b)), |_| true);
+        let mut r = resolver(&s);
+        for _ in 0..4 {
+            assert!(r.resolve(ID).is_err());
+        }
+        assert_eq!(s.count("/player"), 16);
+        rescue(&mut r, &s.base, "");
+        for _ in 0..4 {
+            file(r.resolve(ID));
+            r.forget(ID);
+        }
+        assert_eq!(s.count("/player"), 16 + 12);
     }
 
     #[test]

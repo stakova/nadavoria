@@ -9,7 +9,12 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{error::{Error, Result}, formats::Quality, log, queue::Queue};
+use crate::{
+    error::{Error, Result},
+    formats::Quality,
+    log,
+    queue::Queue,
+};
 
 #[derive(Clone)]
 pub struct Paths {

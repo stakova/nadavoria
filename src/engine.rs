@@ -15,6 +15,8 @@ use crate::{
     cache::TrackFile,
     decode::Decoder,
     error::{Error, Result},
+    formats::Container,
+    live::Live,
     log,
 };
 
@@ -45,11 +47,45 @@ pub type OutputFactory = Box<dyn Fn(u32, rtrb::Consumer<f32>, Arc<Shared>) -> Re
 
 type Next = Option<(u64, Arc<TrackFile>)>;
 
+#[derive(Clone)]
+pub enum Sound {
+    File(Arc<TrackFile>),
+    Live(Arc<Live>),
+}
+
+impl Sound {
+    /// 0 when it has no end.
+    fn duration(&self) -> Duration {
+        match self {
+            Sound::File(f) => Duration::from_millis(f.duration_ms()),
+            Sound::Live(_) => Duration::ZERO,
+        }
+    }
+
+    fn failure(&self) -> Option<String> {
+        match self {
+            Sound::File(f) => f.failure(),
+            Sound::Live(l) => l.failure(),
+        }
+    }
+
+    fn open(&self, cancel: &Arc<AtomicBool>) -> Result<Decoder> {
+        let cancel = cancel.clone();
+        match self.clone() {
+            Sound::File(f) => {
+                let container = f.container();
+                Decoder::open(Box::new(move || Box::new(f.reader(cancel.clone()))), container)
+            }
+            Sound::Live(l) => Decoder::open(Box::new(move || l.reader(cancel.clone())), Container::Aac),
+        }
+    }
+}
+
 /// `generation` is the caller's number for one play of one track.
 pub enum Cmd {
     Load {
         generation: u64,
-        track: Arc<TrackFile>,
+        track: Sound,
         at: Duration,
         play: bool,
     },
@@ -148,7 +184,7 @@ struct Line {
 struct Session {
     id: u64,
     generation: u64,
-    track: Arc<TrackFile>,
+    track: Sound,
     /// The time and frame that the position counts from.
     base: Duration,
     base_frame: u64,
@@ -262,7 +298,7 @@ impl State {
     }
 
     /// Replaces the session by one that plays `track` from `at`.
-    fn start(&mut self, generation: u64, track: Arc<TrackFile>, at: Duration, announced: bool) {
+    fn start(&mut self, generation: u64, track: Sound, at: Duration, announced: bool) {
         self.session = None;
         // A new one: the old output's callback may still count for a moment.
         let volume = self.shared.volume.load(Relaxed);
@@ -307,7 +343,7 @@ impl State {
         (s.rate, s.ring, s.base) = (rate, Some(ring), at);
         if !s.announced {
             s.announced = true;
-            let duration = Duration::from_millis(s.track.duration_ms());
+            let duration = s.track.duration();
             (self.on)(Event::Started { generation: s.generation, duration });
         }
         self.report();
@@ -364,7 +400,7 @@ impl State {
                 self.next = None;
             }
             let duration = Duration::from_millis(track.duration_ms());
-            (s.generation, s.track, s.base, s.base_frame) = (generation, track, Duration::ZERO, frame);
+            (s.generation, s.track, s.base, s.base_frame) = (generation, Sound::File(track), Duration::ZERO, frame);
             (self.on)(Event::Started { generation, duration });
         }
         let finished = line.done && played >= line.written;
@@ -375,7 +411,7 @@ impl State {
             self.buffer(false);
             match self.next.take() {
                 // Of another rate, or not there in time.
-                Some((generation, track)) => self.start(generation, track, Duration::ZERO, false),
+                Some((generation, track)) => self.start(generation, Sound::File(track), Duration::ZERO, false),
                 None => (self.on)(Event::Ended { generation }),
             }
             return;
@@ -398,7 +434,7 @@ impl State {
 struct Work {
     id: u64,
     generation: u64,
-    track: Arc<TrackFile>,
+    track: Sound,
     line: Arc<(Mutex<Line>, Condvar)>,
     cancel: Arc<AtomicBool>,
     to: Sender<Msg>,
@@ -417,14 +453,10 @@ impl Work {
         }
     }
 
-    fn open(&self, track: &Arc<TrackFile>) -> Result<Decoder> {
-        let (t, cancel) = (track.clone(), self.cancel.clone());
-        Decoder::open(Box::new(move || Box::new(t.reader(cancel.clone()))), track.container())
-    }
-
     fn play(&mut self, at: Duration) -> Result<()> {
-        let mut decoder = self.open(&self.track)?;
-        let at = if at.is_zero() { at } else { decoder.seek(at)? };
+        let mut decoder = self.track.open(&self.cancel)?;
+        // A live stream goes on from its edge.
+        let at = if at.is_zero() || matches!(self.track, Sound::Live(_)) { at } else { decoder.seek(at)? };
         let rate = decoder.rate();
         let (mut ring, consumer) = rtrb::RingBuffer::new(rate as usize * RING_MS / 1000 * 2);
         let _ = self.to.send(Msg::Ready(self.id, rate, consumer, at));
@@ -475,7 +507,8 @@ impl Work {
             };
             tried = Some(generation);
             drop(l);
-            let opened = self.open(&track);
+            let track = Sound::File(track);
+            let opened = track.open(&self.cancel);
             l = line.0.lock().unwrap();
             if l.next.as_ref().is_some_and(|n| n.0 == generation)
                 && let Ok(d) = opened
@@ -484,7 +517,9 @@ impl Work {
                 l.next = None;
                 l.done = false;
                 let frame = l.written;
-                l.follows.push_back((frame, generation, track.clone()));
+                if let Sound::File(f) = &track {
+                    l.follows.push_back((frame, generation, f.clone()));
+                }
                 (self.generation, self.track) = (generation, track);
                 return Ok(d);
             }
@@ -623,7 +658,7 @@ pub mod fake {
 mod tests {
     use super::fake::Card;
     use super::*;
-    use crate::{formats::Container, testserver::wait_for};
+    use crate::testserver::wait_for;
     use std::path::Path;
 
     struct Rig {
@@ -651,7 +686,12 @@ mod tests {
             self.card.heard.lock().unwrap().len() as f64 / 2.0
         }
         fn load(&self, generation: u64, track: &Arc<TrackFile>, at: f64, play: bool) {
-            self.e.send(Cmd::Load { generation, track: track.clone(), at: Duration::from_secs_f64(at), play });
+            self.e.send(Cmd::Load {
+                generation,
+                track: Sound::File(track.clone()),
+                at: Duration::from_secs_f64(at),
+                play,
+            });
         }
     }
 

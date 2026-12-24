@@ -6,6 +6,7 @@ use nadavoria::{
     cache::Cache,
     catalog::{Catalog, SignedOut},
     decode::Decoder,
+    fallback::YtDlp,
     formats::Quality,
     innertube::InnerTube,
     model::Track,
@@ -60,4 +61,24 @@ fn seeks_in_a_real_file_land_on_target() {
     let left = n as f64 / d.rate() as f64;
     let want = f.duration_ms() as f64 / 1000.0 - 100.0;
     assert!((left - want).abs() < 0.1, "{left} s left, not {want}");
+}
+
+#[test]
+fn yt_dlp_finds_what_the_player_api_does_not_give() {
+    let Some(yt) = live() else { return };
+    let Some(ytdlp) = YtDlp::find(None) else {
+        eprintln!("skipped: no yt-dlp");
+        return;
+    };
+    // Nothing answers there.
+    let dead = Origins { www: "http://127.0.0.1:9".into(), ..Origins::default() };
+    let mut r = Resolver::new(Arc::new(InnerTube::new(Http::new(None).unwrap(), dead)), Quality::Best);
+    r.ytdlp = Some(ytdlp);
+    let Resolved::File(s) = r.resolve("dQw4w9WgXcQ").unwrap() else { panic!("live?") };
+    assert_eq!((s.client, r.range(&s, 0, 1023).unwrap().len()), ("yt-dlp", 1024));
+    // A children's video.
+    let mut r = Resolver::new(yt, Quality::Best);
+    r.ytdlp = YtDlp::find(None);
+    let Resolved::File(s) = r.resolve("XqZsoesa55w").unwrap() else { panic!("live?") };
+    assert_eq!(r.range(&s, s.size - 100, s.size - 1).unwrap().len(), 100);
 }

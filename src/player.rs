@@ -9,17 +9,19 @@ use std::{
 use crate::{
     account::Account,
     cache::Cache,
-    engine::{Cmd, Engine, Event, OutputFactory},
-    error::Error,
+    engine::{Cmd, Engine, Event, OutputFactory, Sound},
+    error::{Error, Result},
     log,
     model::Track,
     queue::{Queue, Repeat},
-    resolver::Resolver,
+    resolver::{Resolved, Resolver},
     store::SavedState,
 };
 
 /// This many unplayable tracks in a row stop the player.
 const MAX_FAILURES: u32 = 3;
+/// A live stream heard this long is joined again when it breaks off: its address lasts 6 hours.
+const REJOIN_AFTER: f64 = 60.0;
 /// Skips faster than this are one: only the last is looked up.
 const SKIP_PAUSE: Duration = Duration::from_millis(250);
 
@@ -64,6 +66,7 @@ struct Inner {
     queue_version: u64,
     stage: Stage,
     playing: bool,
+    live: bool,
     /// The engine waits for bytes.
     waiting: bool,
     position: f64,
@@ -135,6 +138,7 @@ impl Player {
                 queue_version: 0,
                 stage: Stage::Idle,
                 playing: false,
+                live: false,
                 waiting: false,
                 position: saved.position_s.max(0.0),
                 duration,
@@ -169,7 +173,7 @@ impl Player {
             shuffle: i.queue.shuffle,
             repeat: i.queue.repeat,
             message: i.message.clone(),
-            live: false,
+            live: i.live,
             queue_version: i.queue_version,
         }
     }
@@ -190,7 +194,8 @@ impl Player {
 
     pub fn saved(&self) -> SavedState {
         let i = self.lock();
-        SavedState { queue: i.queue.clone(), position_s: i.position, volume: i.volume }
+        let position_s = if i.live { 0.0 } else { i.position };
+        SavedState { queue: i.queue.clone(), position_s, volume: i.volume }
     }
 
     /// Does what a user asked for, and tells the window.
@@ -216,6 +221,7 @@ impl Player {
                     self.start(i, 0.0);
                 } else {
                     self.stop(i);
+                    i.live = false;
                     i.position = 0.0;
                     i.duration = i.queue.current().map_or(0.0, |t| t.duration_s as f64);
                 }
@@ -245,8 +251,13 @@ impl Player {
     pub fn toggle(&self) {
         self.act(|i| {
             if i.playing {
-                i.playing = false;
-                self.engine.send(Cmd::Pause);
+                if i.live {
+                    self.stop(i);
+                    i.position = 0.0;
+                } else {
+                    i.playing = false;
+                    self.engine.send(Cmd::Pause);
+                }
                 return;
             }
             match i.stage {
@@ -274,7 +285,10 @@ impl Player {
     }
 
     pub fn previous(&self) {
-        if self.lock().position > 3.0 {
+        let i = self.lock();
+        let begins_again = i.position > 3.0 && !i.live;
+        drop(i);
+        if begins_again {
             return self.seek(0.0);
         }
         self.act(|i| {
@@ -286,6 +300,9 @@ impl Player {
 
     pub fn seek(&self, s: f64) {
         self.act(|i| {
+            if i.live {
+                return;
+            }
             let end = if i.duration > 0.0 { i.duration } else { f64::MAX };
             i.position = s.clamp(0.0, end);
             if i.stage == Stage::Loaded {
@@ -329,6 +346,7 @@ impl Player {
         let generation = Self::number(i);
         i.generation = generation;
         (i.stage, i.playing) = (Stage::Loading, true);
+        i.live = false;
         (i.position, i.duration, i.heard, i.reported) = (at, track.duration_s as f64, 0.0, false);
         let hurried = i.loaded_at.replace(Instant::now()).is_some_and(|t| t.elapsed() < SKIP_PAUSE);
         let Some(me) = self.me.upgrade() else { return };
@@ -339,22 +357,35 @@ impl Player {
             if me.lock().generation != generation {
                 return;
             }
-            let file = me.cache.track(&track, &me.resolver);
+            let sound = me.sound(&track);
             let mut i = me.lock();
             if i.generation != generation {
                 return;
             }
-            match file {
-                Ok(file) => {
+            match sound {
+                Ok(sound) => {
                     i.stage = Stage::Loaded;
+                    i.live = matches!(sound, Sound::Live(_));
+                    if i.live {
+                        (i.position, i.duration) = (0.0, 0.0);
+                    }
                     let at = Duration::try_from_secs_f64(i.position).unwrap_or_default();
-                    me.engine.send(Cmd::Load { generation, track: file, at, play: i.playing });
+                    me.engine.send(Cmd::Load { generation, track: sound, at, play: i.playing });
                 }
                 Err(e) => me.failed(&mut i, &e.to_string(), matches!(e, Error::Unplayable(_))),
             }
             drop(i);
             (me.changed)();
         });
+    }
+
+    fn sound(&self, track: &Track) -> Result<Sound> {
+        if !self.cache.has(&track.video_id)
+            && let Resolved::Live { manifest } = self.resolver.resolve(&track.video_id)?
+        {
+            return Ok(Sound::Live(Arc::new(self.resolver.live(&manifest)?)));
+        }
+        self.cache.track(track, &self.resolver).map(Sound::File)
     }
 
     /// The current track does not play. One that never will is skipped; for the others the user
@@ -486,7 +517,12 @@ impl Player {
                 if !self.current(&mut i, generation) {
                     return;
                 }
-                self.failed(&mut i, &why, for_good);
+                if i.live && i.heard > REJOIN_AFTER {
+                    log::line(&format!("live stream joined again: {why}"));
+                    self.start(&mut i, 0.0);
+                } else {
+                    self.failed(&mut i, &why, for_good);
+                }
             }
         }
         drop(i);
@@ -774,5 +810,74 @@ mod tests {
         assert_eq!((r.heard(), r.p.snapshot().playing), (0.0, false));
         r.p.toggle();
         wait_for("sound", || r.playing(A));
+    }
+
+    /// A rig where everything is live; `cut` gives the media playlist from the n-th look on.
+    fn live_rig(cut: impl Fn(usize) -> bool + Send + Sync + 'static) -> Rig {
+        let tone = std::fs::read(format!("{}/TESTDATA/tone.aac", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let looks = AtomicUsize::new(0);
+        rig(SavedState::default(), false, move |r| {
+            if r.path.contains("/youtubei/v1/player") && !web(r) {
+                return Some(Resp::json(&fixture("visionos-player-live", &format!("http://{}", r.headers["host"]))));
+            }
+            match r.path.rsplit('/').next().unwrap() {
+                "master.m3u8" => Some(Resp::new(200, "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"234\",URI=\"/live/list\"\n")),
+                "list" => {
+                    let n = looks.fetch_add(1, Relaxed);
+                    if cut(n) {
+                        return Some(Resp::new(404, ""));
+                    }
+                    let segments: String = (n..n + 4).map(|i| format!("#EXTINF:3,\n/seg/{i}\n")).collect();
+                    let head = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:";
+                    Some(Resp::new(200, format!("{head}{n}\n{segments}")))
+                }
+                _ if r.path.contains("/seg/") => {
+                    Some(Resp::new(200, [b"ID3\x03\0\0\0\0\0\x02xx".as_slice(), &tone].concat()))
+                }
+                _ => None,
+            }
+        })
+    }
+
+    #[test]
+    fn a_live_stream_plays_from_its_edge_and_is_not_kept() {
+        let r = live_rig(|_| false);
+        r.p.play_all(many("ab"), 0);
+        wait_for("sound", || r.playing(A) && r.heard() > 4.0);
+        let s = r.p.snapshot();
+        assert!(s.live && s.duration_s == 0.0 && s.message.is_empty(), "{}", s.message);
+        assert_eq!(*r.card.rates.lock().unwrap(), [44100]);
+        // Seeking does nothing.
+        r.p.seek(0.5);
+        assert!(r.p.snapshot().position_s > 1.0);
+        // Pausing lets go of the stream; playing goes back to the edge.
+        r.p.toggle();
+        let s = r.p.snapshot();
+        assert!(s.live && !s.playing && s.position_s == 0.0);
+        std::thread::sleep(Duration::from_millis(1300));
+        let asked = r.s.count("/live/list");
+        std::thread::sleep(Duration::from_millis(1300));
+        assert_eq!(r.s.count("/live/list"), asked);
+        r.p.toggle();
+        wait_for("sound again", || r.playing(A));
+        // The previous button goes back, whatever the position.
+        assert!(!r.p.cache.has(A));
+        r.p.next();
+        wait_for("the other", || r.playing(B));
+        r.p.lock().position = 60.0;
+        r.p.previous();
+        wait_for("the first", || r.playing(A));
+        assert_eq!(r.p.saved().position_s, 0.0);
+    }
+
+    #[test]
+    fn a_lost_live_stream_is_joined_again() {
+        // Its address stops working after some looks, as YouTube's do after 6 hours.
+        let r = live_rig(|n| n == 3);
+        r.p.play_all(many("a"), 0);
+        wait_for("sound", || r.playing(A));
+        r.p.lock().heard = 100.0;
+        wait_for("a second look-up", || r.asked(A) == 2);
+        wait_for("sound again", || r.playing(A));
     }
 }

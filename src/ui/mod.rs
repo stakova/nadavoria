@@ -36,7 +36,9 @@ use crate::{
 };
 use images::Images;
 use shell::{Action, Media};
-use views::{Block, Items, Layout, Loaded, Place, RowRef, State, Views, blocks, format_size, format_time, library_sections};
+use views::{
+    Block, Items, Layout, Loaded, Place, RowRef, State, Views, blocks, format_size, format_time, library_sections,
+};
 
 /// Home changes over the day.
 const HOME_KEEPS: Duration = Duration::from_secs(30 * 60);
@@ -393,7 +395,11 @@ impl Ui {
     fn back(self: &Rc<Self>) {
         if self.views.borrow_mut().back() {
             let ours = self.views.borrow().now().place.is_ours();
-            if ours { self.load() } else { self.show_page() }
+            if ours {
+                self.load()
+            } else {
+                self.show_page()
+            }
             self.window.invoke_take_keys();
         }
     }
@@ -502,7 +508,9 @@ impl Ui {
                 move |ui, r| {
                     let mut views = ui.views.borrow_mut();
                     // Not another account's.
-                    let Some(v) = views.find(&Place::Library).filter(|_| ui.app.account.profile() == who) else { return };
+                    let Some(v) = views.find(&Place::Library).filter(|_| ui.app.account.profile() == who) else {
+                        return;
+                    };
                     match (r, v.blocks.get_mut(THEIRS.start + i)) {
                         (Ok(cards), Some(Block { items: Items::Cards(c), .. })) => {
                             // Liked songs stay in front of the playlists.

@@ -112,6 +112,24 @@ impl Http {
         Ok((res.status().as_u16(), body))
     }
 
+    /// A whole small file of a media server, which may send on to another.
+    pub fn follow(&self, url: &str, max: u64) -> Result<Vec<u8>> {
+        let sent = self
+            .agent
+            .get(url)
+            .header("User-Agent", VISION_AGENT)
+            .header("Range", "bytes=0-")
+            .config()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build()
+            .call();
+        let mut res = sent.map_err(Error::net)?;
+        match res.status().as_u16() {
+            200 | 206 => res.body_mut().with_config().limit(max).read_to_vec().map_err(Error::net),
+            status => Err(Error::Http(status)),
+        }
+    }
+
     /// Bytes `start..=end_incl` of a file that several servers hold. A server that does not
     /// connect hands over to the next; any answer, a refusal too, is final.
     pub fn get_range(&self, urls: &[String], start: u64, end_incl: u64) -> Result<RangeReply> {

@@ -46,12 +46,8 @@ enum Found {
 }
 
 fn lrclib(yt: &InnerTube, t: &Track, with_album: bool) -> Result<Found> {
-    let mut url = format!(
-        "{}/api/get?artist_name={}&track_name={}",
-        yt.origins.lrclib,
-        percent(&t.artist),
-        percent(&t.title)
-    );
+    let mut url =
+        format!("{}/api/get?artist_name={}&track_name={}", yt.origins.lrclib, percent(&t.artist), percent(&t.title));
     if with_album && !t.album.is_empty() {
         url += &format!("&album_name={}", percent(&t.album));
     }
@@ -108,11 +104,7 @@ fn caption_url(player: &Value, www: &str) -> Option<String> {
     let list = player.pointer("/captions/playerCaptionsTracklistRenderer")?;
     let tracks = list["captionTracks"].as_array()?;
     let main = list.pointer("/audioTracks/0/defaultCaptionTrackIndex").and_then(Value::as_u64);
-    let track = main
-        .and_then(|i| tracks.get(i as usize))
-        .into_iter()
-        .chain(tracks)
-        .find(|t| t["kind"] != "asr")?;
+    let track = main.and_then(|i| tracks.get(i as usize)).into_iter().chain(tracks).find(|t| t["kind"] != "asr")?;
     let url = track["baseUrl"].as_str()?;
     (is_youtube(url) || url.starts_with(&format!("{www}/"))).then(|| format!("{url}&fmt=json3"))
 }
@@ -195,7 +187,8 @@ mod tests {
             parse_lrc("[ar:X]\n[00:10.00][00:05.5] Again \n[00:07.123]mid\n[00:08]\n"),
             [line(5_500, "Again"), line(7_123, "mid"), line(8_000, ""), line(10_000, "Again")]
         );
-        for junk in ["", "[1:2]", "[", "[]", "[::]", "[99999999999:00.00]x", "[00:0é.00]x", "no stamp", "[-1:00.00]x"] {
+        for junk in ["", "[1:2]", "[", "[]", "[::]", "[99999999999:00.00]x", "[00:0é.00]x", "no stamp", "[-1:00.00]x"]
+        {
             parse_lrc(junk);
         }
         assert_eq!(parse_lrc("no stamp"), []);
@@ -258,9 +251,7 @@ mod tests {
 
     #[test]
     fn captions_a_machine_heard_are_not_lyrics() {
-        let only = |kind: &str, url: &str| {
-            json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": url, "kind": kind}]}}})
-        };
+        let only = |kind: &str, url: &str| json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": url, "kind": kind}]}}});
         assert_eq!(caption_url(&only("asr", "https://www.youtube.com/api/timedtext?v=1"), "x"), None);
         let ok = "https://www.youtube.com/api/timedtext?v=1";
         assert_eq!(caption_url(&only("", ok), "x"), Some(format!("{ok}&fmt=json3")));

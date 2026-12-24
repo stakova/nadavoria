@@ -6,8 +6,9 @@ use nadavoria::{
     account::Account,
     cache::Cache,
     catalog::Catalog,
-    engine::{Cmd, Engine, Event, cpal_output},
+    engine::{Cmd, Engine, Event, Sound, cpal_output},
     error::{Error, Result},
+    fallback::YtDlp,
     formats::Quality,
     innertube::InnerTube,
     log,
@@ -41,7 +42,7 @@ fn play(id: &str, volume: f32) -> bool {
         let track = cache.track(&Track { video_id: id.into(), ..Track::default() }, &resolver)?;
         let engine = Engine::spawn(cpal_output(), Box::new(move |e| drop(tx.send(e))));
         engine.send(Cmd::Volume(volume));
-        engine.send(Cmd::Load { generation: 1, track, at: Duration::ZERO, play: true });
+        engine.send(Cmd::Load { generation: 1, track: Sound::File(track), at: Duration::ZERO, play: true });
         for e in rx {
             println!("{e:?}");
             match e {
@@ -85,7 +86,9 @@ fn window() -> Result<()> {
     let http = Arc::new(Http::new(proxy)?);
     let yt = Arc::new(InnerTube::new(Http::new(proxy)?, Origins::default()));
     let account = Arc::new(Account::open(yt.clone(), paths.session.clone()));
-    let resolver = Arc::new(Resolver::new(yt.clone(), settings.quality));
+    let mut resolver = Resolver::new(yt.clone(), settings.quality);
+    resolver.ytdlp = YtDlp::find(proxy);
+    let resolver = Arc::new(resolver);
     let folder = settings.cache_dir.clone().unwrap_or_else(|| paths.cache.clone());
     let cache = Cache::open(&folder, u64::from(settings.cache_limit_mb) << 20)?;
     let player = Player::new(

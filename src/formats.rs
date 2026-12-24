@@ -16,6 +16,8 @@ pub enum Quality {
 pub enum Container {
     WebM,
     M4a,
+    /// Bare AAC frames, as live streams have them.
+    Aac,
 }
 
 impl Container {
@@ -23,6 +25,7 @@ impl Container {
         match self {
             Container::WebM => "webm",
             Container::M4a => "m4a",
+            Container::Aac => "aac",
         }
     }
 }
