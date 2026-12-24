@@ -78,9 +78,11 @@ pub enum Event {
     Ended {
         generation: u64,
     },
+    /// `for_good`: the track itself is at fault, so trying again is of no use.
     Failed {
         generation: u64,
         why: String,
+        for_good: bool,
     },
 }
 
@@ -99,7 +101,7 @@ enum Msg {
     /// The decode thread of session `.0` has opened its track.
     Ready(u64, u32, rtrb::Consumer<f32>, Duration),
     /// It could not go on with the track of this generation.
-    Failed(u64, u64, String),
+    Failed(u64, u64, String, bool),
     Quit,
 }
 
@@ -190,11 +192,11 @@ impl State {
             match msg {
                 Ok(Msg::Cmd(c)) => self.command(c),
                 Ok(Msg::Ready(id, rate, ring, at)) => self.ready(id, rate, ring, at),
-                Ok(Msg::Failed(id, generation, why)) => {
+                Ok(Msg::Failed(id, generation, why, for_good)) => {
                     if self.session.as_ref().is_some_and(|s| s.id == id) {
                         self.session = None;
                         self.buffer(false);
-                        (self.on)(Event::Failed { generation, why });
+                        (self.on)(Event::Failed { generation, why, for_good });
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -296,7 +298,7 @@ impl State {
             reported_at: now,
         });
         if let Err(e) = spawned {
-            let _ = self.to.send(Msg::Failed(self.ids, generation, e.to_string()));
+            let _ = self.to.send(Msg::Failed(self.ids, generation, e.to_string(), false));
         }
     }
 
@@ -408,8 +410,10 @@ impl Work {
             && !self.cancel.load(Relaxed)
         {
             // The download knows better than the reader why bytes are missing.
-            let why = self.track.failure().unwrap_or_else(|| e.to_string());
-            let _ = self.to.send(Msg::Failed(self.id, self.generation, why));
+            let lost = self.track.failure();
+            let for_good = lost.is_none() && matches!(e, Error::Unplayable(_));
+            let why = lost.unwrap_or_else(|| e.to_string());
+            let _ = self.to.send(Msg::Failed(self.id, self.generation, why, for_good));
         }
     }
 
@@ -540,21 +544,20 @@ pub fn cpal_output() -> OutputFactory {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod fake {
     use super::*;
-    use crate::{formats::Container, testserver::wait_for};
-    use std::{path::Path, sync::atomic::AtomicUsize};
+    use std::sync::atomic::AtomicUsize;
 
     /// What the fake sound card saw.
     #[derive(Default)]
-    struct Card {
-        heard: Mutex<Vec<f32>>,
-        rates: Mutex<Vec<u32>>,
-        paused: AtomicBool,
+    pub struct Card {
+        pub heard: Mutex<Vec<f32>>,
+        pub rates: Mutex<Vec<u32>>,
+        pub paused: AtomicBool,
         /// Fails once this many frames were heard; 0 is never.
-        fail_at: AtomicUsize,
+        pub fail_at: AtomicUsize,
         /// How often opening fails from then on.
-        refuse: AtomicUsize,
+        pub refuse: AtomicUsize,
     }
     struct Fake {
         card: Arc<Card>,
@@ -577,6 +580,51 @@ mod tests {
             self.gone.store(true, Relaxed);
         }
     }
+
+    /// A sound card that plays 20 times too fast.
+    pub fn output(c: Arc<Card>) -> OutputFactory {
+        Box::new(move |rate, mut ring, shared| {
+            c.rates.lock().unwrap().push(rate);
+            if c.refuse.load(Relaxed) > 0 {
+                c.refuse.fetch_sub(1, Relaxed);
+                return Err(Error::Net("no device".into()));
+            }
+            c.paused.store(true, Relaxed);
+            let gone = Arc::new(AtomicBool::new(false));
+            let (card, sh, g) = (c.clone(), shared.clone(), gone.clone());
+            std::thread::spawn(move || {
+                let mut last = Instant::now();
+                while !g.load(Relaxed) {
+                    std::thread::sleep(Duration::from_millis(2));
+                    let n = (last.elapsed().as_secs_f64() * 20.0 * rate as f64) as usize;
+                    last = Instant::now();
+                    if card.paused.load(Relaxed) || sh.failed.load(Relaxed) {
+                        continue;
+                    }
+                    let before = sh.played.load(Relaxed);
+                    let mut buf = vec![0.0; n * 2];
+                    fill(&mut ring, &sh, &mut buf);
+                    let new = (sh.played.load(Relaxed) - before) as usize;
+                    let mut heard = card.heard.lock().unwrap();
+                    heard.extend_from_slice(&buf[..new * 2]);
+                    let limit = card.fail_at.load(Relaxed);
+                    if limit > 0 && heard.len() / 2 >= limit {
+                        card.fail_at.store(0, Relaxed);
+                        sh.failed.store(true, Relaxed);
+                    }
+                }
+            });
+            Ok(Box::new(Fake { card: c.clone(), shared, gone }))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::Card;
+    use super::*;
+    use crate::{formats::Container, testserver::wait_for};
+    use std::path::Path;
 
     struct Rig {
         e: Engine,
@@ -610,43 +658,9 @@ mod tests {
     /// An engine whose sound card plays 20 times too fast.
     fn rig() -> Rig {
         let card = Arc::new(Card::default());
-        let c = card.clone();
-        let factory: OutputFactory = Box::new(move |rate, mut ring, shared| {
-            c.rates.lock().unwrap().push(rate);
-            if c.refuse.load(Relaxed) > 0 {
-                c.refuse.fetch_sub(1, Relaxed);
-                return Err(Error::Net("no device".into()));
-            }
-            c.paused.store(true, Relaxed);
-            let gone = Arc::new(AtomicBool::new(false));
-            let (card, sh, g) = (c.clone(), shared.clone(), gone.clone());
-            std::thread::spawn(move || {
-                let mut last = Instant::now();
-                while !g.load(Relaxed) {
-                    std::thread::sleep(Duration::from_millis(2));
-                    let n = (last.elapsed().as_secs_f64() * 20.0 * rate as f64) as usize;
-                    last = Instant::now();
-                    if card.paused.load(Relaxed) || sh.failed.load(Relaxed) {
-                        continue;
-                    }
-                    let before = sh.played.load(Relaxed);
-                    let mut buf = vec![0.0; n * 2];
-                    fill(&mut ring, &sh, &mut buf);
-                    let new = (sh.played.load(Relaxed) - before) as usize;
-                    let mut heard = card.heard.lock().unwrap();
-                    heard.extend_from_slice(&buf[..new * 2]);
-                    let limit = card.fail_at.load(Relaxed);
-                    if limit > 0 && heard.len() / 2 >= limit {
-                        card.fail_at.store(0, Relaxed);
-                        sh.failed.store(true, Relaxed);
-                    }
-                }
-            });
-            Ok(Box::new(Fake { card: c.clone(), shared, gone }))
-        });
         let log = Arc::new(Mutex::new(vec![]));
         let l = log.clone();
-        Rig { e: Engine::spawn(factory, Box::new(move |e| l.lock().unwrap().push(e))), card, log }
+        Rig { e: Engine::spawn(fake::output(card.clone()), Box::new(move |e| l.lock().unwrap().push(e))), card, log }
     }
     fn tone(ext: &str) -> Arc<TrackFile> {
         let p = format!("{}/TESTDATA/tone.{ext}", env!("CARGO_MANIFEST_DIR"));
@@ -764,7 +778,8 @@ mod tests {
         t.fail("no luck");
         r.load(7, &t, 0.0, true);
         wait_for("the failure", || {
-            r.count(|e| matches!(e, Event::Failed { generation: 7, why } if why.contains("no luck"))) == 1
+            r.count(|e| matches!(e, Event::Failed { generation: 7, why, for_good: false } if why.contains("no luck")))
+                == 1
         });
     }
 

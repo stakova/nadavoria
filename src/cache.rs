@@ -485,6 +485,10 @@ impl Cache {
         kept.collect()
     }
 
+    pub fn has(&self, id: &str) -> bool {
+        self.index.lock().unwrap().entries.contains_key(id)
+    }
+
     pub fn is_pinned(&self, id: &str) -> bool {
         let index = self.index.lock().unwrap();
         index.entries.get(id).is_some_and(|e| e.pinned) || index.active.get(id).is_some_and(|a| a.keep.is_some())

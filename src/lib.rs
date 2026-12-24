@@ -10,6 +10,7 @@ pub mod log;
 pub mod model;
 pub mod net;
 pub mod parse;
+pub mod player;
 pub mod queue;
 pub mod resolver;
 pub mod selftest;
