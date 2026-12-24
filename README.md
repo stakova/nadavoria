@@ -62,7 +62,8 @@ can change that.
 
 **Floating lyrics.** F, the button beside Lyrics, or the tray icon's menu opens a small window over
 everything else with the lyrics and the player's buttons. Drag it to move it and its edges to resize
-it; wider makes the words larger, higher shows more lines. It remembers its place, and clicks on it
+it; wider makes the words larger, higher shows more lines. At its lowest it shows the sung line alone, and the
+buttons when you point at it. It remembers its place, and clicks on it
 leave the keyboard with the game. A game in exclusive full screen covers it: set the game to
 borderless or windowed.
 
