@@ -110,6 +110,81 @@ pub fn tinted(t: &Theme, tone: Tone) -> Theme {
     t
 }
 
+/// The cover as light in a mist, behind lyrics: its colours where they are in the picture, all as
+/// light as the window's ground, so that words stay readable on any cover. `t` is the theme that
+/// the window wears, tinted already. `cover` is `side`
+/// pixels wide, three bytes each; so is what comes out, `w` by `h`.
+pub fn mist(cover: &[u8], side: usize, t: &Theme, w: usize, h: usize) -> Vec<u8> {
+    // The cover is mixed down to so few spots that no shape is left of it.
+    const SPOTS: usize = 5;
+    const NODES: (usize, usize) = (24, 16);
+    let mut spots = [[0.0f32; 4]; SPOTS * SPOTS];
+    for (i, p) in cover.as_chunks::<3>().0.iter().enumerate().take(side * side) {
+        let s = &mut spots[(i / side) * SPOTS / side * SPOTS + (i % side) * SPOTS / side];
+        for (s, v) in s.iter_mut().zip(lab(*p).into_iter().chain([1.0])) {
+            *s += v;
+        }
+    }
+    let spots = spots.map(|[l, a, b, n]| [l, a, b].map(|v| v / n.max(1.0)));
+    let mean = spots.iter().map(|s| s[0]).sum::<f32>() / spots.len() as f32;
+    let (own, end) = (t.background, t.background_end);
+    let (own, end) = (lab([own[0], own[1], own[2]]), lab([end[0], end[1], end[2]]));
+
+    // Colours are worked out for a few nodes, and only blended for all the pixels.
+    let node = |i: usize| {
+        let (x, y) = ((i % NODES.0) as f32 / (NODES.0 - 1) as f32, (i / NODES.0) as f32 / (NODES.1 - 1) as f32);
+        let ground: [f32; 3] = std::array::from_fn(|k| own[k] + (end[k] - own[k]) * (x + y) / 2.0);
+        let cell = |v: f32| {
+            let v = v * (SPOTS - 1) as f32;
+            let i = (v as usize).min(SPOTS - 2);
+            let f = v - i as f32;
+            (i, f * f * (3.0 - 2.0 * f))
+        };
+        let ((cx, fx), (cy, fy)) = (cell(x), cell(y));
+        let c: [f32; 3] = std::array::from_fn(|k| {
+            let row = |y: usize| spots[y * SPOTS + cx][k] * (1.0 - fx) + spots[y * SPOTS + cx + 1][k] * fx;
+            row(cy) * (1.0 - fy) + row(cy + 1) * fy
+        });
+        let l = ground[0] + ((c[0] - mean) * 0.08).clamp(-0.03, 0.03) * t.cover_tint;
+        // Mixing took colour away; give some of it back. Where there is none, the ground's stays.
+        let mut chroma = (c[1].hypot(c[2]) * 1.3).min(0.1);
+        let much = (chroma / 0.07).min(1.0).powi(2) * 0.85 * t.cover_tint;
+        let hue = c[2].atan2(c[1]);
+        for _ in 0..40 {
+            let to = [chroma * hue.cos(), chroma * hue.sin()];
+            let mixed = |k: usize| ground[k] + (to[k - 1] - ground[k]) * much;
+            if let Some(c) = rgb([l, mixed(1), mixed(2)]) {
+                return c.map(f32::from);
+            }
+            chroma *= 0.9;
+        }
+        rgb(ground).unwrap_or([own[0] as u8; 3]).map(f32::from)
+    };
+    let nodes: Vec<[f32; 3]> = (0..NODES.0 * NODES.1).map(node).collect();
+
+    // Dark colours lie so far apart in 8 bits that steps would show; a fine pattern hides them.
+    const PATTERN: [f32; 16] = [0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0];
+    let along = |i: usize, all: usize, nodes: usize| {
+        let v = i as f32 / all.saturating_sub(1).max(1) as f32 * (nodes - 1) as f32;
+        let n = (v as usize).min(nodes - 2);
+        (n, v - n as f32)
+    };
+    let columns: Vec<_> = (0..w).map(|x| along(x, w, NODES.0)).collect();
+    let mut out = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        let (n, f) = along(y, h, NODES.1);
+        let row: [[f32; 3]; NODES.0] = std::array::from_fn(|x| {
+            let (a, b) = (nodes[n * NODES.0 + x], nodes[(n + 1) * NODES.0 + x]);
+            std::array::from_fn(|k| a[k] + (b[k] - a[k]) * f)
+        });
+        for (x, &(n, f)) in columns.iter().enumerate() {
+            let grain = (PATTERN[(y % 4) * 4 + x % 4] + 0.5) / 16.0;
+            out.extend((0..3).map(|k| (row[n][k] + (row[n + 1][k] - row[n][k]) * f + grain) as u8));
+        }
+    }
+    out
+}
+
 /// Colours on the way from one theme to another; everything else is already the other's.
 pub fn between(from: &Theme, to: &Theme, way: f32) -> Theme {
     let mut out = to.clone();
@@ -125,6 +200,37 @@ pub fn between(from: &Theme, to: &Theme, way: f32) -> Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mist_has_the_covers_colours_and_the_grounds_lightness() {
+        // Left red, right blue, with a white bar between them.
+        let side = 32;
+        let cover: Vec<u8> = (0..side * side)
+            .flat_map(|i| match i % side {
+                0..12 => [220, 30, 30],
+                12..20 => [255; 3],
+                _ => [30, 60, 230],
+            })
+            .collect();
+        let t = Theme::default();
+        let (w, h) = (90, 60);
+        let m = mist(&cover, side, &t, w, h);
+        assert_eq!(m.len(), w * h * 3);
+        let at = |x: usize, y: usize| <[u8; 3]>::try_from(&m[(y * w + x) * 3..][..3]).unwrap();
+        let (l, r) = (at(4, 30), at(85, 30));
+        assert!(l[0] > l[2] && r[2] > r[0], "{l:?} {r:?}");
+        let ground = lab([t.background[0], t.background[1], t.background[2]])[0];
+        for p in m.as_chunks::<3>().0 {
+            assert!(lab(*p)[0] < ground + 0.06, "{p:?}");
+            assert!(contrast(t.text, [p[0], p[1], p[2], 255]) > 7.0);
+        }
+        // Who wants none of the cover's colour gets none.
+        let own = Theme { cover_tint: 0.0, ..Theme::default() };
+        let m = mist(&cover, side, &own, w, h);
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+        assert!((0..3).all(|i| near(m[i], own.background[i])), "{:?}", &m[..3]);
+        assert!(mist(&[], 0, &t, 4, 4).len() == 48 && mist(&cover, side, &t, 0, 9).is_empty());
+    }
 
     fn contrast(a: Rgba, b: Rgba) -> f32 {
         let light = |c: Rgba| {

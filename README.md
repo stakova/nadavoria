@@ -6,7 +6,8 @@ background service, no open port.
 - One click plays; search answers while you type
 - Search songs, videos, albums, artists, playlists, podcasts and episodes; Home and your library
 - Queue with shuffle and repeat, tracks that follow each other without a gap, 24/7 live streams
-- Synced lyrics, downloads that play offline
+- A lyrics button in the player (or L): the sung line stands out, the others are softly blurred until you point at them
+- Downloads that play offline
 - Media keys, the Windows media flyout, a tray icon, keyboard shortcuts (listed in Settings)
 - The window takes on the colour of the cover that plays, and its look can be changed with a theme file
 - Optional sign-in for your library and history; audio is always asked for without your account
@@ -20,8 +21,8 @@ Release build on Windows 11, measured with `scripts/measure.ps1` on 2026-12-24:
 | Memory after a search | 40 MB | 21.8 MB |
 | Memory while playing | 60 MB | 24.4 MB |
 | CPU while playing, window hidden | 2 % of one core | 0.7 % |
-| CPU while playing, lyrics in view | | 2 to 6 %, by how fast the lines change |
-| Program file | 15 MB | 12.4 MB |
+| CPU while playing, lyrics in view | | 4 to 5 % |
+| Program file | 15 MB | 12.5 MB |
 | Start to window | | 77 ms |
 
 Memory is the private working set, the figure Task Manager shows. All of it is one process.
@@ -74,6 +75,7 @@ are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, p
 | `text_size`, `title_size`, `title_weight` | |
 | `corner_radius`, `cover_radius` | 0 for square corners |
 | `row_height`, `card_size`, `sidebar_width` | from a `sidebar_width` of 150, names stand beside the icons |
+| `lyrics_blur` | how soft the lyrics are that are not sung now, 0 to 2; 0 keeps them sharp |
 | `motion` | 0 stops all movement, 2 takes twice as long |
 
 Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade

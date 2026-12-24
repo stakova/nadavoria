@@ -133,9 +133,47 @@ fn stamp(tag: &str) -> Option<u32> {
     m.checked_mul(60_000)?.checked_add((s * 1000.0).round() as u32)
 }
 
-/// The line that is sung at a time.
-pub fn active(lines: &[Line], at_ms: u32) -> Option<usize> {
-    lines.partition_point(|l| l.at_ms <= at_ms).checked_sub(1)
+/// What is on stage for a while: a line, or a break, which has no text.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Part {
+    pub at_ms: u32,
+    pub text: String,
+}
+
+/// A break shorter than this is only a breath.
+const BREAK_MS: u32 = 3_000;
+/// Lines as they are sung, and the breaks between them. The duration may be 0 for unknown.
+pub fn stage(lines: &[Line], duration_ms: u32) -> Vec<Part> {
+    // "♪" and the like stand for a break.
+    let silent = |l: &Line| !l.text.chars().any(char::is_alphanumeric);
+    let mut out: Vec<Part> = vec![];
+    let mut quiet = Some(0);
+    for l in lines {
+        if silent(l) {
+            quiet = quiet.or(Some(l.at_ms));
+            continue;
+        }
+        if let Some(at_ms) = quiet.take().filter(|q| l.at_ms.saturating_sub(*q) >= BREAK_MS) {
+            out.push(Part { at_ms, text: String::new() });
+        }
+        out.push(Part { at_ms: l.at_ms, text: l.text.clone() });
+    }
+    if let Some(at_ms) = quiet.filter(|q| !out.is_empty() && duration_ms.saturating_sub(*q) >= BREAK_MS) {
+        out.push(Part { at_ms, text: String::new() });
+    }
+    out
+}
+
+/// How much of a part is over, from 0 to 1.
+pub fn passed(parts: &[Part], i: usize, at_ms: u32, duration_ms: u32) -> f32 {
+    let from = parts[i].at_ms;
+    let to = parts.get(i + 1).map_or(duration_ms, |p| p.at_ms);
+    (at_ms.saturating_sub(from) as f32 / to.saturating_sub(from).max(1) as f32).min(1.0)
+}
+
+/// The part that is on at a time.
+pub fn active(parts: &[Part], at_ms: u32) -> Option<usize> {
+    parts.partition_point(|p| p.at_ms <= at_ms).checked_sub(1)
 }
 
 #[cfg(test)]
@@ -196,10 +234,36 @@ mod tests {
 
     #[test]
     fn the_line_that_is_sung() {
-        let l = [line(1000, "a"), line(2000, "b"), line(2000, "c")];
+        let l = stage(&[line(1000, "a"), line(2000, "b"), line(2000, "c")], 0);
         let at = [0, 999, 1000, 1999, 2000, 99_999].map(|ms| active(&l, ms));
         assert_eq!(at, [None, None, Some(0), Some(0), Some(2), Some(2)]);
         assert_eq!(active(&[], 5), None);
+    }
+
+    fn shown(p: &[Part]) -> Vec<(u32, &str)> {
+        p.iter().map(|p| (p.at_ms, &*p.text)).collect()
+    }
+
+    #[test]
+    fn breaks_without_words_are_parts_too() {
+        let l = [
+            line(9_000, "one"),
+            line(12_000, ""),
+            line(13_000, "two"),
+            line(16_000, "♪"),
+            line(17_000, ""),
+            line(30_000, "three"),
+        ];
+        let p = stage(&l, 60_000);
+        assert_eq!(shown(&p), [(0, ""), (9_000, "one"), (13_000, "two"), (16_000, ""), (30_000, "three")]);
+        let at = [16_000, 23_000, 30_000, 99_000].map(|ms| passed(&p, 3, ms, 60_000));
+        assert_eq!(at, [0.0, 0.5, 1.0, 1.0], "a break lasts until the next words");
+        assert_eq!(passed(&p, 4, 45_000, 60_000), 0.5, "and the last part until the end");
+        assert!(passed(&p, 4, 45_000, 0).is_finite());
+        // Words that begin soon need no announcement; the end of the song is a break as well.
+        assert_eq!(shown(&stage(&[line(2_000, "a"), line(5_000, "")], 20_000)), [(2_000, "a"), (5_000, "")]);
+        assert_eq!(shown(&stage(&[line(2_000, "a"), line(5_000, "")], 0)), [(2_000, "a")]);
+        assert_eq!(stage(&[], 1000), []);
     }
 
     #[test]

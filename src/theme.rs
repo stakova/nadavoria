@@ -94,6 +94,8 @@ theme! {
     row_height: number = (58.0, 44.0, 96.0);
     card_size: number = (168.0, 120.0, 260.0);
     sidebar_width: number = (76.0, 60.0, 260.0);
+    /// How soft the lyrics are that are not sung now; 0 keeps them sharp.
+    lyrics_blur: number = (1.0, 0.0, 2.0);
     /// 0 stops all motion, 2 takes twice as long.
     motion: number = (1.0, 0.0, 3.0);
 }

@@ -1,8 +1,9 @@
 import { Theme } from "theme.slint";
-import { IconButton, Link, Slider, Swap } from "controls.slint";
-import { Backend, Now } from "state.slint";
+import { IconButton, Link, Slider, Swap, Toggle } from "controls.slint";
+import { Backend, Nav, Now, Page } from "state.slint";
 
 export component PlayBar inherits Rectangle {
+    callback lyrics();
     // How far the picture is on its way to the page: 0 it lies here, 1 it is gone.
     in property <float> away;
     out property <length> slot: 12px;
@@ -40,7 +41,7 @@ export component PlayBar inherits Rectangle {
     VerticalLayout {
         property <float> closed: Now.any ? root.away : 1;
         x: root.slot + (root.slot-side + 14px) * (1 - self.closed) + 12px * self.closed;
-        width: root.wing - self.x - 12px;
+        width: words.x - self.x - 12px;
         alignment: center;
         spacing: 1px;
         Swap {
@@ -54,6 +55,18 @@ export component PlayBar inherits Rectangle {
             enabled: Now.has-artist;
             clicked => { Backend.open-artist(); }
         }
+    }
+
+    words := Toggle {
+        x: root.wing - self.width - 14px;
+        icon: "\u{E720}";
+        text: "Lyrics";
+        tip: self.on ? "Close the lyrics" : "Show the lyrics";
+        key: "L";
+        short: !root.roomy;
+        on: Page.nav == Nav.now-playing;
+        enabled: Now.any || self.on;
+        clicked => { root.lyrics(); }
     }
 
     keys := HorizontalLayout {

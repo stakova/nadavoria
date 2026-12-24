@@ -1,72 +1,217 @@
 import { Theme } from "theme.slint";
 import { Button, Scroll } from "controls.slint";
-import { Backend, Words } from "state.slint";
+import { Backend, WordLine, Words } from "state.slint";
 
-component LineView inherits Rectangle {
-    in property <string> text;
+// Three dots that fill while nobody sings.
+component Dots inherits Rectangle {
     in property <bool> on;
-    in property <bool> can-seek;
-    callback clicked;
-    height: label.preferred-height + 14px;
-    label := Text {
-        x: 0;
-        width: parent.width;
-        text: root.text;
-        color: root.on || !root.can-seek || touch.has-hover ? Theme.text : Theme.dim.with-alpha(0.72);
-        animate color { duration: Theme.place; }
-        font-family: Theme.title-font;
-        font-size: Theme.title-size * 0.68;
-        font-weight: 650;
-        letter-spacing: -0.2px;
-        wrap: word-wrap;
-        accessible-label: root.text;
-        accessible-action-default => { if (root.can-seek) { root.clicked(); } }
+    in property <length> size;
+    property <float> seen: root.on ? 1 : 0;
+    animate seen { duration: Theme.place; }
+    height: root.size * 1.3;
+    for i in 3: Rectangle {
+        property <float> full: root.on ? clamp(Words.passed * 3 - i, 0, 1) : 0;
+        property <length> side: root.size * (0.3 + (Theme.still ? 0 : 0.08 * self.full));
+        x: root.size * (0.25 + i * 0.6) - self.side / 2;
+        y: (root.height - self.side) / 2;
+        width: self.side;
+        height: self.side;
+        border-radius: self.side / 2;
+        visible: root.seen > 0;
+        background: Theme.text.with-alpha(root.seen * (0.25 + 0.75 * self.full));
     }
+}
+
+// Moves everything in the lyrics. `animate` would repaint them as often as the screen refreshes,
+// 144 times a second on some; this does it 40 times, and only while something is on its way.
+global Glide {
+    in-out property <int> tick;
+    in-out property <int> left;
+    public function wake() { root.left = 30 * max(1, Theme.motion); }
+    // The part of its way that something goes in one tick.
+    public pure function pace(usual: float) -> float {
+        (root.left <= 0 || Theme.motion <= 0) ? 1 : 1 - Math.pow(1 - usual, 1 / Theme.motion)
+    }
+}
+
+component SungLine inherits Rectangle {
+    in property <WordLine> line;
+    in property <bool> on;
+    // Lines between it and the one that is sung.
+    in property <int> far;
+    in property <length> size;
+    // Close enough to be seen; the others only take their room.
+    in property <bool> near;
+    // Somebody scrolls, and wants to read.
+    in property <bool> reading;
+    // 0 where it leaves the view at the top.
+    in property <float> fade;
+    callback clicked;
+    property <bool> clear: root.on || root.reading || touch.has-hover;
+    changed clear => { Glide.wake(); }
+    property <float> want-strength: root.on ? 1 : touch.has-hover ? 0.95 : root.reading ? 0.7
+        : root.far <= 1 ? 0.5 : root.far == 2 ? 0.42 : root.far == 3 ? 0.35 : 0.28;
+    property <float> strength;
+    property <float> want-grown: root.on ? 1.1 : 1;
+    property <float> grown: 1;
+    // The renderer cannot blur, but copies of the words that lie a little apart look the same.
+    property <length> want-apart: root.clear ? 0px : (0.9px + 0.2px * min(root.far, 4)) * Theme.lyrics-blur;
+    property <length> apart;
+    function step() {
+        let way = root.near ? Glide.pace(0.3) : 1;
+        root.strength += (root.want-strength - root.strength) * way;
+        root.apart += (root.want-apart - root.apart) * way;
+        root.grown += (root.want-grown - root.grown) * (Theme.still ? 1 : way);
+        // Close enough: one copy will do.
+        if (root.clear && root.apart < 0.3px) { root.apart = 0px; }
+    }
+    property <int> tick: Glide.tick;
+    changed tick => { root.step(); }
+    // In steps: a change too small to see is not worth a repaint.
+    property <float> seen: Math.round(root.strength * root.fade * 50) / 50;
+    property <length> spread: Math.round(root.apart / 0.1px) * 0.1px;
+    property <length> font: Math.round(root.size * root.grown / 1phx) * 1phx;
+    height: (root.line.text == "" ? root.size * 1.3 : plain.preferred-height) + root.size * 0.5;
+    accessible-role: text;
+    accessible-label: root.line.text;
+    accessible-action-default => { root.clicked(); }
+    // Takes the room. It breaks where the larger one does, for its width grows with it.
+    plain := Text {
+        width: root.width / 1.1;
+        visible: false;
+        text: root.line.text;
+        font-family: Theme.title-font;
+        font-size: root.size;
+        font-weight: 700;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+    for i in root.near && root.line.text != "" && root.seen > 0 ? (root.spread > 0px ? 5 : 1) : 0: Text {
+        // The four corners of a square, and its middle.
+        x: (i == 4 ? 0 : mod(i, 2) * 2 - 1) * root.spread;
+        y: (root.height - self.height) / 2 + (i == 4 ? 0 : (i < 2 ? -1 : 1)) * root.spread;
+        width: root.width / 1.1 * (root.font / root.size);
+        height: self.preferred-height;
+        text: root.line.text;
+        // Five on top of each other are as strong as one.
+        color: Theme.text.with-alpha(root.spread > 0px ? 1 - Math.pow(1 - min(0.995, root.seen), 1 / 5) : root.seen);
+        font-family: Theme.title-font;
+        font-size: root.font;
+        font-weight: 700;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+    if root.line.text == "": Dots { x: 0; y: root.size * 0.25; width: 100%; on: root.on; size: root.size; }
     touch := TouchArea {
-        enabled: root.can-seek;
+        enabled: root.line.text != "";
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-component WordsView inherits Scroll {
-    // Whoever scrolls wants to read; the song takes over again after a while.
-    property <bool> reading;
+// Lyrics that follow the voice. The lines below move up one after the other, like a wave.
+component SungView inherits Rectangle {
+    property <length> size: Theme.title-size * clamp(Math.round(root.width / 56px) / 10, 0.7, 1.3);
+    // Where the middle of the active line lies in the song.
     property <length> middle;
     property <length> sight: self.height - Theme.covered;
-    function follow(soft: bool) {
-        if (!root.reading && Words.synced) { root.to(root.middle - root.sight * 0.42, soft); }
-    }
-    content-height: lines.preferred-height;
-    changed middle => { root.follow(true); }
-    changed height => { root.follow(false); }
-    changed content-height => { root.follow(false); }
-    scrolled => {
-        root.reading = true;
-        pause.restart();
+    // How far somebody has scrolled away from it; it comes back after a while.
+    property <length> browse;
+    property <bool> reading: root.browse != 0px;
+    property <length> place: root.middle + root.browse - root.sight * 0.4;
+    property <int> centre: Words.active + Math.round(root.browse / (root.size * 1.8));
+    clip: true;
+    // The first sight of a song does not glide in.
+    property <bool> placed;
+    changed place => { Glide.wake(); }
+    init => { Glide.wake(); }
+    Timer {
+        interval: 25ms;
+        running: Glide.left > 0;
+        triggered => {
+            Glide.left -= 1;
+            Glide.tick += 1;
+            if (Words.active >= 0 && root.middle > 0px) { root.placed = true; }
+        }
     }
     pause := Timer {
         interval: 4s;
         running: root.reading;
-        triggered => {
-            root.reading = false;
-            root.follow(true);
+        triggered => { root.browse = 0px; }
+    }
+    TouchArea {
+        scroll-event(e) => {
+            root.browse = clamp(root.browse - e.delta-y, -root.middle, max(0px, all.preferred-height - root.middle));
+            pause.restart();
+            accept
+        }
+        all := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: root.width - 28px;
+            alignment: start;
+            for l[i] in Words.lines: slot := Rectangle {
+                property <bool> on: i == Words.active;
+                property <length> at: self.on ? self.y + self.height / 2 : 0px;
+                changed at => { if (self.on) { root.middle = self.at; } }
+                init => { if (self.on) { root.middle = self.at; } }
+                property <length> place;
+                property <int> tick: Glide.tick;
+                changed tick => {
+                    // Who is further below follows later.
+                    self.place += (root.place - self.place) * (!root.placed || Theme.still ? 1
+                        : Glide.pace(root.reading ? 0.4 : 0.3 - 0.016 * clamp(i - Words.active, 0, 8)));
+                }
+                height: row.height;
+                row := SungLine {
+                    x: 0;
+                    y: Math.round(-slot.place / 1phx) * 1phx;
+                    width: slot.width;
+                    line: l;
+                    on: slot.on;
+                    far: abs(i - Words.active);
+                    near: abs(i - root.centre) <= 16;
+                    size: root.size;
+                    reading: root.reading;
+                    fade: clamp((slot.y + self.y + root.size * 0.5) / (root.size * 1.2), 0, 1);
+                    clicked => {
+                        root.browse = 0px;
+                        Backend.seek(l.at);
+                    }
+                }
+            }
+            if Words.source != "": Rectangle {
+                height: 40px;
+                Text {
+                    x: 0;
+                    y: 10px - root.place;
+                    text: "Lyrics: " + Words.source;
+                    color: Theme.dim;
+                    font-size: Theme.small-size;
+                }
+            }
         }
     }
+}
+
+// Lyrics without times: a text to scroll.
+component WordsView inherits Scroll {
+    content-height: lines.preferred-height;
     lines := VerticalLayout {
         x: 0;
         y: 0;
         width: root.width - 28px;
-        padding-top: 24px;
+        padding-top: 16px;
         padding-bottom: Theme.covered + 24px;
-        for l[i] in Words.lines: line := LineView {
-            property <length> at: self.on ? self.y + self.height / 2 : 0px;
+        spacing: 12px;
+        for l in Words.lines: Text {
             text: l.text;
-            on: Words.synced && i == Words.active;
-            can-seek: Words.synced;
-            clicked => { Backend.seek(l.at); }
-            changed at => { if (self.on) { root.middle = self.at; } }
-            init => { if (self.on) { root.middle = self.at; } }
+            color: Theme.text;
+            font-family: Theme.title-font;
+            font-size: Theme.title-size * 0.68;
+            font-weight: 650;
+            wrap: word-wrap;
+            accessible-role: text;
         }
         if Words.source != "": Text {
             text: "Lyrics: " + Words.source;
@@ -77,7 +222,8 @@ component WordsView inherits Scroll {
 }
 
 export component LyricsView inherits Rectangle {
-    if Words.note == "": WordsView { x: 0; y: 0; width: 100%; height: 100%; }
+    if Words.note == "" && Words.synced: SungView { x: 0; y: 0; width: 100%; height: 100%; }
+    if Words.note == "" && !Words.synced: WordsView { x: 0; y: 0; width: 100%; height: 100%; }
     if Words.note != "": VerticalLayout {
         y: 0;
         height: root.height - Theme.covered;

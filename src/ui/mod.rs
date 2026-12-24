@@ -27,7 +27,7 @@ use crate::{
     formats::Quality,
     innertube::InnerTube,
     log,
-    lyrics::{self, Lyrics},
+    lyrics::{self, Lyrics, Part},
     model::{CardKind, Filter, Track},
     net::Http,
     player::{Player, Snapshot},
@@ -66,6 +66,11 @@ const HISTORY_OFF: &str = "Watch history is off for this account, so plays are n
 /// How long the window confirms what was done.
 const TOLD: Duration = Duration::from_secs(3);
 
+/// How often the lyrics move on while somebody looks.
+const BEAT: Duration = Duration::from_millis(100);
+/// The player tells its position 4 times a second; in between it is worked out, but not for longer.
+const TRUST_S: f64 = 0.5;
+
 const NO_WORDS: &str = "No lyrics for this track.";
 
 pub struct App {
@@ -101,6 +106,9 @@ struct Dress {
     began: Option<Instant>,
 }
 
+/// A cover, the size in pixels, and the look of the window.
+type MistOf = (String, (u32, u32), Theme);
+
 struct Ui {
     app: Arc<App>,
     window: AppWindow,
@@ -129,6 +137,15 @@ struct Ui {
     words: RefCell<Vec<(String, Option<Lyrics>)>>,
     /// The track whose lyrics show or are on their way.
     words_of: RefCell<String>,
+    /// The lyrics that show, as they are sung.
+    parts: RefCell<Vec<Part>>,
+    beat: Timer,
+    /// The position that the player told last, and when.
+    told: Cell<(f64, Instant)>,
+    /// How large the lyrics' background is, in pixels, and what it was made of last.
+    misty: Cell<(u32, u32)>,
+    mist_of: RefCell<Option<MistOf>>,
+    mist_soon: Timer,
     save: Timer,
     /// What the timer will save is due then.
     saved: Cell<(u64, f32, bool, Repeat)>,
@@ -216,6 +233,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
             let b = Backend::get(&ui.window);
             b.set_version(b.get_version().wrapping_add(1));
             ui.recolor(false);
+            ui.mist();
         })
     });
     let rows = Rc::new(VecModel::default());
@@ -243,6 +261,12 @@ pub fn run(app: Arc<App>) -> Result<()> {
         accounts: RefCell::default(),
         words: RefCell::default(),
         words_of: RefCell::default(),
+        parts: RefCell::default(),
+        beat: Timer::default(),
+        told: Cell::new((0.0, Instant::now())),
+        misty: Cell::default(),
+        mist_of: RefCell::default(),
+        mist_soon: Timer::default(),
         save: Timer::default(),
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
@@ -353,6 +377,11 @@ impl Ui {
             Repeat::All => Repeat::One,
             Repeat::One => Repeat::Off,
         }));
+        on!(on_misty, |ui, w, h| {
+            let px = |l: f32| (l * ui.window.window().scale_factor()).round().clamp(0.0, 8000.0) as u32;
+            ui.misty.set((px(w), px(h)));
+            ui.mist();
+        });
         on!(on_dismiss, |ui| ui.app.player.dismiss());
         on!(on_sign_in, |ui, pasted| ui.account(move |a| a.sign_in(&pasted).map(drop)));
         on!(on_switch_account, |ui, i| ui.account(move |a| a.switch(i as u32).map(drop)));
@@ -478,6 +507,8 @@ impl Ui {
         l.set_card_size(own.card_size);
         l.set_sidebar_width(own.sidebar_width);
         l.set_motion(own.motion);
+        l.set_lyrics_blur(own.lyrics_blur);
+        self.mist();
         l.set_still(own.motion == 0.0 || shell::still());
         Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
         self.recolor(true);
@@ -789,7 +820,7 @@ impl Ui {
         );
     }
 
-    fn show_page(&self) {
+    fn show_page(self: &Rc<Self>) {
         let p = Page::get(&self.window);
         let views = self.views.borrow();
         let v = views.now();
@@ -827,6 +858,8 @@ impl Ui {
         p.set_can_retry(retry);
         p.set_phase(phase);
         drop(views);
+        self.keep_beat(&self.app.player.snapshot());
+        self.mist();
         self.lay_out();
     }
 
@@ -1213,23 +1246,107 @@ impl Ui {
 
     // shortcut: every line becomes an element at once, fine for songs; long captions of a talk
     // would want the rows of `Layout`.
-    fn show_words(&self, l: Option<&Lyrics>, note: &str, retry: bool) {
+    fn show_words(self: &Rc<Self>, l: Option<&Lyrics>, note: &str, retry: bool) {
         let w = Words::get(&self.window);
-        let line = |l: &lyrics::Line| WordLine { at: l.at_ms as f32 / 1000.0, text: l.text.as_str().into() };
+        let synced = l.filter(|l| l.synced);
+        let length = (Now::get(&self.window).get_duration() * 1000.0) as u32;
+        let parts = synced.map_or(vec![], |l| lyrics::stage(&l.lines, length));
+        let part = |p: &Part| WordLine { at: p.at_ms as f32 / 1000.0, text: p.text.as_str().into() };
+        let line = |l: &lyrics::Line| WordLine { text: l.text.as_str().into(), ..WordLine::default() };
+        let lines: Vec<WordLine> = match l {
+            Some(l) if !l.synced => l.lines.iter().map(line).collect(),
+            _ => parts.iter().map(part).collect(),
+        };
+        *self.parts.borrow_mut() = parts;
         w.set_active(-1);
-        w.set_lines(ModelRc::new(VecModel::from_iter(l.iter().flat_map(|l| l.lines.iter().map(line)))));
-        w.set_synced(l.is_some_and(|l| l.synced));
+        w.set_lines(ModelRc::new(VecModel::from(lines)));
+        w.set_synced(synced.is_some());
         w.set_source(l.map_or("", |l| l.source).into());
         w.set_note(if l.is_some() { "" } else { note }.into());
         w.set_can_retry(retry);
+        self.keep_beat(&self.app.player.snapshot());
     }
 
     fn show_active(&self, position_s: f64) {
-        let words = self.words.borrow();
-        let of = self.words_of.borrow();
-        let l = words.iter().find(|(id, _)| *id == *of).and_then(|(_, l)| l.as_ref());
-        let i = l.and_then(|l| lyrics::active(&l.lines, (position_s * 1000.0) as u32));
-        Words::get(&self.window).set_active(i.map_or(-1, |i| i as i32));
+        let parts = self.parts.borrow();
+        let at = (position_s * 1000.0) as u32;
+        let i = lyrics::active(&parts, at);
+        let w = Words::get(&self.window);
+        // Only the dots of a break show how far it is.
+        let length = (Now::get(&self.window).get_duration() * 1000.0) as u32;
+        let rests = i.filter(|i| parts[*i].text.is_empty());
+        w.set_passed(rests.map_or(0.0, |i| lyrics::passed(&parts, i, at, length)));
+        w.set_active(i.map_or(-1, |i| i as i32));
+    }
+
+    /// Keeps the lyrics moving between two reports of the player, as long as there is a point.
+    fn keep_beat(self: &Rc<Self>, s: &Snapshot) {
+        if self.told.get().0 != s.position_s {
+            self.told.set((s.position_s, Instant::now()));
+        }
+        let looks = !self.hidden.get() && self.views.borrow().now().place == Place::NowPlaying;
+        if !(looks && s.playing && !s.buffering && !self.parts.borrow().is_empty()) {
+            self.beat.stop();
+            if looks {
+                self.show_active(s.position_s);
+            }
+            return;
+        }
+        if !self.beat.running() {
+            let me = Rc::downgrade(self);
+            self.beat.start(TimerMode::Repeated, BEAT, move || {
+                if let Some(ui) = me.upgrade() {
+                    let (at, when) = ui.told.get();
+                    ui.show_active(at + when.elapsed().as_secs_f64().min(TRUST_S));
+                }
+            });
+        }
+    }
+
+    /// Paints the background of the lyrics from the cover, when it is not the one there already.
+    fn mist(self: &Rc<Self>) {
+        let me = Rc::downgrade(self);
+        // Soon: a window that is being resized asks many times.
+        self.mist_soon.start(TimerMode::SingleShot, Duration::from_millis(80), move || {
+            let Some(ui) = me.upgrade() else { return };
+            let shows = !ui.hidden.get() && ui.views.borrow().now().place == Place::NowPlaying;
+            if !shows {
+                if ui.mist_of.take().is_some() {
+                    // Once it has faded away.
+                    ui.mist_soon.start(TimerMode::SingleShot, Duration::from_secs(1), {
+                        let me = me.clone();
+                        move || {
+                            me.upgrade()
+                                .into_iter()
+                                .for_each(|ui| Words::get(&ui.window).set_mist(slint::Image::default()))
+                        }
+                    });
+                }
+                return;
+            }
+            let (w, h) = ui.misty.get();
+            let of = (Now::get(&ui.window).get_thumb().to_string(), (w, h), ui.dress.borrow().to.clone());
+            if w == 0 || h == 0 || ui.mist_of.borrow().as_ref() == Some(&of) {
+                return;
+            }
+            let Some((cover, side)) = ui.images.borrow().pixels(&of.0) else { return };
+            let look = of.2.clone();
+            *ui.mist_of.borrow_mut() = Some(of.clone());
+            spawn(
+                move || {
+                    images::Pixels::clone_from_slice(
+                        &tone::mist(cover.as_bytes(), side, &look, w as usize, h as usize),
+                        w,
+                        h,
+                    )
+                },
+                move |ui, mist| {
+                    if ui.mist_of.borrow().as_ref() == Some(&of) {
+                        Words::get(&ui.window).set_mist(slint::Image::from_rgb8(mist));
+                    }
+                },
+            );
+        });
     }
 
     fn show_player(self: &Rc<Self>) {
@@ -1262,7 +1379,7 @@ impl Ui {
         });
         n.set_message(s.message.as_str().into());
         n.set_index(s.index.map_or(-1, |i| i as i32));
-        let t = s.track.unwrap_or_default();
+        let t = s.track.clone().unwrap_or_default();
         n.set_any(!t.video_id.is_empty());
         n.set_id(t.video_id.as_str().into());
         n.set_title(t.title.as_str().into());
@@ -1276,12 +1393,11 @@ impl Ui {
         {
             self.load();
         }
-        if self.views.borrow().now().place == Place::NowPlaying {
-            if *self.words_of.borrow() != t.video_id {
-                self.load_words();
-            }
-            self.show_active(s.position_s);
+        if self.views.borrow().now().place == Place::NowPlaying && *self.words_of.borrow() != t.video_id {
+            self.load_words();
+            self.mist();
         }
+        self.keep_beat(&s);
     }
 
     /// Tray and media flyout, which the window need not be open for.

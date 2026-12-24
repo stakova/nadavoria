@@ -190,6 +190,63 @@ export component Chip inherits Rectangle {
     Ring { on: scope.has-focus; radius: root.border-radius; }
 }
 
+// A symbol and its name, for a side of the app that is on or off. Without room it is the symbol only.
+export component Toggle inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> tip;
+    in property <string> key;
+    in property <bool> on;
+    in property <bool> short;
+    in property <bool> enabled: true;
+    callback clicked;
+    property <color> ink: root.on ? Theme.background-end : Theme.text;
+    animate ink { duration: Theme.quick; }
+    width: root.short ? 36px : label.preferred-width + 52px;
+    height: 36px;
+    border-radius: min(self.height / 2, Theme.corner-radius);
+    background: root.on ? Theme.text : touch.has-hover ? Theme.text.with-alpha(0.18) : Theme.text.with-alpha(0.1);
+    animate background { duration: Theme.quick; }
+    opacity: root.enabled ? 1 : 0.35;
+    animate opacity { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    scope := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+        Icon {
+            x: root.short ? 0px : 14px;
+            width: root.short ? root.width : 18px;
+            text: root.icon;
+            color: root.ink;
+        }
+        label := Text {
+            x: 38px;
+            visible: !root.short;
+            text: root.text;
+            color: root.ink;
+            font-size: Theme.small-size;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    Hint { on: touch.has-hover && !touch.pressed; text: root.tip + "  (" + root.key + ")"; }
+    Ring { on: scope.has-focus; radius: root.border-radius; }
+}
+
 export component Field inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;

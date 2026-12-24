@@ -54,6 +54,34 @@ component NavItem inherits Rectangle {
     Ring { x: 0; y: 0; width: root.width; height: root.height; on: scope.has-focus; radius: min(12px, Theme.corner-radius); }
 }
 
+// The cover's colours behind the lyrics. A new picture replaces the last one softly.
+component Mist inherits Rectangle {
+    in property <image> want: Words.mist;
+    property <bool> shows: Page.nav == Nav.now-playing && Now.any;
+    property <image> last;
+    property <image> now;
+    property <bool> cut;
+    property <float> mix: 1;
+    animate mix { duration: root.cut ? 0ms : Theme.place * 2; }
+    changed want => {
+        root.last = root.now;
+        root.now = root.want;
+        root.cut = true;
+        root.mix = 0;
+        root.cut = false;
+        root.mix = 1;
+    }
+    changed width => { Backend.misty(root.width, root.height); }
+    changed height => { Backend.misty(root.width, root.height); }
+    init => { Backend.misty(root.width, root.height); }
+    property <float> out: root.shows ? 1 : 0;
+    animate out { duration: Theme.place; }
+    // Nothing behind it can be seen.
+    out property <bool> covers: root.out == 1 && root.mix == 1 && root.now.width > 0;
+    if root.out > 0 && root.mix < 1 && root.last.width > 0: Image { width: 100%; height: 100%; image-fit: fill; source: root.last; opacity: root.out; }
+    if root.out > 0 && root.now.width > 0: Image { width: 100%; height: 100%; image-fit: fill; source: root.now; opacity: root.out * root.mix; }
+}
+
 component Rail inherits Rectangle {
     property <bool> beside: self.width >= 150px;
     property <length> item: root.beside ? 44px : 56px;
@@ -109,7 +137,7 @@ export component AppWindow inherits Window {
     preferred-height: 720px;
     min-width: 720px;
     min-height: 480px;
-    background: @linear-gradient(160deg, Theme.background, Theme.background-end);
+    background: mist.covers ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
     default-font-family: Theme.font;
     default-font-size: Theme.text-size;
 
@@ -137,11 +165,13 @@ export component AppWindow inherits Window {
             if (e.text == Key.RightArrow) { Backend.seek(Now.position + 5); return accept; }
             if (e.text == Key.UpArrow) { Backend.volume(min(1, Now.volume + 0.05)); return accept; }
             if (e.text == Key.DownArrow) { Backend.volume(max(0, Now.volume - 0.05)); return accept; }
+            if (e.text == "l" || e.text == "L") { if (Now.any) { art.turn(); } return accept; }
             if (e.text == "m" || e.text == "M") { player.mute(); return accept; }
             if (e.text == "s" || e.text == "S") { Backend.shuffle(); return accept; }
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
             reject
         }
+        mist := Mist { width: 100%; height: 100%; }
         // The title bar has the colour of the upper left corner, all along.
         Rectangle {
             y: 0;
@@ -162,6 +192,7 @@ export component AppWindow inherits Window {
             y: root.height - self.height - 12px;
             width: root.width - 24px;
             away: art.way;
+            lyrics => { art.turn(); }
         }
         // The one picture of what plays. It lies in the player, or large on a page, and travels
         // between the two.

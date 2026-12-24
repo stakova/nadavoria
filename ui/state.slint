@@ -104,12 +104,17 @@ export global Now {
     in property <string> message;
 }
 
+// A line, or a break when it has no text.
 export struct WordLine { at: float, text: string }
 
 // Lyrics of the track that plays.
 export global Words {
     in property <[WordLine]> lines;
     in property <int> active: -1;
+    // How much of a break is over, 0 to 1.
+    in property <float> passed;
+    // What lies behind them, made from the cover.
+    in property <image> mist;
     in property <bool> synced;
     in property <string> source;
     // Why there are none.
@@ -163,6 +168,8 @@ export global Backend {
     callback shuffle();
     callback repeat();
     callback dismiss();
+    // How large the background of the lyrics is.
+    callback misty(length, length);
     pure callback time(float) -> string;
 
     // `version` rises when covers arrived, so that the ones in sight are asked for again.

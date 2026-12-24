@@ -321,7 +321,10 @@ A 4px line, `text` at 18 %, filled with `accent`. Pointed at, it grows to 6px an
 The picture of what plays exists once and belongs to the window. It lies in the player at 48px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again; in the player it shows an arrow up when pointed at.
 
 ### Lyrics
-Large lines on the bare ground. The line sung now is `text`, all others `dim` at 72 %, and it stays a little above the middle of the view. Scrolling by hand suspends that for 4 seconds. Lyrics without times are all `text`.
+Opened by the Lyrics button in the player: a labelled pill, or its microphone alone where the player is narrow; filled with `text` while the lyrics are open. The sung line is `text`, 1.1 times as large, and a little above the middle. The others are `text` at 50 % down to 28 % by their distance, and softly blurred. The renderer has no blur: five faint copies of the words, 1 to 2px from the middle, give the same picture. Pointing at a line clears it, scrolling clears all for 4 seconds, a click goes there. Lines move up like a wave, the lower ones later, and fade out at the top. One clock moves them all, 40 times a second and only while something is on its way; `animate` would repaint at the rate of the screen. In breaks of 3 seconds or more three dots fill up. Every line breaks where its larger self does, so nothing jumps when it grows. Lyrics without times are a plain text.
+
+### Mist
+Behind the lyrics lie the cover's colours, mixed until no shape is left, each as light as the window's ground there. It is painted once for a cover and a window size, and stands still.
 
 ### Waiting and Empty
 Loading track rows are ghosts in `text` at 12 % and 8 %, fading down the page and breathing slowly. Covers fade in over `raised` with a faint note symbol; a changed cover cross-fades. Empty and failed pages have one `dim` sentence, and Retry where trying again can help, or Find music where there is nothing yet.
@@ -340,5 +343,5 @@ Loading track rows are ghosts in `text` at 12 % and 8 %, fading down the page an
 - **Don't** show a second copy of the playing picture in the player while the large one is open.
 - **Don't** add a colour that ignores the cover; `error` is the one exception.
 - **Don't** change the lightness of a colour to suit a cover.
-- **Don't** design an effect that needs scaling, rotation or blur; the renderer has none. Use position, size, opacity and colour.
+- **Don't** design an effect that needs scaling, rotation or blur; the renderer has none (the lyrics' softness is made of copies, and only pays there). Use position, size, opacity and colour.
 - **Don't** let anything move that does not answer the user, the music or a wait.

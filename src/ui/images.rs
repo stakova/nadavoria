@@ -128,6 +128,13 @@ impl Images {
         self.ready.put(key, pixels.map(|(p, t)| (slint::Image::from_rgb8(p), t)), bytes);
     }
 
+    /// A small size of a cover that is here, and its side.
+    pub fn pixels(&self, url: &str) -> Option<(Pixels, usize)> {
+        let sizes = self.ready.map.iter().filter(|(k, _)| k.0 == url && k.1 >= 32);
+        let (k, e) = sizes.filter(|(_, e)| e.2.is_some()).min_by_key(|(k, _)| k.1)?;
+        Some((e.2.as_ref()?.0.to_rgb8()?, k.1 as usize))
+    }
+
     /// The colour of a cover: `None` while no size of it has come, `Some(None)` when none will.
     pub fn tone(&self, url: &str) -> Option<Option<Tone>> {
         if !url.starts_with("https://") {
