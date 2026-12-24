@@ -293,7 +293,7 @@ export component SettingsView inherits Scroll {
             Setting {
                 name: "Make it your own";
                 note: "A theme is a text file with colours, fonts, sizes and speed. Changes show as soon as you save it.";
-                if Prefs.theme != "": Button { text: "Edit"; clicked => { Backend.edit-theme(); } }
+                if Prefs.own-theme: Button { text: "Edit"; clicked => { Backend.edit-theme(); } }
                 Button { text: "Open folder"; clicked => { Backend.open-themes(); } }
             }
         }

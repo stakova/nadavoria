@@ -71,6 +71,10 @@ the song and the buttons when you point at it. It remembers its place, and click
 leave the keyboard with the game. A game in exclusive full screen covers it: set the game to
 borderless or windowed.
 
+**Pixel art.** Settings → Theme → Firefly Hollow turns the app into a small game: a forest at night, its
+own pixel letters and icons, and a sprout that walks along the song while it plays and sleeps while it
+does not. The floating lyrics get it, too. Nothing moves on its own, so it costs next to nothing.
+
 **Your own look.** Settings → Theme → New theme writes a file with every setting below and opens it in
 Notepad. Save it, and the window changes at once; what the file gets wrong is named in Settings. A
 theme may also say only what it changes, such as `{"accent": "#ffb454", "corner_radius": 4}`. Themes
@@ -88,6 +92,7 @@ are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, p
 | `corner_radius`, `cover_radius` | 0 for square corners |
 | `row_height`, `card_size`, `sidebar_width` | from a `sidebar_width` of 150, names stand beside the icons |
 | `lyrics_blur` | how soft the lyrics are that are not sung now, 0 to 2; 0 keeps them sharp |
+| `pixel_art` | `true` for the forest, blocky edges and the sprout, in your colours; its letters and icons are the font `Nadavoria Pixel` |
 | `motion` | 0 stops all movement, 2 takes twice as long |
 
 Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade

@@ -2,6 +2,7 @@
 //! It runs on the main thread; whatever waits runs on a worker and comes back with `later`.
 
 pub mod images;
+mod pixel;
 pub mod shell;
 pub mod views;
 
@@ -108,6 +109,8 @@ struct Dress {
     /// As the theme's file says.
     own: Theme,
     changed: Option<std::time::SystemTime>,
+    /// Empty but for pixel-art themes.
+    art: pixel::Art,
     /// Of the last cover that had one to tell.
     tone: Option<Tone>,
     shown: Theme,
@@ -376,7 +379,10 @@ macro_rules! answer {
 }
 
 /// Hands a theme's fonts and measures to a window.
-fn put_shape(l: &Look, t: &Theme) {
+fn put_shape(l: &Look, t: &Theme, art: &pixel::Art) {
+    l.set_pixel(t.pixel_art);
+    l.set_scene(art.scene.clone());
+    l.set_sprites(art.sprites.clone());
     l.set_font(t.font.as_str().into());
     l.set_title_font(t.title_font.as_str().into());
     l.set_icon_font(t.icon_font.as_str().into());
@@ -636,17 +642,21 @@ impl Ui {
         {
             let mut d = self.dress.borrow_mut();
             d.changed = theme::changed(&folder, &name);
+            if own.pixel_art != d.own.pixel_art {
+                d.art = if own.pixel_art { pixel::Art::new() } else { pixel::Art::default() };
+            }
             d.own = own.clone();
         }
-        put_shape(&Look::get(&self.window), &own);
+        let art = self.dress.borrow().art.clone();
+        put_shape(&Look::get(&self.window), &own, &art);
         if let Some(f) = &*self.floating.borrow() {
-            put_shape(&f.global::<Look>(), &own);
+            put_shape(&f.global::<Look>(), &own, &art);
         }
         self.mist();
         Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
         self.recolor(true);
         self.lay_out();
-        if name.is_empty() {
+        if !theme::is_file(&name) {
             return self.watch.stop();
         }
         let me = Rc::downgrade(self);
@@ -1314,6 +1324,7 @@ impl Ui {
         let p = Prefs::get(&self.window);
         let s = self.app.settings.lock().unwrap();
         p.set_theme(s.theme.as_str().into());
+        p.set_own_theme(theme::is_file(&s.theme));
         let folder = self.app.paths.themes();
         let looks: Vec<_> = std::iter::once(String::new())
             .chain(theme::names(&folder))
@@ -1550,7 +1561,9 @@ impl Ui {
         // Soon: a window that is being resized asks many times.
         self.mist_soon.start(TimerMode::SingleShot, Duration::from_millis(80), move || {
             let Some(ui) = me.upgrade() else { return };
-            let shows = !ui.hidden.get() && ui.views.borrow().now().place == Place::NowPlaying;
+            let shows = !ui.hidden.get()
+                && !ui.dress.borrow().own.pixel_art
+                && ui.views.borrow().now().place == Place::NowPlaying;
             if !shows {
                 if ui.mist_of.take().is_some() {
                     // Once it has faded away.
@@ -1633,6 +1646,8 @@ impl Ui {
             f.set_name(t.title.as_str().into());
             f.set_artist(t.artist.as_str().into());
             f.set_playing(s.playing);
+            f.set_position(s.position_s as f32);
+            f.set_duration(s.duration_s as f32);
             // A hidden window asks for no cover, and without one there is no colour.
             self.images.borrow_mut().get(&t.thumb, FLOAT_COVER);
         }
@@ -1659,7 +1674,7 @@ impl Ui {
         };
         {
             let d = self.dress.borrow();
-            put_shape(&m.global::<Look>(), &d.own);
+            put_shape(&m.global::<Look>(), &d.own, &d.art);
             put_colors(&m.global::<Look>(), &d.shown);
         }
         m.set_playing(self.app.player.snapshot().playing);
@@ -1726,7 +1741,7 @@ impl Ui {
         };
         {
             let d = self.dress.borrow();
-            put_shape(&f.global::<Look>(), &d.own);
+            put_shape(&f.global::<Look>(), &d.own, &d.art);
             put_colors(&f.global::<Look>(), &d.shown);
         }
         macro_rules! on {

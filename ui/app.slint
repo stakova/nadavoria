@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Cover, Hint, Icon, IconButton, Ring } from "controls.slint";
+import { Cover, Edge, Hint, Icon, IconButton, Ring, Scene } from "controls.slint";
 import { Backend, Nav, Now, Page, Prefs, Tip, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
@@ -59,7 +59,7 @@ component NavItem inherits Rectangle {
 // The cover's colours behind the lyrics. A new picture replaces the last one softly.
 component Mist inherits Rectangle {
     in property <image> want: Words.mist;
-    property <bool> shows: Page.nav == Nav.now-playing && Now.any;
+    property <bool> shows: Page.nav == Nav.now-playing && Now.any && !Theme.pixel;
     property <image> last;
     property <image> now;
     property <bool> cut;
@@ -139,7 +139,7 @@ export component AppWindow inherits Window {
     preferred-height: 720px;
     min-width: 720px;
     min-height: 480px;
-    background: mist.covers ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
+    background: mist.covers || Theme.pixel ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
     default-font-family: Theme.font;
     default-font-size: Theme.text-size;
 
@@ -175,10 +175,12 @@ export component AppWindow inherits Window {
             reject
         }
         mist := Mist { width: 100%; height: 100%; }
+        if Theme.pixel: Scene { width: 100%; height: 100%; beat: Math.floor(Now.position); }
         // The title bar has the colour of the upper left corner, all along.
         Rectangle {
             y: 0;
             height: 96px;
+            visible: !Theme.pixel;
             background: @linear-gradient(180deg, Theme.background, Theme.background.with-alpha(0));
         }
         Rail { x: 0; y: 0; width: Theme.sidebar-width; height: root.height; }
@@ -217,6 +219,7 @@ export component AppWindow inherits Window {
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 18px;
             drop-shadow-color: Theme.shadow.transparentize(1 - self.landed);
+            if Theme.pixel: Edge { }
             // Three sizes of it: a small one drawn from a large one looks torn.
             property <float> near: 0.35;
             Cover {
@@ -293,6 +296,7 @@ export component AppWindow inherits Window {
             drop-shadow-blur: 16px;
             drop-shadow-offset-y: 4px;
             drop-shadow-color: Theme.shadow;
+            if Theme.pixel: Edge { }
             name := Text {
                 width: parent.width - 24px;
                 text: tip.last;
@@ -321,6 +325,7 @@ export component AppWindow inherits Window {
             drop-shadow-blur: 24px;
             drop-shadow-offset-y: 8px;
             drop-shadow-color: Theme.shadow;
+            if Theme.pixel: Edge { }
             HorizontalLayout {
                 padding-left: 20px;
                 padding-right: 8px;

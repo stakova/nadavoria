@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { IconButton } from "controls.slint";
+import { Edge, Grass, IconButton, Scene, Sprout } from "controls.slint";
 import { WordLine } from "state.slint";
 
 // How high words are at a size and a width.
@@ -71,6 +71,9 @@ export component Floating inherits Window {
     in property <int> active: -1;
     // Why there are no lyrics.
     in property <string> note;
+    // Where the song is, for the sprout of pixel-art themes.
+    in property <float> position;
+    in property <float> duration;
     callback toggle();
     callback previous();
     callback next();
@@ -92,6 +95,11 @@ export component Floating inherits Window {
     min-height: 56px;
 
     property <bool> low: root.height < 104px;
+    // In pixel art the buttons lie in the earth, and the sprout walks over it if there is room.
+    property <bool> walks: Theme.pixel && root.height >= 140px;
+    // The low window without its grass.
+    property <length> over: root.height - (Theme.pixel ? 10px : 0px);
+    property <length> left: Theme.pixel && root.low ? 44px : 16px;
     property <length> size: root.low ? clamp(root.height * 0.36, 18px, 34px) : clamp(root.width / 19, 15px, 40px);
     // The low window belongs to the words; its buttons come with the pointer.
     property <float> tools: !root.low || !root.sings || hold.has-hover ? 1 : 0;
@@ -111,7 +119,21 @@ export component Floating inherits Window {
         root.arrived = 1;
     }
 
-    Rectangle { background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    Rectangle { visible: !Theme.pixel; background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    if Theme.pixel: Scene { width: 100%; height: 100%; sunk: root.low ? 70px : 0px; lights: !root.low; beat: Math.floor(root.position); }
+    if Theme.pixel: Rectangle {
+        property <length> earth: root.low ? 7px : 49px;
+        y: root.height - self.earth;
+        height: self.earth;
+        background: Theme.surface;
+        Grass { x: 0; y: -8px; width: root.width; }
+        if root.low || root.walks: Sprout {
+            x: root.low ? 12px : 8px + (root.width - 40px) * (root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0);
+            y: -25px;
+            awake: root.playing;
+            position: root.position;
+        }
+    }
     hold := TouchArea {
         property <length> edge: 8px;
         property <int> held-x;
@@ -140,10 +162,10 @@ export component Floating inherits Window {
         }
 
         words := Rectangle {
-            x: 16px;
+            x: root.left;
             y: root.low ? 0px : 12px;
             width: root.width - self.x - 16px;
-            height: root.low ? root.height : buttons.y - self.y - 4px;
+            height: root.low ? root.over : buttons.y - self.y - (root.walks ? 33px : Theme.pixel ? 15px : 4px);
             clip: true;
             opacity: root.low ? 1 - root.tools : 1;
             property <int> room: root.low ? 1 : max(1, Math.floor(self.height / (root.size * 1.55)));
@@ -201,8 +223,9 @@ export component Floating inherits Window {
         }
         // Pointed at, the low window tells what plays instead of what is sung.
         if root.low: VerticalLayout {
-            x: 16px;
+            x: root.left;
             width: buttons.x - self.x - 8px;
+            height: root.over;
             alignment: center;
             spacing: 1px;
             opacity: root.tools;
@@ -222,7 +245,7 @@ export component Floating inherits Window {
         }
         buttons := HorizontalLayout {
             x: root.width - self.width - 10px;
-            y: root.low ? (root.height - self.height) / 2 : root.height - self.height - 10px;
+            y: root.low ? (root.over - self.height) / 2 : root.height - self.height - 10px;
             width: self.preferred-width;
             height: 32px;
             opacity: root.tools;
@@ -233,4 +256,5 @@ export component Floating inherits Window {
             IconButton { width: 32px; height: 32px; size: 11px; icon: "\u{E711}"; label: "Close floating lyrics"; clicked => { root.shut(); } }
         }
     }
+    if Theme.pixel: Edge { x: 2px; y: 2px; width: root.width - 4px; height: root.height - 4px; }
 }

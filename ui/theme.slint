@@ -1,3 +1,5 @@
+import "../assets/pixel/pixel.ttf";
+
 // The look, from the user's theme file; `src/theme.rs` holds what is built in.
 export global Theme {
     in property <color> background;
@@ -23,6 +25,10 @@ export global Theme {
     in property <length> sidebar-width: 76px;
     in property <float> motion: 1;
     in property <float> lyrics-blur: 1;
+    // Pixel art: a scene behind everything, blocky edges, and sprites.
+    in property <bool> pixel;
+    in property <image> scene;
+    in property <image> sprites;
     // Windows' animation effects are off: things fade, but do not travel.
     in property <bool> still;
 
@@ -31,7 +37,7 @@ export global Theme {
     out property <length> tiny-size: max(10px, root.text-size * 0.79);
     out property <length> card-gap: 20px;
     // Pages end behind the middle of the player; this much of their end it covers.
-    out property <length> player-height: 88px;
+    out property <length> player-height: root.pixel ? 104px : 88px;
     out property <length> covered: root.player-height / 2 + 12px;
 
     out property <duration> quick: 120ms * root.motion;
@@ -39,6 +45,10 @@ export global Theme {
     out property <duration> travel: root.still ? 0ms : root.place;
     out property <duration> flight: root.still ? 0ms : 420ms * root.motion;
 
+    // Buttons; the scene of pixel art does not shine through them.
+    out property <color> plain: root.pixel ? root.raised : root.text.with-alpha(0.1);
+    out property <color> plain-hover: root.pixel ? root.raised.mix(root.text, 0.88) : root.text.with-alpha(0.16);
+    out property <color> outline: root.background.darker(1);
     out property <color> hover: root.text.with-alpha(0.08);
     out property <color> pressed: root.text.with-alpha(0.14);
 }

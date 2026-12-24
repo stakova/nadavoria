@@ -1,12 +1,12 @@
 import { Theme } from "theme.slint";
-import { IconButton, Link, Slider, Swap, Toggle } from "controls.slint";
+import { Edge, Grass, IconButton, Link, Slider, Swap, Toggle } from "controls.slint";
 import { Backend, Nav, Now, Page } from "state.slint";
 
 export component PlayBar inherits Rectangle {
     callback lyrics();
     // How far the picture is on its way to the page: 0 it lies here, 1 it is gone.
     in property <float> away;
-    out property <length> slot: 12px;
+    out property <length> slot: Theme.pixel ? 16px : 12px;
     out property <length> slot-side: self.height - 2 * self.slot;
     property <bool> roomy: self.width >= 1000px;
     // What plays, how it plays, and what else there is: the middle part, and one on each side.
@@ -34,12 +34,16 @@ export component PlayBar inherits Rectangle {
     // The cover lights the end that it lies at. It stops short of the position, which is drawn
     // often: a gradient costs more than a plain colour.
     Rectangle {
+        visible: !Theme.pixel;
         x: 0;
         width: root.wing;
         border-top-left-radius: root.border-radius;
         border-bottom-left-radius: root.border-radius;
         background: @linear-gradient(90deg, Theme.raised, Theme.surface);
     }
+
+    if Theme.pixel: Edge { }
+    if Theme.pixel: Grass { x: 0; y: -6px; width: root.width; }
 
     VerticalLayout {
         property <float> closed: Now.any ? root.away : 1;
@@ -62,7 +66,7 @@ export component PlayBar inherits Rectangle {
 
     HorizontalLayout {
         x: (root.width - self.width) / 2;
-        y: 9px;
+        y: Theme.pixel ? 14px : 9px;
         width: self.preferred-width;
         height: 44px;
         spacing: 8px;
@@ -96,7 +100,7 @@ export component PlayBar inherits Rectangle {
 
     Rectangle {
         x: root.wing;
-        y: 56px;
+        y: Theme.pixel ? 72px : 56px;
         width: root.centre;
         height: 24px;
         if Now.live: Text {
@@ -118,6 +122,8 @@ export component PlayBar inherits Rectangle {
             bar := Slider {
                 horizontal-stretch: 1;
                 label: "Position";
+                walked: true;
+                awake: Now.playing;
                 value: Now.duration > 0 ? clamp(Now.position / Now.duration, 0, 1) : 0;
                 value-text: Now.position-text;
                 enabled: Now.any && Now.duration > 0;

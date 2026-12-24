@@ -76,6 +76,8 @@ export global Prefs {
     in-out property <string> pasted;
     in property <string> theme;
     in property <[Look]> themes;
+    // The theme is a file that can be edited.
+    in property <bool> own-theme;
     // What in the theme's file could not be used.
     in property <string> theme-note;
     in property <bool> data-saver;

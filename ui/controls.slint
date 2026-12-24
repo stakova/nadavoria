@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Backend, Tip } from "state.slint";
+import { Backend, Now, Tip } from "state.slint";
 
 // Names what it lies over, once the pointer has rested there.
 export component Hint inherits Rectangle {
@@ -21,6 +21,79 @@ export component Hint inherits Rectangle {
             root.told = true;
         }
     }
+}
+
+// The edge of pixel art: a dark line around its parent that leaves out the corners, light from
+// above and shade below.
+export component Edge inherits Rectangle {
+    property <length> u: 2px;
+    Rectangle { x: 0; y: -root.u; width: root.width; height: root.u; background: Theme.outline; }
+    Rectangle { x: 0; y: root.height; width: root.width; height: root.u; background: Theme.outline; }
+    Rectangle { x: -root.u; y: 0; width: root.u; height: root.height; background: Theme.outline; }
+    Rectangle { x: root.width; y: 0; width: root.u; height: root.height; background: Theme.outline; }
+    Rectangle { x: 0; y: 0; width: root.width; height: root.u; background: #ffffff30; }
+    Rectangle { x: 0; y: root.height - root.u; width: root.width; height: root.u; background: #00000050; }
+}
+
+// The scene of a pixel-art theme. It fills its place with whole pixels, from the ground up.
+export component Scene inherits Rectangle {
+    // Counts on while something plays; the lights go on and off with it.
+    in property <int> beat;
+    // How far the ground lies below the lower edge.
+    in property <length> sunk;
+    in property <bool> lights: true;
+    property <int> k: max(2, Math.ceil(max(root.width / 320px, root.height / 180px)));
+    clip: true;
+    ground := Image {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height + root.sunk;
+        width: 320px * root.k;
+        height: 180px * root.k;
+        source: Theme.scene;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+    for at[i] in [{ x: 52, y: 118 }, { x: 134, y: 131 }, { x: 206, y: 122 }, { x: 246, y: 135 }, { x: 280, y: 121 }]: Rectangle {
+        x: ground.x + at.x * root.k * 1px;
+        y: ground.y + at.y * root.k * 1px;
+        width: root.k * 1px;
+        height: self.width;
+        background: Theme.accent;
+        visible: root.lights && Math.mod(root.beat + i * 2, 5) < 2;
+    }
+}
+
+// Grass, over earth that its parent draws.
+export component Grass inherits Rectangle {
+    height: 16px;
+    clip: true;
+    for i in Math.ceil(root.width / 640px): Image {
+        x: i * 640px;
+        y: 0;
+        width: 640px;
+        height: 16px;
+        source: Theme.sprites;
+        source-clip-y: 12;
+        source-clip-width: 320;
+        source-clip-height: 8;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+}
+
+// Hops with the song, and sleeps while nothing plays.
+export component Sprout inherits Image {
+    in property <bool> awake;
+    in property <float> position;
+    width: 24px;
+    height: 24px;
+    source: Theme.sprites;
+    source-clip-x: !root.awake ? 24 : Theme.still ? 0 : Math.mod(Math.floor(root.position * 2), 2) * 12;
+    source-clip-y: 0;
+    source-clip-width: 12;
+    source-clip-height: 12;
+    image-fit: fill;
+    image-rendering: pixelated;
 }
 
 export component Icon inherits Text {
@@ -91,6 +164,7 @@ export component IconButton inherits Rectangle {
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    if Theme.pixel && root.filled: Edge { }
     scope := FocusScope {
         focus-on-click: false;
         enabled: root.enabled;
@@ -137,7 +211,7 @@ export component Button inherits Rectangle {
     min-width: label.preferred-width + 36px;
     border-radius: min(self.height / 2, Theme.corner-radius);
     background: root.primary ? (touch.has-hover ? Theme.accent.mix(Theme.text, 0.6) : Theme.accent)
-        : touch.pressed ? Theme.text.with-alpha(0.2) : touch.has-hover ? Theme.text.with-alpha(0.16) : Theme.text.with-alpha(0.1);
+        : touch.pressed ? (Theme.pixel ? Theme.surface : Theme.text.with-alpha(0.2)) : touch.has-hover ? Theme.plain-hover : Theme.plain;
     animate background { duration: Theme.quick; }
     opacity: root.enabled ? 1 : 0.4;
     animate opacity { duration: Theme.quick; }
@@ -145,6 +219,7 @@ export component Button inherits Rectangle {
     accessible-label: root.text;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    if Theme.pixel: Edge { }
     scope := FocusScope {
         focus-on-click: false;
         enabled: root.enabled;
@@ -175,13 +250,14 @@ export component Chip inherits Rectangle {
     height: max(30px, Theme.small-size + 18px);
     min-width: label.preferred-width + 26px;
     border-radius: min(self.height / 2, Theme.corner-radius);
-    background: root.on ? Theme.text : touch.has-hover ? Theme.text.with-alpha(0.16) : Theme.text.with-alpha(0.08);
+    background: root.on ? Theme.text : touch.has-hover ? Theme.plain-hover : Theme.pixel ? Theme.plain : Theme.text.with-alpha(0.08);
     animate background { duration: Theme.quick; }
     accessible-role: radio-button;
     accessible-label: root.text;
     accessible-checkable: true;
     accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
+    if Theme.pixel: Edge { }
     scope := FocusScope {
         focus-on-click: false;
         key-pressed(e) => {
@@ -275,6 +351,7 @@ export component Toggle inherits Rectangle {
     accessible-checked: root.on;
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    if Theme.pixel: Edge { }
     scope := FocusScope {
         focus-on-click: false;
         enabled: root.enabled;
@@ -393,6 +470,9 @@ export component Slider inherits Rectangle {
     in property <bool> live;
     in property <float> step: 0.05;
     in property <color> ink: Theme.accent;
+    // In pixel art somebody walks along it.
+    in property <bool> walked;
+    in property <bool> awake;
     callback changed-to(float);
     private property <float> held;
     // Glides on a jump only: a song that plays moves too little to be worth drawing in between.
@@ -443,9 +523,9 @@ export component Slider inherits Rectangle {
     Rectangle {
         x: 6px;
         width: root.width - 12px;
-        height: root.near ? 6px : 4px;
+        height: root.near || Theme.pixel ? 6px : 4px;
         animate height { duration: Theme.quick; }
-        border-radius: self.height / 2;
+        border-radius: Theme.pixel ? 0px : self.height / 2;
         background: Theme.text.with-alpha(0.18);
         Rectangle {
             x: 0;
@@ -458,10 +538,16 @@ export component Slider inherits Rectangle {
         x: (root.width - 12px) * root.shown;
         width: 12px;
         height: 12px;
-        border-radius: 6px;
+        border-radius: Theme.pixel ? 0px : 6px;
         background: Theme.text;
-        opacity: root.near ? 1 : 0;
+        opacity: root.near && !(root.walked && Theme.pixel) ? 1 : 0;
         animate opacity { duration: Theme.quick; }
+    }
+    if root.walked && Theme.pixel && root.enabled: Sprout {
+        x: (root.width - 12px) * root.shown - 6px;
+        y: root.height / 2 - 26px;
+        awake: root.awake;
+        position: Now.position;
     }
 }
 

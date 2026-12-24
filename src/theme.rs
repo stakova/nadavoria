@@ -11,6 +11,8 @@ use serde_json::Value;
 use crate::error::{Error, Result};
 
 pub const BUILT_IN: &str = "Nadavoria";
+/// More themes that come with the app, written like anybody's.
+const BUNDLED: [(&str, &str); 1] = [("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json"))];
 const MAX_FILE: u64 = 64 << 10;
 
 /// Red, green, blue, opacity.
@@ -98,6 +100,8 @@ theme! {
     lyrics_blur: number = (1.0, 0.0, 2.0);
     /// 0 stops all motion, 2 takes twice as long.
     motion: number = (1.0, 0.0, 3.0);
+    /// A forest at night behind everything, blocky edges, and a sprout that walks along the song.
+    pixel_art: switch = false;
 }
 
 impl Theme {
@@ -151,21 +155,29 @@ pub fn parse(json: &str) -> (Theme, Vec<String>) {
     (t, notes)
 }
 
+/// Whether the theme is a file of its own, which can be edited.
+pub fn is_file(name: &str) -> bool {
+    !name.is_empty() && name != BUILT_IN && BUNDLED.iter().all(|b| b.0 != name)
+}
+
 pub fn file(folder: &Path, name: &str) -> PathBuf {
     folder.join(format!("{name}.json"))
 }
 
-/// The themes in the folder, by file name.
+/// The themes that come with the app, then those in the folder, by file name.
 pub fn names(folder: &Path) -> Vec<String> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
     let themes = files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")));
     let mut names: Vec<String> = themes.filter_map(|p| Some(p.file_stem()?.to_str()?.to_string())).collect();
-    names.retain(|n| n != BUILT_IN);
+    names.retain(|n| is_file(n));
     names.sort_by_key(|n| n.to_lowercase());
-    names
+    BUNDLED.iter().map(|b| b.0.to_string()).chain(names).collect()
 }
 
 pub fn load(folder: &Path, name: &str) -> (Theme, Vec<String>) {
+    if let Some((_, json)) = BUNDLED.iter().find(|b| b.0 == name) {
+        return parse(json);
+    }
     // A name is a file of this folder, not a way out of it.
     if name.is_empty() || name == BUILT_IN || name.contains(['/', '\\', ':']) {
         return (Theme::default(), vec![]);
@@ -228,6 +240,16 @@ mod tests {
     }
 
     #[test]
+    fn themes_that_come_with_the_app_have_no_mistakes() {
+        for (name, _) in BUNDLED {
+            let (t, notes) = load(Path::new("nowhere"), name);
+            assert_eq!(notes, Vec::<String>::new(), "{name}");
+            assert_ne!(t, Theme::default());
+            assert!(!is_file(name));
+        }
+    }
+
+    #[test]
     fn colours_are_hexadecimal() {
         assert_eq!(color("#ffb454"), Some([255, 180, 84, 255]));
         for bad in ["ffb454", "#ffb45", "#+fb454", "", "#ééé"] {
@@ -239,12 +261,13 @@ mod tests {
     fn a_new_theme_holds_everything_and_overwrites_nothing() {
         let d = tempfile::tempdir().unwrap();
         let folder = d.path().join("themes");
-        assert_eq!(names(&folder), Vec::<String>::new());
+        assert_eq!(names(&folder), ["Firefly Hollow"]);
         let look = Theme { accent: [1, 2, 3, 4], motion: 0.5, ..Theme::default() };
         assert_eq!(create(&folder, &look).unwrap(), "My theme");
         assert_eq!(create(&folder, &Theme::default()).unwrap(), "My theme 2");
         assert_eq!(load(&folder, "My theme"), (look, vec![]));
-        assert_eq!(names(&folder), ["My theme", "My theme 2"]);
+        std::fs::write(file(&folder, "Firefly Hollow"), "{}").unwrap();
+        assert_eq!(names(&folder), ["Firefly Hollow", "My theme", "My theme 2"]);
         assert!(changed(&folder, "My theme").is_some());
     }
 
