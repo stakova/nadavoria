@@ -81,6 +81,8 @@ impl Http {
         let mut res = rq
             .config()
             .timeout_global(Some(Duration::from_secs(20)))
+            .max_redirects(0) // the headers may hold a session, meant for this host alone
+            .max_redirects_will_error(false)
             .build()
             .send(body.to_string())
             .map_err(Error::net)?;
@@ -98,7 +100,14 @@ impl Http {
         for (k, v) in headers {
             rq = rq.header(*k, v);
         }
-        let mut res = rq.config().timeout_global(Some(Duration::from_secs(20))).build().call().map_err(Error::net)?;
+        let mut res = rq
+            .config()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .build()
+            .call()
+            .map_err(Error::net)?;
         let body = res.body_mut().with_config().limit(max).read_to_vec().map_err(Error::net)?;
         Ok((res.status().as_u16(), body))
     }
@@ -224,6 +233,22 @@ mod tests {
     fn bodies_are_bounded() {
         let s = TestServer::start(|_| Resp::new(200, vec![0u8; 1000]));
         assert!(Http::new(None).unwrap().get(&s.base, &[], 100).is_err());
+    }
+
+    #[test]
+    fn a_session_does_not_follow_a_redirect() {
+        let other = TestServer::start(|_| Resp::new(200, "{}"));
+        let to = other.base.clone();
+        let s = TestServer::start(move |_| {
+            let mut r = Resp::new(302, "");
+            r.headers.push(("Location".into(), to.clone()));
+            r
+        });
+        let http = Http::new(None).unwrap();
+        let cookie = [("Cookie", "secret=1".to_string())];
+        assert_eq!(http.get(&s.base, &cookie, 100).unwrap().0, 302);
+        assert!(http.post_json(&s.base, &cookie, &serde_json::json!({})).is_err());
+        assert_eq!(other.count("/"), 0);
     }
 
     #[test]

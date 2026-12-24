@@ -1,3 +1,4 @@
+pub mod account;
 pub mod catalog;
 pub mod error;
 pub mod formats;
