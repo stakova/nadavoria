@@ -9,8 +9,6 @@ component Sung inherits Rectangle {
     in property <color> ink;
     in property <length> size;
     in property <bool> centred;
-    // Room at the right that is taken; centred words move away from it as far as they can.
-    in property <length> taken;
     in property <length> most: 1000px;
     property <float> fits: root.width / max(1px, whole.preferred-width);
     property <bool> breaks: root.fits < 0.75;
@@ -28,8 +26,7 @@ component Sung inherits Rectangle {
     }
     shown := Text {
         property <length> long: whole.preferred-width * root.scale;
-        property <length> spare: root.width - self.width;
-        x: root.centred ? self.spare / 2 - min(self.spare, root.taken) / 2 : 0px;
+        x: root.centred ? (root.width - self.width) / 2 : 0px;
         // Half of it, and room for the word that would be cut there.
         width: root.breaks ? min(root.width, self.long / 2 + root.size * 2.2) : min(root.width, self.long + 2px);
         height: root.height;
@@ -129,9 +126,10 @@ export component Floating inherits Window {
         words := Rectangle {
             x: 16px;
             y: root.low ? 0px : 12px;
-            width: root.width - self.x - (root.low && !root.sings ? buttons.width + 20px : 16px);
+            width: root.width - self.x - 16px;
             height: root.low ? root.height : buttons.y - self.y - 4px;
             clip: true;
+            opacity: root.low ? 1 - root.tools : 1;
             property <int> room: root.low ? 1 : max(1, Math.floor(self.height / (root.size * 1.55)));
             // The line that was just sung, once there is room for it.
             property <int> before: self.room >= 4 ? 1 : 0;
@@ -151,11 +149,10 @@ export component Floating inherits Window {
                         * (i == 0 || self.y + self.height <= words.height ? 1 : 0);
                     size: root.size;
                     centred: root.low;
-                    taken: root.low ? root.tools * (buttons.width + 12px) : 0px;
                     most: root.low ? words.height - 6px : 1000px;
                 }
             }
-            if !root.sings: VerticalLayout {
+            if !root.sings && !root.low: VerticalLayout {
                 alignment: center;
                 spacing: 2px;
                 Text {
@@ -166,7 +163,7 @@ export component Floating inherits Window {
                     font-weight: 700;
                     overflow: elide;
                 }
-                if !root.low: Text {
+                Text {
                     text: root.note;
                     color: Theme.dim;
                     font-size: Theme.small-size;
@@ -186,14 +183,26 @@ export component Floating inherits Window {
             vertical-alignment: center;
             overflow: elide;
         }
-        // The words fade out under the buttons.
-        if root.low && root.sings: Rectangle {
-            property <color> ground: Theme.surface.mix(Theme.background, 0.5);
-            x: root.width - self.width;
-            width: min(root.width, buttons.width + 70px);
-            height: 100%;
+        // Pointed at, the low window tells what plays instead of what is sung.
+        if root.low: VerticalLayout {
+            x: 16px;
+            width: buttons.x - self.x - 8px;
+            alignment: center;
+            spacing: 1px;
             opacity: root.tools;
-            background: @linear-gradient(90deg, self.ground.with-alpha(0), self.ground 32%, self.ground);
+            Text {
+                text: root.any ? root.name : "Nothing plays";
+                color: Theme.text;
+                font-size: Theme.text-size;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if root.artist != "": Text {
+                text: root.artist;
+                color: Theme.dim;
+                font-size: Theme.small-size;
+                overflow: elide;
+            }
         }
         buttons := HorizontalLayout {
             x: root.width - self.width - 10px;
