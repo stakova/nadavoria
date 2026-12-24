@@ -1,6 +1,6 @@
 //! What Windows shows of the app outside its window: media keys and flyout, tray, one instance.
 
-use std::{ffi::c_void, time::Duration};
+use std::{ffi::c_void, path::PathBuf, time::Duration};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -100,7 +100,7 @@ impl Media {
     }
 }
 
-fn hwnd(window: &slint::Window) -> Option<*mut c_void> {
+pub fn hwnd(window: &slint::Window) -> Option<*mut c_void> {
     match window.window_handle().window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut c_void),
         _ => None,
@@ -167,7 +167,43 @@ unsafe extern "system" {
     fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> *mut c_void;
     fn SetEvent(event: *mut c_void) -> i32;
     fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+    fn OpenProcess(access: u32, inherit: i32, process: u32) -> *mut c_void;
     fn GetLastError() -> u32;
+}
+
+/// Lets the user choose a folder. `owner` is the window to lie on; blocks, so not for its thread.
+pub fn choose_folder(owner: usize) -> Option<PathBuf> {
+    use windows::Win32::{
+        Foundation::HWND,
+        System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx},
+        UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH},
+    };
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+        // Closed without a choice is an error, too.
+        d.Show(Some(HWND(owner as *mut c_void))).ok()?;
+        let path = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        Some(PathBuf::from(webview2_com::take_pwstr(path)))
+    }
+}
+
+/// Starts another one of this program, which waits until this one has ended.
+pub fn start_again() -> std::io::Result<()> {
+    let me = std::process::id().to_string();
+    std::process::Command::new(std::env::current_exe()?).args(["--after", &me]).spawn().map(drop)
+}
+
+pub fn wait_for(process: u32) {
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const LONG_ENOUGH_MS: u32 = 15_000;
+    unsafe {
+        let p = OpenProcess(SYNCHRONIZE, 0, process);
+        if !p.is_null() {
+            WaitForSingleObject(p, LONG_ENOUGH_MS);
+        }
+    }
 }
 
 pub fn raise(window: &slint::Window) {

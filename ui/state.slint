@@ -51,10 +51,14 @@ export global Page {
 
 export struct Who { index: int, name: string }
 
+// A theme to choose, and what it looks like. The one that is built in has no name to ask for.
+export struct Look { name: string, shown: string, ground: color, end: color, surface: color, text: color, accent: color }
+
 export global Prefs {
     in property <bool> signed-in;
     in property <string> name;
     in property <string> handle;
+    in property <string> initial;
     in property <[Who]> accounts;
     in property <int> account;
     in property <bool> busy;
@@ -64,21 +68,21 @@ export global Prefs {
     // Emptied as soon as it is handed over.
     in-out property <string> pasted;
     in property <string> theme;
-    in property <[string]> themes;
-    in property <string> built-in-theme;
+    in property <[Look]> themes;
     // What in the theme's file could not be used.
     in property <string> theme-note;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
     in property <int> limit-mb;
     in property <string> used;
-    in-out property <string> folder;
-    in property <string> usual-folder;
-    in property <string> folder-note;
-    in property <bool> folder-bad;
+    in property <string> folder;
+    in property <bool> own-folder;
     in-out property <string> proxy;
+    // The one that is stored.
+    in property <string> proxy-kept;
     in property <string> proxy-note;
-    in property <bool> proxy-bad;
+    // Something was changed that only a new start takes on.
+    in property <bool> restart;
     in property <string> version;
 }
 
@@ -146,7 +150,8 @@ export global Backend {
     // The row at this height has the keyboard; -1 when it gave it away.
     callback row-focused(length);
 
-    callback sign-in(string);
+    callback sign-in();
+    callback sign-in-with(string);
     callback sign-out();
     callback switch-account(int);
     callback set-theme(string);
@@ -157,7 +162,9 @@ export global Backend {
     callback set-close-to-tray(bool);
     callback set-limit(int);
     callback clear-cache();
-    callback set-folder(string);
+    callback choose-folder();
+    callback usual-folder();
+    callback restart();
     callback set-proxy(string);
 
     callback toggle();

@@ -75,7 +75,7 @@ fn signed_headers(s: &Session, now: u64) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn can_sign(cookies: &BTreeMap<String, String>) -> bool {
+pub fn can_sign(cookies: &BTreeMap<String, String>) -> bool {
     SIGNING.iter().any(|(name, _)| cookies.get(*name).is_some_and(|v| !v.is_empty()))
 }
 

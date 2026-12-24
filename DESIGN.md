@@ -248,7 +248,7 @@ A rail at the left (76px), the page beside it, and the player bar across the bot
 - **Cards:** 168px wide with 20px between, as many whole ones as fit.
 - **Player:** `raised` where the cover lies, fading to `surface` at the edge of the middle part. Three parts: at the left what plays; in the middle the five buttons with the position under them, 40 % of the bar and 300 to 560px wide; at the right lyrics and volume. Below a bar of 1000px the Lyrics button loses its word and the volume slider gets shorter.
 - **Rail:** From a `sidebar_width` of 150px names stand beside the icons instead of under them.
-- **Settings:** One column of at most 660px, 34px between sections and 10px within.
+- **Settings:** One column of at most 660px, 40px between sections and 16px within. What a setting is stands at the left, what changes it at the right. The account comes first, what few people need (folder, proxy) under Advanced near the end.
 
 ### Named Rules
 **The Centre Rule.** The play button stays in the middle of the window at every width; what lies beside it gives way.
@@ -284,7 +284,7 @@ Motion has three speeds, each multiplied by the theme's `motion` (0 stops them):
 
 ### Buttons
 - **Shape:** Pill (18px radius, 36px high, 18px of room at each side of the words).
-- **Primary:** `accent` with `on_accent` words; on hover the fill moves two fifths towards `text`. One per group: Play all, New theme, Sign in, Retry on a failed page.
+- **Primary:** `accent` with `on_accent` words; on hover the fill moves two fifths towards `text`. One per group: Play all, Sign in, Restart now, Retry on a failed page.
 - **Quiet:** `text` at 10 %, 16 % hovered, 20 % pressed.
 - **Disabled:** 40 % opacity.
 - **Icon button:** 36px, no fill at rest; hovered 8 %, pressed 14 %. When on, the symbol turns `accent`. A changed symbol fades over. Disabled 35 %. Every one has a hint.
@@ -292,9 +292,15 @@ Motion has three speeds, each multiplied by the theme's `motion` (0 stops them):
 
 ### Chips
 - **Style:** Smaller pills (30px high, small text at 600) in `text` at 8 %, 16 % hovered.
-- **State:** The chosen one is filled with `text` and written in `background_end`. A row of chips is always one choice out of several: search filters, themes, sound quality, cache size, accounts.
+- **State:** The chosen one is filled with `text` and written in `background_end`. A row of chips is always one choice out of several: search filters, cache size, channels.
 
 - **Sides:** Two chips, Up next and Lyrics, above the list or the lyrics of what plays. Both belong to Queue in the rail.
+
+### Switch
+For what is on or off: the name and what it means at the left, a 44 × 24px track at the right with a 16px knob. On, the track is `accent` and the knob `on_accent`; off, `text` at 18 % and `text`. The whole line can be clicked.
+
+### Theme tile
+A small window in the theme's own colours: ground, a cover in its `accent`, two lines of its `text`, the player in its `surface`; the name below. The chosen one has a 2px line in `accent` around it. The last tile, a plus, makes a new theme.
 
 ### Hint
 Names a symbol, and the key that does the same, once the pointer has rested on it for 450 ms. Small words at 600 in `background_end` on a pill of `text`, 8px above the symbol, or below it at the top of the window. It fades and never travels, and goes when the pointer, the page or the list moves on.

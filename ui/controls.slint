@@ -201,6 +201,54 @@ export component Chip inherits Rectangle {
     Ring { on: scope.has-focus; radius: root.border-radius; }
 }
 
+// Something that is on or off, with what it means. The whole of it can be clicked.
+export component Switch inherits Rectangle {
+    in property <string> text;
+    in property <string> note;
+    in property <bool> on;
+    callback clicked;
+    min-height: words.preferred-height;
+    accessible-role: switch;
+    accessible-label: root.text;
+    accessible-description: root.note;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+        words := VerticalLayout {
+            x: 0;
+            width: root.width - 68px;
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.text; color: Theme.text; font-size: Theme.text-size; font-weight: 600; wrap: word-wrap; accessible-role: none; }
+            Text { text: root.note; color: Theme.dim; font-size: Theme.small-size; wrap: word-wrap; accessible-role: none; }
+        }
+        track := Rectangle {
+            x: root.width - self.width;
+            width: 44px;
+            height: 24px;
+            border-radius: min(self.height / 2, Theme.corner-radius);
+            background: root.on ? Theme.accent : touch.has-hover ? Theme.text.with-alpha(0.26) : Theme.text.with-alpha(0.18);
+            animate background { duration: Theme.quick; }
+            Rectangle {
+                x: root.on ? parent.width - self.width - 4px : 4px;
+                animate x { duration: Theme.still ? 0ms : Theme.quick; easing: ease-out; }
+                width: 16px;
+                height: 16px;
+                border-radius: min(self.height / 2, Theme.corner-radius);
+                background: root.on ? Theme.on-accent : Theme.text;
+            }
+            Ring { on: scope.has-focus; radius: track.border-radius; }
+        }
+    }
+}
+
 // A symbol and its name, for a side of the app that is on or off. Without room it is the symbol only.
 export component Toggle inherits Rectangle {
     in property <string> icon;

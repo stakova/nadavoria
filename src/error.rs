@@ -41,9 +41,7 @@ impl fmt::Display for Error {
             Error::Parse(what) => write!(f, "YouTube's answer was not understood ({what})"),
             Error::Io(e) => write!(f, "File problem: {e}"),
             Error::SignedOut => f.write_str("Sign in to YouTube Music first"),
-            Error::SessionRejected => {
-                f.write_str("YouTube no longer accepts this sign-in. Paste a fresh Cookie header.")
-            }
+            Error::SessionRejected => f.write_str("YouTube does not accept this sign-in. Please sign in again."),
             Error::Cancelled => f.write_str("Cancelled"),
         }
     }

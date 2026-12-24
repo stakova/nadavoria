@@ -6,7 +6,7 @@
 
 web
 
-<!-- Closest allowed value. In fact a native Windows 11 desktop app drawn with Slint (Rust); no webview, no HTML or CSS. -->
+<!-- Closest allowed value. In fact a native Windows 11 desktop app drawn with Slint (Rust); no HTML or CSS; a webview only for the sign-in window, in a process of its own. -->
 
 ## Users
 
@@ -27,7 +27,7 @@ Runs in the tray, obeys media keys and Windows' media flyout, and is fully usabl
 ## Capabilities and Constraints
 
 - Slint 1.19 with its software renderer. Memory while playing stays at or under 60 MB (confirmed); CPU may rise only while something moves.
-- Plays without an account. Signing in is optional, by pasting a cookie.
+- Plays without an account. Signing in is optional, on Google's page in a window of its own, or by pasting a cookie.
 - Every style must be customisable, so that any user can bring their own style and apply it (confirmed).
 - Undecided: sharing or browsing other people's themes inside the app.
 

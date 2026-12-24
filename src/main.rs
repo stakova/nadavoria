@@ -16,7 +16,7 @@ use nadavoria::{
     net::{Http, Origins, usable_proxy},
     player::Player,
     resolver::Resolver,
-    selftest,
+    selftest, signin,
     store::{Paths, Settings, read_json},
     ui::{self, App, shell},
 };
@@ -66,6 +66,15 @@ fn main() {
         let volume = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         attach_console();
         std::process::exit(if args.get(1).is_some_and(|id| play(id, volume)) { 0 } else { 1 });
+    }
+    if args.first().map(String::as_str) == Some("--sign-in") {
+        std::process::exit(if signin::window().is_ok() { 0 } else { 1 });
+    }
+    if let [flag, process] = &args[..]
+        && flag == "--after"
+        && let Ok(process) = process.parse()
+    {
+        shell::wait_for(process);
     }
     if let Err(e) = window() {
         log::line(&format!("ended: {e}"));

@@ -33,6 +33,7 @@ use crate::{
     player::{Player, Snapshot},
     queue::Repeat,
     resolver::Resolver,
+    signin,
     store::{Paths, Settings, usable_folder, write_json},
     theme::{self, Theme},
     tone::{self, Tone},
@@ -380,7 +381,11 @@ impl Ui {
             ui.mist();
         });
         on!(on_dismiss, |ui| ui.app.player.dismiss());
-        on!(on_sign_in, |ui, pasted| ui.account(move |a| a.sign_in(&pasted).map(drop)));
+        on!(on_sign_in, |ui| {
+            let data = ui.app.paths.data.clone();
+            ui.account(move |a| a.sign_in(&signin::ask(&data)?).map(drop))
+        });
+        on!(on_sign_in_with, |ui, pasted| ui.account(move |a| a.sign_in(&pasted).map(drop)));
         on!(on_switch_account, |ui, i| ui.account(move |a| a.switch(i as u32).map(drop)));
         on!(on_sign_out, |ui| ui.account(|a| a.sign_out()));
         on!(on_set_theme, |ui, name| ui.wear(name.into()));
@@ -413,29 +418,32 @@ impl Ui {
             });
         });
         on!(on_clear_cache, |ui| ui.tidy(|c| c.clear()));
-        on!(on_set_folder, |ui, typed| {
-            let (note, bad) = match usable_folder(&typed) {
-                Ok(folder) => {
-                    ui.change(|s| s.cache_dir = folder);
-                    ("Applies after restart, in a folder “Nadavoria cache” there. Files already stored stay in the old one.".to_string(), false)
-                }
-                Err(e) => (e.to_string(), true),
-            };
-            let p = Prefs::get(&ui.window);
-            p.set_folder_note(note.into());
-            p.set_folder_bad(bad);
+        on!(on_choose_folder, |ui| {
+            let owner = shell::hwnd(ui.window.window()).map_or(0, |h| h as usize);
+            spawn(
+                move || shell::choose_folder(owner),
+                |ui, folder| match folder.map(|f| usable_folder(&f.to_string_lossy())) {
+                    Some(Ok(f)) => ui.keep_songs_in(f),
+                    Some(Err(e)) => ui.app.player.say(&e.to_string()),
+                    None => {}
+                },
+            );
+        });
+        on!(on_usual_folder, |ui| ui.keep_songs_in(None));
+        on!(on_restart, |ui| match shell::start_again() {
+            Ok(()) => drop(slint::quit_event_loop()),
+            Err(e) => ui.app.player.say(&format!("Nadavoria did not start again: {e}")),
         });
         on!(on_set_proxy, |ui, typed| {
-            let (note, bad) = match Http::new(Some(&typed)) {
-                Ok(_) => {
-                    ui.change(|s| s.proxy = typed.trim().into());
-                    ("Applies after restart.".to_string(), false)
-                }
-                Err(e) => (e.to_string(), true),
-            };
+            let typed = typed.trim().to_string();
+            let note = Http::new(Some(&typed)).err().map(|e| e.to_string()).unwrap_or_default();
             let p = Prefs::get(&ui.window);
+            if note.is_empty() && p.get_proxy_kept() != typed {
+                ui.change(|s| s.proxy = typed.clone());
+                p.set_proxy_kept(typed.into());
+                p.set_restart(true);
+            }
             p.set_proxy_note(note.into());
-            p.set_proxy_bad(bad);
         });
         on!(on_row_focused, |ui, y| ui.focused.set((y >= 0.0).then_some(y)));
         if let Some(t) = &self.tray {
@@ -531,6 +539,7 @@ impl Ui {
             let changed = theme::changed(&ui.app.paths.themes(), &name);
             if changed != ui.dress.borrow().changed {
                 ui.dress();
+                ui.show_choices();
             }
         });
     }
@@ -1112,15 +1121,43 @@ impl Ui {
         );
     }
 
+    fn keep_songs_in(&self, folder: Option<std::path::PathBuf>) {
+        self.change(|s| s.cache_dir = folder);
+        self.show_folder();
+        Prefs::get(&self.window).set_restart(true);
+    }
+
+    fn show_folder(&self) {
+        let p = Prefs::get(&self.window);
+        let own = self.app.settings.lock().unwrap().cache_dir.clone();
+        p.set_own_folder(own.is_some());
+        p.set_folder(own.as_ref().unwrap_or(&self.app.paths.cache).display().to_string().into());
+    }
+
     fn show_choices(&self) {
         let p = Prefs::get(&self.window);
         let s = self.app.settings.lock().unwrap();
-        p.set_built_in_theme(theme::BUILT_IN.into());
         p.set_theme(s.theme.as_str().into());
-        let names = theme::names(&self.app.paths.themes());
-        // The same names again would take the keyboard from the one just chosen.
-        if !p.get_themes().iter().eq(names.iter().map(SharedString::from)) {
-            p.set_themes(ModelRc::new(VecModel::from_iter(names.iter().map(SharedString::from))));
+        let folder = self.app.paths.themes();
+        let looks: Vec<_> = std::iter::once(String::new())
+            .chain(theme::names(&folder))
+            .map(|name| {
+                let t = theme::load(&folder, &name).0;
+                let c = |[r, g, b, a]: theme::Rgba| slint::Color::from_argb_u8(a, r, g, b);
+                crate::Look {
+                    shown: if name.is_empty() { theme::BUILT_IN.into() } else { name.as_str().into() },
+                    name: name.into(),
+                    ground: c(t.background),
+                    end: c(t.background_end),
+                    surface: c(t.surface),
+                    text: c(t.text),
+                    accent: c(t.accent),
+                }
+            })
+            .collect();
+        // The same ones again would take the keyboard from the one just chosen.
+        if !p.get_themes().iter().eq(looks.iter().cloned()) {
+            p.set_themes(ModelRc::new(VecModel::from(looks)));
         }
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
@@ -1132,15 +1169,14 @@ impl Ui {
         self.show_choices();
         let p = Prefs::get(&self.window);
         p.set_version(env!("CARGO_PKG_VERSION").into());
-        p.set_usual_folder(self.app.paths.cache.display().to_string().into());
-        {
-            let s = self.app.settings.lock().unwrap();
-            p.set_folder(s.cache_dir.as_ref().map(|f| f.display().to_string()).unwrap_or_default().into());
-            p.set_proxy(s.proxy.as_str().into());
-        }
+        self.show_folder();
+        let proxy = SharedString::from(self.app.settings.lock().unwrap().proxy.as_str());
+        p.set_proxy(proxy.clone());
+        p.set_proxy_kept(proxy);
         let who = self.app.account.profile();
         p.set_signed_in(who.is_some());
         let who = who.unwrap_or_default();
+        p.set_initial(who.name.chars().next().unwrap_or('N').to_uppercase().to_string().into());
         p.set_name(if who.name.is_empty() { "Signed in".into() } else { who.name.as_str().into() });
         p.set_handle(who.handle.as_str().into());
         p.set_account(who.index as i32);
@@ -1206,6 +1242,7 @@ impl Ui {
                             ui.load();
                         }
                     }
+                    Err(Error::Cancelled) => {}
                     Err(e) => p.set_account_note(e.to_string().into()),
                 }
                 ui.show_settings(true);

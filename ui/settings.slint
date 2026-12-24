@@ -1,7 +1,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, Chip, Field, Scroll, Title } from "controls.slint";
-import { Backend, Prefs } from "state.slint";
+import { Button, Chip, Field, Icon, Link, Ring, Scroll, Switch, Title } from "controls.slint";
+import { Backend, Look, Prefs } from "state.slint";
 
 component Heading inherits Title {
     font-size: Theme.title-size * 0.56;
@@ -10,6 +10,7 @@ component Heading inherits Title {
 component Label inherits Text {
     color: Theme.text;
     font-size: Theme.text-size;
+    font-weight: 600;
     accessible-role: text;
 }
 
@@ -26,48 +27,203 @@ component Line inherits HorizontalLayout {
     spacing: 8px;
 }
 
-component Keys inherits HorizontalLayout {
-    in property <string> keys;
-    in property <string> does;
+component Section inherits VerticalLayout {
+    in property <string> name;
     spacing: 16px;
-    Label { width: 150px; text: root.keys; font-weight: 600; }
-    Label { horizontal-stretch: 1; text: root.does; color: Theme.dim; }
+    Heading { text: root.name; }
+    @children
+}
+
+// What it is at the left, what can be done about it at the right.
+component Setting inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> note;
+    spacing: 24px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Label { text: root.name; wrap: word-wrap; }
+        if root.note != "": Note { text: root.note; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        HorizontalLayout { spacing: 8px; @children }
+    }
+}
+
+component Shortcut inherits HorizontalLayout {
+    in property <[string]> keys;
+    in property <string> does;
+    height: max(28px, Theme.small-size + 16px);
+    spacing: 6px;
+    for key in root.keys: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: max(26px, cap.preferred-width + 14px);
+            height: cap.preferred-height + 8px;
+            border-radius: min(6px, Theme.corner-radius);
+            background: Theme.text.with-alpha(0.1);
+            cap := Text { text: key; color: Theme.text; font-size: Theme.small-size; font-weight: 600; }
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.does;
+        color: Theme.dim;
+        font-size: Theme.text-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// A theme as a small window in its own colours; without colours, the way to a new one.
+component Tile inherits Rectangle {
+    in property <Look> look;
+    in property <bool> on;
+    in property <bool> makes;
+    callback clicked;
+    height: 96px + name.preferred-height;
+    accessible-role: button;
+    accessible-label: root.look.shown;
+    accessible-checkable: !root.makes;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+        pane := Rectangle {
+            y: 4px;
+            x: 4px;
+            width: root.width - 8px;
+            height: 78px;
+            border-radius: min(12px, Theme.corner-radius);
+            background: root.makes ? Theme.text.with-alpha(touch.has-hover ? 0.16 : 0.08)
+                : @linear-gradient(160deg, root.look.ground, root.look.end);
+            if root.makes: Icon { text: "\u{E710}"; }
+            if !root.makes: Rectangle {
+                x: 12px; y: 12px; width: 26px; height: 26px;
+                border-radius: 5px;
+                background: root.look.accent;
+            }
+            if !root.makes: Rectangle { x: 46px; y: 16px; width: 48px; height: 6px; border-radius: 3px; background: root.look.text; }
+            if !root.makes: Rectangle { x: 46px; y: 28px; width: 32px; height: 5px; border-radius: 2.5px; background: root.look.text.with-alpha(0.5); }
+            if !root.makes: Rectangle {
+                x: 8px; y: parent.height - 24px; width: parent.width - 16px; height: 16px;
+                border-radius: min(8px, Theme.corner-radius);
+                background: root.look.surface;
+            }
+        }
+        Rectangle {
+            x: 1px; y: 1px;
+            width: root.width - 2px;
+            height: pane.height + 6px;
+            border-radius: pane.border-radius + 3px;
+            border-width: 2px;
+            border-color: Theme.accent;
+            opacity: root.on ? 1 : touch.has-hover && !root.makes ? 0.4 : 0;
+            animate opacity { duration: Theme.quick; }
+        }
+        name := Text {
+            x: 4px;
+            y: 90px;
+            width: root.width - 8px;
+            text: root.look.shown;
+            color: root.on ? Theme.text : Theme.dim;
+            font-size: Theme.small-size;
+            font-weight: 600;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    Ring { height: 86px; y: 0; on: scope.has-focus; radius: pane.border-radius + 2px; }
 }
 
 component AccountPart inherits VerticalLayout {
     property <bool> asks: !Prefs.signed-in || Prefs.refused;
-    spacing: 10px;
-    Heading { text: "Account"; }
-    if !Prefs.signed-in: Note {
-        text: "Nadavoria plays without an account. Signed in, it also shows your library and keeps your watch history."
-            + "\n\n1. Open music.youtube.com in your browser, signed in.\n2. Press F12, choose Network, and reload the page."
-            + "\n3. Click any request to music.youtube.com and copy the value of its “Cookie” request header.\n4. Paste it here. It stays on this computer.";
-    }
-    if Prefs.signed-in: Label { text: Prefs.name + (Prefs.handle != "" ? "  " + Prefs.handle : ""); font-weight: 600; }
-    if Prefs.account-note != "": Note { text: Prefs.account-note; bad: true; }
-    if root.asks: Field {
-        text <=> Prefs.pasted;
-        multi-line: true;
-        placeholder: "Paste the Cookie header";
-        label: "Cookie header";
-    }
-    if root.asks: Line {
-        Button {
-            text: Prefs.busy ? "Signing in…" : "Sign in";
-            primary: true;
-            enabled: !Prefs.busy && Prefs.pasted != "";
-            clicked => { Backend.sign-in(Prefs.pasted); Prefs.pasted = ""; }
+    // With a cookie, for whom the window does not work.
+    property <bool> by-hand;
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 52px;
+                height: 52px;
+                border-radius: 26px;
+                background: Prefs.signed-in ? Theme.accent : Theme.text.with-alpha(0.1);
+                if Prefs.signed-in: Text {
+                    text: Prefs.initial;
+                    color: Theme.on-accent;
+                    font-size: 22px;
+                    font-weight: 700;
+                    accessible-role: none;
+                }
+                if !Prefs.signed-in: Icon { text: "\u{E77B}"; font-size: 22px; color: Theme.dim; }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Label { text: Prefs.signed-in ? Prefs.name : "Bring your library along"; overflow: elide; }
+            Note {
+                text: Prefs.busy && root.asks && !root.by-hand ? "Finish signing in in the window that opened. Close it to cancel."
+                    : Prefs.signed-in ? Prefs.handle
+                    : "Sign in with your Google account to see your YouTube Music playlists here and keep your history. Music plays without it, too.";
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                if root.asks: Button {
+                    text: Prefs.busy ? "Signing in…" : Prefs.signed-in ? "Sign in again" : "Sign in";
+                    primary: true;
+                    enabled: !Prefs.busy;
+                    clicked => { root.by-hand = false; Backend.sign-in(); }
+                }
+                if Prefs.signed-in: Button { text: "Sign out"; enabled: !Prefs.busy; clicked => { Backend.sign-out(); } }
+            }
         }
     }
-    if Prefs.signed-in && Prefs.accounts.length > 1: Line {
+    if Prefs.account-note != "": Note { text: Prefs.account-note; bad: true; }
+    if Prefs.signed-in && !Prefs.refused && Prefs.accounts.length > 1: Label { text: "Channel"; }
+    if Prefs.signed-in && !Prefs.refused && Prefs.accounts.length > 1: Line {
         for who in Prefs.accounts: Chip {
             text: who.name;
             on: who.index == Prefs.account;
             clicked => { if (!Prefs.busy) { Backend.switch-account(who.index); } }
         }
     }
-    if Prefs.signed-in: Line {
-        Button { text: "Sign out"; enabled: !Prefs.busy; clicked => { Backend.sign-out(); } }
+    if root.asks && !root.by-hand: Link {
+        text: "Use a cookie from your browser instead";
+        size: Theme.small-size;
+        enabled: !Prefs.busy;
+        clicked => { root.by-hand = true; }
+    }
+    if root.asks && root.by-hand: Note {
+        text: "In a browser that is signed in, open music.youtube.com, press F12, choose Network and reload. Click a request to music.youtube.com and copy the value of its “Cookie” header.";
+    }
+    if root.asks && root.by-hand: Field {
+        text <=> Prefs.pasted;
+        multi-line: true;
+        placeholder: "Paste the Cookie header";
+        label: "Cookie header";
+    }
+    if root.asks && root.by-hand: Line {
+        Button {
+            text: "Use this cookie";
+            enabled: !Prefs.busy && Prefs.pasted != "";
+            clicked => { Backend.sign-in-with(Prefs.pasted); Prefs.pasted = ""; }
+        }
+        Button { text: "Cancel"; clicked => { Prefs.pasted = ""; root.by-hand = false; } }
     }
 }
 
@@ -82,108 +238,148 @@ export component SettingsView inherits Scroll {
         padding-right: 4px;
         padding-top: 28px;
         padding-bottom: Theme.covered + 24px;
-        spacing: 34px;
+        spacing: 40px;
         alignment: start;
 
-        Title { text: "Settings"; }
-
         VerticalLayout {
-            spacing: 10px;
-            Heading { text: "Appearance"; }
-            Label { text: "Theme"; }
-            Line {
-                Chip { text: Prefs.built-in-theme; on: Prefs.theme == ""; clicked => { Backend.set-theme(""); } }
+            spacing: 24px;
+            Title { text: "Settings"; }
+            AccountPart { }
+        }
+
+        Section {
+            name: "Playback";
+            Switch {
+                text: "Save data";
+                note: "Smaller files that sound a little less good. For songs loaded from now on.";
+                on: Prefs.data-saver;
+                clicked => { Backend.set-data-saver(!Prefs.data-saver); }
             }
-            for name in Prefs.themes: Line {
-                Chip { text: name; on: Prefs.theme == name; clicked => { Backend.set-theme(name); } }
+            Switch {
+                text: "Keep playing when the window is closed";
+                note: "Nadavoria stays beside the clock; quit it there with a right click.";
+                on: Prefs.close-to-tray;
+                clicked => { Backend.set-close-to-tray(!Prefs.close-to-tray); }
+            }
+        }
+
+        Section {
+            name: "Theme";
+            tiles := Rectangle {
+                property <length> gap: 10px;
+                property <int> across: max(2, Math.floor((all.width - 8px + self.gap) / (140px + self.gap)));
+                property <length> side: (all.width - 8px - (self.across - 1) * self.gap) / self.across;
+                property <int> count: Prefs.themes.length + 1;
+                height: Math.ceil(self.count / self.across) * (more.height + 10px) - 10px;
+                for look[i] in Prefs.themes: Tile {
+                    x: mod(i, tiles.across) * (tiles.side + tiles.gap);
+                    y: Math.floor(i / tiles.across) * (self.height + 10px);
+                    width: tiles.side;
+                    look: look;
+                    on: Prefs.theme == look.name;
+                    clicked => { Backend.set-theme(look.name); }
+                }
+                more := Tile {
+                    property <int> i: Prefs.themes.length;
+                    x: mod(self.i, tiles.across) * (tiles.side + tiles.gap);
+                    y: Math.floor(self.i / tiles.across) * (self.height + 10px);
+                    width: tiles.side;
+                    makes: true;
+                    look: { shown: "New theme" };
+                    clicked => { Backend.new-theme(); }
+                }
             }
             if Prefs.theme-note != "": Note { text: Prefs.theme-note; bad: true; }
-            Note { text: "A theme is a text file with the colours, fonts, sizes and speed of the app. A new one begins as the theme you see now, and shows your changes as soon as you save them."; }
-            Line {
-                Button { text: "New theme"; primary: true; clicked => { Backend.new-theme(); } }
+            Setting {
+                name: "Make it your own";
+                note: "A theme is a text file with colours, fonts, sizes and speed. Changes show as soon as you save it.";
                 if Prefs.theme != "": Button { text: "Edit"; clicked => { Backend.edit-theme(); } }
                 Button { text: "Open folder"; clicked => { Backend.open-themes(); } }
             }
         }
 
-        AccountPart { }
-
-        VerticalLayout {
-            spacing: 10px;
-            Heading { text: "Playback"; }
-            Label { text: "Sound quality"; }
-            Line {
-                Chip { text: "Best"; on: !Prefs.data-saver; clicked => { Backend.set-data-saver(false); } }
-                Chip { text: "Data saver"; on: Prefs.data-saver; clicked => { Backend.set-data-saver(true); } }
-            }
-            Note { text: "Applies to the tracks loaded from now on."; }
-            Label { text: "When the window is closed"; }
-            Line {
-                Chip { text: "Keep playing in the tray"; on: Prefs.close-to-tray; clicked => { Backend.set-close-to-tray(true); } }
-                Chip { text: "Quit"; on: !Prefs.close-to-tray; clicked => { Backend.set-close-to-tray(false); } }
-            }
-        }
-
-        VerticalLayout {
-            spacing: 10px;
-            Heading { text: "Storage"; }
-            Label { text: "Played tracks are kept, up to"; }
-            Line {
-                for mb in [256, 1024, 2048, 5120, 10240, 51200]: Chip {
-                    text: mb < 1024 ? mb + " MB" : mb / 1024 + " GB";
-                    on: Prefs.limit-mb == mb;
-                    clicked => { Backend.set-limit(mb); }
+        Section {
+            name: "Storage";
+            VerticalLayout {
+                spacing: 10px;
+                Label { text: "Space for songs you played"; }
+                Line {
+                    for mb in [256, 1024, 2048, 5120, 10240, 51200]: Chip {
+                        text: mb < 1024 ? mb + " MB" : mb / 1024 + " GB";
+                        on: Prefs.limit-mb == mb;
+                        clicked => { Backend.set-limit(mb); }
+                    }
                 }
             }
-            Note { text: Prefs.used + " in use, downloads included. Clearing the cache keeps your downloads."; }
-            Line {
-                Button { text: "Clear cache"; clicked => { Backend.clear-cache(); } }
-            }
-            Label { text: "Folder"; }
-            Field {
-                label: "Cache folder";
-                placeholder: Prefs.usual-folder;
-                text <=> Prefs.folder;
-                accepted(t) => { Backend.set-folder(t); }
-            }
-            Note {
-                text: Prefs.folder-note != "" ? Prefs.folder-note : "Press Enter to apply. Files already stored stay in the old folder.";
-                bad: Prefs.folder-bad;
+            Setting {
+                name: Prefs.used + " in use";
+                note: "Clearing removes the songs you played. Your downloads stay.";
+                Button { text: "Clear"; clicked => { Backend.clear-cache(); } }
             }
         }
 
-        VerticalLayout {
-            spacing: 10px;
-            Heading { text: "Network"; }
-            Label { text: "Proxy"; }
-            Field {
-                label: "Proxy address";
-                placeholder: "None. For example http://127.0.0.1:8080 or socks5://127.0.0.1:1080";
-                text <=> Prefs.proxy;
-                accepted(t) => { Backend.set-proxy(t); }
+        Section {
+            name: "Keyboard";
+            HorizontalLayout {
+                spacing: 24px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Shortcut { keys: ["Space"]; does: "Play or pause"; }
+                    Shortcut { keys: ["←", "→"]; does: "Back or on 5 seconds"; }
+                    Shortcut { keys: ["Ctrl", "←", "→"]; does: "Previous, next song"; }
+                    Shortcut { keys: ["↑", "↓"]; does: "Volume"; }
+                    Shortcut { keys: ["M"]; does: "Mute"; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 6px;
+                    Shortcut { keys: ["L"]; does: "Lyrics"; }
+                    Shortcut { keys: ["S"]; does: "Shuffle"; }
+                    Shortcut { keys: ["R"]; does: "Repeat"; }
+                    Shortcut { keys: ["/"]; does: "Search"; }
+                    Shortcut { keys: ["Esc"]; does: "Go back"; }
+                }
             }
-            Note { text: Prefs.proxy-note != "" ? Prefs.proxy-note : "Press Enter to apply."; bad: Prefs.proxy-bad; }
         }
 
-        VerticalLayout {
-            spacing: 10px;
-            Heading { text: "Keyboard"; }
-            Keys { keys: "Space"; does: "Play or pause"; }
-            Keys { keys: "Left, Right"; does: "Back or forward 5 seconds"; }
-            Keys { keys: "Ctrl+Left, Ctrl+Right"; does: "Previous or next song"; }
-            Keys { keys: "Up, Down"; does: "Volume"; }
-            Keys { keys: "L"; does: "Lyrics"; }
-            Keys { keys: "M"; does: "Mute"; }
-            Keys { keys: "S"; does: "Shuffle"; }
-            Keys { keys: "R"; does: "Repeat"; }
-            Keys { keys: "/ or Ctrl+F"; does: "Search"; }
-            Keys { keys: "Esc or Alt+Left"; does: "Go back"; }
+        Section {
+            name: "Advanced";
+            Setting {
+                name: "Where songs are kept";
+                note: Prefs.folder;
+                if Prefs.own-folder: Button { text: "Use the usual one"; clicked => { Backend.usual-folder(); } }
+                Button { text: "Change…"; clicked => { Backend.choose-folder(); } }
+            }
+            VerticalLayout {
+                spacing: 8px;
+                Label { text: "Proxy"; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field {
+                        horizontal-stretch: 1;
+                        label: "Proxy address";
+                        placeholder: "None. For example http://127.0.0.1:8080";
+                        text <=> Prefs.proxy;
+                        accepted(t) => { Backend.set-proxy(t); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button { text: "Apply"; enabled: Prefs.proxy != Prefs.proxy-kept; clicked => { Backend.set-proxy(Prefs.proxy); } }
+                    }
+                }
+                if Prefs.proxy-note != "": Note { text: Prefs.proxy-note; bad: true; }
+            }
+            if Prefs.restart: Setting {
+                name: "Restart to use this";
+                note: "Nadavoria opens again where you are in the song.";
+                Button { text: "Restart now"; primary: true; clicked => { Backend.restart(); } }
+            }
         }
 
-        VerticalLayout {
-            spacing: 10px;
-            Heading { text: "About"; }
-            Label { text: "Nadavoria " + Prefs.version; }
+        Section {
+            name: "About";
+            Label { text: "Nadavoria " + Prefs.version; font-weight: 400; }
             Line { AboutSlint { } }
         }
     }

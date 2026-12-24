@@ -59,7 +59,7 @@ YouTube's player API refuses; keep it up to date, an old one finds less.
 Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
 can change that.
 
-**Your own look.** Settings → Appearance → New theme writes a file with every setting below and opens it in
+**Your own look.** Settings → Theme → New theme writes a file with every setting below and opens it in
 Notepad. Save it, and the window changes at once; what the file gets wrong is named in Settings. A
 theme may also say only what it changes, such as `{"accent": "#ffb454", "corner_radius": 4}`. Themes
 are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, put it there.
@@ -81,15 +81,19 @@ are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, p
 Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade
 but do not travel.
 
-**Signing in** is optional: Settings takes the `Cookie` header copied from a signed-in music.youtube.com
-tab in your browser. Whoever has that text has your account, so do not share it. It is kept in
-`session.json` as plain text, or in the file `NADA_SESSION` names.
+**Signing in** is optional: Settings → Sign in opens Google's own page in a small window, which closes
+once you are in. Nadavoria does not see your password; it keeps the cookies YouTube Music hands out, in
+`session.json` as plain text, or in the file `NADA_SESSION` names. Whoever has that file has your
+account, so do not share it. The window is Microsoft's WebView2, which is part of Windows 11; it runs
+only while you sign in, and what it stored is deleted. Where it does not work, Settings also takes the
+`Cookie` header of a browser that is signed in.
 
 **Where things are.** Settings, queue and session: `%APPDATA%\Nadavoria`. Music:
 `%LOCALAPPDATA%\Nadavoria\cache`. A cache folder you
 choose in Settings gets a `Nadavoria cache` folder of its own inside. With `NADA_DATA=<folder>` set, everything is in that folder.
 
-**What leaves your computer.** Requests go to YouTube. Opening the lyrics of a song also sends its
+**What leaves your computer.** Requests go to YouTube. The sign-in window opens
+Google's pages. Opening the lyrics of a song also sends its
 title, artist, album and length to [lrclib.net](https://lrclib.net). Nothing else is contacted.
 
 ## Develop

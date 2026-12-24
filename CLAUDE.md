@@ -1,6 +1,6 @@
 # CLAUDE.md — Nadavoria
 
-Desktop music player for YouTube Music: one native Rust process (Slint UI, no webview, no local
+Desktop music player for YouTube Music: one native Rust process (Slint UI, no webview but for the sign-in window, no local
 server). `core/` is the Python prototype it was ported from, kept as a frozen reference.
 
 **Read `IMPLEMENTATION_SPEC.md` before touching code.** It holds the exact client descriptors,
@@ -21,6 +21,7 @@ constants from memory.
 ```
 src/                      the app; one module per concern, listed in the plan's File Structure
 ui/*.slint                the interface; its look is in DESIGN.md
+src/signin.rs             the sign-in window (WebView2), run as `nadavoria --sign-in`
 src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the window
 TESTDATA/                 synthetic test fixtures and test tones (no real media URLs)
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
