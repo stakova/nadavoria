@@ -1,6 +1,8 @@
 pub mod account;
 pub mod cache;
 pub mod catalog;
+pub mod decode;
+pub mod engine;
 pub mod error;
 pub mod formats;
 pub mod innertube;

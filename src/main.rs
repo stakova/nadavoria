@@ -1,6 +1,19 @@
 #![windows_subsystem = "windows"]
 
-use nadavoria::selftest;
+use std::{sync::Arc, time::Duration};
+
+use nadavoria::{
+    cache::Cache,
+    engine::{Cmd, Engine, Event, cpal_output},
+    error::{Error, Result},
+    formats::Quality,
+    innertube::InnerTube,
+    model::Track,
+    net::{Http, Origins},
+    resolver::Resolver,
+    selftest,
+    store::Paths,
+};
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -13,11 +26,40 @@ fn attach_console() {
     unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
+/// Plays one video id to the end, printing where it is.
+fn play(id: &str, volume: f32) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let run = || -> Result<()> {
+        let yt = Arc::new(InnerTube::new(Http::new(None)?, Origins::default()));
+        let resolver = Arc::new(Resolver::new(yt, Quality::Best));
+        let cache = Cache::open(&Paths::from_env().cache, 2 << 30)?;
+        let track = cache.track(&Track { video_id: id.into(), ..Track::default() }, &resolver)?;
+        let engine = Engine::spawn(cpal_output(), Box::new(move |e| drop(tx.send(e))));
+        engine.send(Cmd::Volume(volume));
+        engine.send(Cmd::Load { generation: 1, track, at: Duration::ZERO, play: true });
+        for e in rx {
+            println!("{e:?}");
+            match e {
+                Event::Ended { .. } => break,
+                Event::Failed { why, .. } => return Err(Error::Unplayable(why)),
+                _ => {}
+            }
+        }
+        Ok(())
+    };
+    run().inspect_err(|e| println!("{e}")).is_ok()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--selftest") {
         attach_console();
         std::process::exit(if selftest::run(&args[1..]) { 0 } else { 1 });
+    }
+    if args.first().map(String::as_str) == Some("--play") {
+        let volume = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(1.0);
+        attach_console();
+        std::process::exit(if args.get(1).is_some_and(|id| play(id, volume)) { 0 } else { 1 });
     }
     use slint::ComponentHandle;
     let window = nadavoria::AppWindow::new().expect("window");

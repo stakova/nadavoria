@@ -95,6 +95,28 @@ impl TrackFile {
         })
     }
 
+    #[cfg(test)]
+    pub fn finished(path: &Path, container: Container, duration_ms: u64) -> Arc<TrackFile> {
+        let size = fs::metadata(path).unwrap().len();
+        let e = Entry { track: Track::default(), size, pinned: false, last_played: 0, container, duration_ms };
+        Arc::new(TrackFile::on_disk(&e, path).unwrap())
+    }
+
+    /// A stream that never brings a byte.
+    #[cfg(test)]
+    pub fn stuck(dir: &Path) -> Arc<TrackFile> {
+        let path = dir.join("stuck.part");
+        fs::write(&path, [0; 10]).unwrap();
+        let f = Arc::into_inner(TrackFile::finished(&path, Container::WebM, 0)).unwrap();
+        f.update(|s| (s.have, s.missing, s.complete) = (vec![false], 1, false));
+        Arc::new(f)
+    }
+
+    #[cfg(test)]
+    pub fn fail(&self, why: &str) {
+        self.update(|s| s.failure = Some(why.into()));
+    }
+
     pub fn container(&self) -> Container {
         self.container
     }
@@ -305,7 +327,7 @@ impl Cache {
     /// Rises with every use, and is about the time in unix seconds.
     fn tick(&self) -> u64 {
         let now = unix_now();
-        self.ticks.fetch_update(Relaxed, Relaxed, |t| Some(now.max(t + 1))).map_or(now, |t| now.max(t + 1))
+        self.ticks.try_update(Relaxed, Relaxed, |t| Some(now.max(t + 1))).map_or(now, |t| now.max(t + 1))
     }
 
     /// The file of a track: from disk, one on its way, or a new stream.

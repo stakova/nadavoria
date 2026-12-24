@@ -3,9 +3,12 @@
 use std::sync::Arc;
 
 use nadavoria::{
+    cache::Cache,
     catalog::{Catalog, SignedOut},
+    decode::Decoder,
     formats::Quality,
     innertube::InnerTube,
+    model::Track,
     model::{CardKind, Filter},
     net::{Http, Origins},
     resolver::{Resolved, Resolver},
@@ -36,4 +39,25 @@ fn searches_and_opens_an_album() {
     let album = c.open(CardKind::Album, "MPREb_FhFNL0RYk0k").unwrap();
     assert!(!album.title.is_empty() && album.tracks.iter().all(|t| !t.title.is_empty() && t.duration_s > 0));
     assert!(!c.home().unwrap().is_empty());
+}
+
+#[test]
+fn seeks_in_a_real_file_land_on_target() {
+    let Some(yt) = live() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let cache = Cache::open(dir.path(), 1 << 30).unwrap();
+    let resolver = Arc::new(Resolver::new(yt, Quality::Best));
+    let t = Track { video_id: "dQw4w9WgXcQ".into(), ..Track::default() };
+    let f = cache.track(&t, &resolver).unwrap();
+    let g = f.clone();
+    let mut d = Decoder::open(Box::new(move || Box::new(g.reader(Arc::default()))), f.container()).unwrap();
+    let to = std::time::Duration::from_secs(100);
+    assert!(to - d.seek(to).unwrap() < std::time::Duration::from_millis(30));
+    let (mut buf, mut n) = (vec![], 0);
+    while d.next(&mut buf).unwrap() {
+        n += buf.len() / 2;
+    }
+    let left = n as f64 / d.rate() as f64;
+    let want = f.duration_ms() as f64 / 1000.0 - 100.0;
+    assert!((left - want).abs() < 0.1, "{left} s left, not {want}");
 }

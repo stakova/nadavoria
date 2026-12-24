@@ -3,7 +3,7 @@
 and `internal/stream/testdata`, used under the MIT licence below. Media hosts are placeholders
 (`{{media}}`, `{{timedtext}}`, `{{expire}}`); never add a real media URL here.
 
-`tone.webm` and `tone.m4a` are 12 s of a generated 440 Hz sine.
+`tone.webm` and `tone.m4a` are 12 s of a generated 440 Hz sine, `tone-mono.webm` is 1 s of it.
 
 ---
 
