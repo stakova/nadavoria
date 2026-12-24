@@ -90,7 +90,7 @@ export component SettingsView inherits Scroll {
                 Chip { text: name; on: Prefs.theme == name; clicked => { Backend.set-theme(name); } }
             }
             if Prefs.theme-note != "": Hint { text: Prefs.theme-note; bad: true; }
-            Hint { text: "A theme is a text file with every colour, font, size and speed of the app. A new one begins as the theme you see now, and shows your changes as soon as you save them."; }
+            Hint { text: "A theme is a text file with the colours, fonts, sizes and speed of the app. A new one begins as the theme you see now, and shows your changes as soon as you save them."; }
             Line {
                 Button { text: "New theme"; primary: true; clicked => { Backend.new-theme(); } }
                 if Prefs.theme != "": Button { text: "Edit"; clicked => { Backend.edit-theme(); } }

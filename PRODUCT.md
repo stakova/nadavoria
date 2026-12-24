@@ -18,7 +18,7 @@ Plays YouTube Music from a small native program. Search, albums, artists, playli
 
 ## Positioning
 
-A full player in one native process: 18.6 MB of memory and 1.25 % of one core while playing, measured. No browser inside.
+A full player in one native process: about 25 MB of memory while playing, and under 1 % of one core with the window hidden, measured. No browser inside.
 
 ## Operating Context
 

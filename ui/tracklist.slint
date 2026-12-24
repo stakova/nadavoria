@@ -72,7 +72,7 @@ component TrackRow inherits Rectangle {
                         }
                         Rectangle {
                             background: #000000a0;
-                            opacity: touch.has-hover || play.has-hover ? 1 : 0;
+                            opacity: root.current || touch.has-hover || play.has-hover ? 1 : 0;
                             animate opacity { duration: Theme.quick; }
                             Icon { text: root.current && Now.playing ? "\u{E995}" : "\u{E768}"; color: white; }
                         }

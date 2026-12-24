@@ -20,7 +20,8 @@ constants from memory.
 
 ```
 src/                      the app; one module per concern, listed in the plan's File Structure
-ui/*.slint                the interface
+ui/*.slint                the interface; its look is in DESIGN.md
+src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the window
 TESTDATA/                 recorded answers and test tones (no real media URLs)
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
 docs/superpowers/plans/   the implementation plan

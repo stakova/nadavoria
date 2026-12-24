@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use slint::{CloseRequestResponse, ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
     AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray, Who,
@@ -426,6 +426,10 @@ impl Ui {
         let me = Rc::downgrade(self);
         b.on_cover(move |url, side, _| {
             let Some(ui) = me.upgrade() else { return slint::Image::default() };
+            // Not laid out yet.
+            if side < 1.0 {
+                return slint::Image::default();
+            }
             let px = (side * ui.window.window().scale_factor()).round().clamp(1.0, 1000.0) as u32;
             ui.images.borrow_mut().get(&url, px)
         });
@@ -1039,7 +1043,10 @@ impl Ui {
         p.set_built_in_theme(theme::BUILT_IN.into());
         p.set_theme(s.theme.as_str().into());
         let names = theme::names(&self.app.paths.themes());
-        p.set_themes(ModelRc::new(VecModel::from_iter(names.iter().map(SharedString::from))));
+        // The same names again would take the keyboard from the one just chosen.
+        if !p.get_themes().iter().eq(names.iter().map(SharedString::from)) {
+            p.set_themes(ModelRc::new(VecModel::from_iter(names.iter().map(SharedString::from))));
+        }
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
         p.set_limit_mb(s.cache_limit_mb as i32);

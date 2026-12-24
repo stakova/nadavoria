@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T05:12:26Z",
+  "title": "Design System: Nadavoria",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "role": "neutral",
+        "displayName": "Plum Ground",
+        "canonical": "#34203c",
+        "tonalRamp": [
+          "#110715",
+          "#311d39",
+          "#4e3957",
+          "#705979",
+          "#91799a",
+          "#b69dc0",
+          "#d9c0e4",
+          "#f8e8fe"
+        ]
+      },
+      "background_end": {
+        "role": "neutral",
+        "displayName": "Plum Depth",
+        "canonical": "#170d1c",
+        "tonalRamp": [
+          "#0e0911",
+          "#2c2232",
+          "#493d4f",
+          "#6a5e71",
+          "#8b7e92",
+          "#afa2b7",
+          "#d3c5da",
+          "#f3ebf8"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Plum Surface",
+        "canonical": "#432b4c",
+        "tonalRamp": [
+          "#110616",
+          "#331b3b",
+          "#503759",
+          "#72587c",
+          "#93789d",
+          "#b89cc3",
+          "#dcbee7",
+          "#f8e8ff"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised Plum",
+        "canonical": "#553a5f",
+        "tonalRamp": [
+          "#120517",
+          "#341a3d",
+          "#51365b",
+          "#73577e",
+          "#94769f",
+          "#b99bc5",
+          "#ddbde9",
+          "#f8e8ff"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Pale Rose Ink",
+        "canonical": "#f8f0f5",
+        "tonalRamp": [
+          "#0d0a0c",
+          "#2a2428",
+          "#464044",
+          "#686165",
+          "#888185",
+          "#ada5aa",
+          "#d0c8cd",
+          "#f2edf0"
+        ]
+      },
+      "dim": {
+        "role": "neutral",
+        "displayName": "Dusty Mauve",
+        "canonical": "#c9b2cc",
+        "tonalRamp": [
+          "#100712",
+          "#311f33",
+          "#4e3b50",
+          "#705b72",
+          "#907b93",
+          "#b59fb8",
+          "#d9c1dc",
+          "#f7e9f9"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Sleeve Pink",
+        "canonical": "#f0b3c4",
+        "tonalRamp": [
+          "#19030a",
+          "#421425",
+          "#623040",
+          "#865161",
+          "#a87081",
+          "#cf95a5",
+          "#f4b7c8",
+          "#ffe8ed"
+        ]
+      },
+      "on_accent": {
+        "role": "primary",
+        "displayName": "Deep Wine",
+        "canonical": "#2b0f1c",
+        "tonalRamp": [
+          "#15060c",
+          "#391b29",
+          "#573745",
+          "#7a5866",
+          "#9c7786",
+          "#c29baa",
+          "#e6becd",
+          "#ffe7f0"
+        ]
+      },
+      "error": {
+        "role": "neutral",
+        "displayName": "Apricot Warning",
+        "canonical": "#ffb3a1",
+        "tonalRamp": [
+          "#1d0100",
+          "#4a0d02",
+          "#6b2c1f",
+          "#904e3f",
+          "#b46e5e",
+          "#dc9281",
+          "#feb6a5",
+          "#ffe9e4"
+        ]
+      },
+      "shadow": {
+        "role": "neutral",
+        "displayName": "Sleeve Shadow",
+        "canonical": "#0000006b"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The name under a large cover; the largest of its sizes."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The name of a page without a large cover."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Shelf headings."
+      },
+      "lyric": {
+        "displayName": "Lyric",
+        "purpose": "Lines to read along."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Fields, notices, messages, descriptions."
+      },
+      "body-strong": {
+        "displayName": "Body strong",
+        "purpose": "Track and card titles, button words."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Artists, albums, times, hints."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Names under the rail's icons."
+      }
+    },
+    "shadows": [
+      {
+        "name": "cover",
+        "value": "0 18px 40px rgba(0,0,0,0.42)",
+        "purpose": "Under the large travelling cover once it lies on the page."
+      },
+      {
+        "name": "player",
+        "value": "0 8px 24px rgba(0,0,0,0.315)",
+        "purpose": "Under the player, always."
+      },
+      {
+        "name": "message",
+        "value": "0 8px 24px rgba(0,0,0,0.42)",
+        "purpose": "Under the message above the player."
+      }
+    ],
+    "motion": [
+      {
+        "name": "quick",
+        "value": "120ms linear",
+        "purpose": "Feedback: hover, press, focus, symbols."
+      },
+      {
+        "name": "place",
+        "value": "260ms linear",
+        "purpose": "Fades of pages, covers and words."
+      },
+      {
+        "name": "travel",
+        "value": "260ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The rail's mark; pages move 36px in the same curve. No movement when Windows' animation effects are off."
+      },
+      {
+        "name": "flight",
+        "value": "420ms cubic-bezier(0.3, 0, 0.1, 1)",
+        "purpose": "The cover between player and page; at once when Windows' animation effects are off."
+      },
+      {
+        "name": "glide",
+        "value": "900ms smoothstep",
+        "purpose": "The window's colour from one cover to the next."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "window-least",
+        "value": "720px",
+        "purpose": "Narrowest window; at least 480px high."
+      },
+      {
+        "name": "split-page",
+        "value": "820px of page width",
+        "purpose": "A large cover beside the list or lyrics."
+      },
+      {
+        "name": "roomy-player",
+        "value": "1100px of player width",
+        "purpose": "Volume with its own slider."
+      },
+      {
+        "name": "album-column",
+        "value": "640px of row width",
+        "purpose": "Albums show in track rows."
+      },
+      {
+        "name": "wide-rail",
+        "value": "150px of sidebar width",
+        "purpose": "Names beside the icons."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action of a group. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<button class=\"ds-primary\">Play all</button>",
+      "css": ".ds-primary{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;height:36px;padding:0 18px;border:0;border-radius:18px;font-size:14px;font-weight:600;transition:background 120ms linear;background:#f0b3c4;color:#2b0f1c}.ds-primary:hover{background:#f3cbd8}.ds-primary:disabled{opacity:.4}.ds-primary:focus-visible{outline:2px solid #f8f0f5;outline-offset:1px}"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Every other action. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<button class=\"ds-quiet\">Shuffle</button>",
+      "css": ".ds-quiet{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;height:36px;padding:0 18px;border:0;border-radius:18px;font-size:14px;font-weight:600;transition:background 120ms linear;background:rgba(248,240,245,0.1);color:#f8f0f5}.ds-quiet:hover{background:rgba(248,240,245,0.16)}.ds-quiet:active{background:rgba(248,240,245,0.2)}.ds-quiet:disabled{opacity:.4}.ds-quiet:focus-visible{outline:2px solid #f8f0f5;outline-offset:1px}"
+    },
+    {
+      "name": "Play Button",
+      "kind": "button",
+      "refersTo": "play-button",
+      "description": "The only filled icon button, in the centre of the player. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<button class=\"ds-play\" aria-label=\"Play\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M4 2.5 13 8l-9 5.5z\" fill=\"currentColor\"/></svg></button>",
+      "css": ".ds-play{width:48px;height:48px;padding:0;border:0;border-radius:24px;display:grid;place-items:center;background:#f8f0f5;color:#170d1c;transition:background 120ms linear}.ds-play:hover{background:#f5d8e1}.ds-play:focus-visible{outline:2px solid #f8f0f5;outline-offset:1px}"
+    },
+    {
+      "name": "Choice Chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "One choice out of several. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<div class=\"ds-chips\" role=\"radiogroup\" aria-label=\"Sound quality\"><button class=\"ds-chip ds-chip-on\" role=\"radio\" aria-checked=\"true\">Best</button><button class=\"ds-chip\" role=\"radio\" aria-checked=\"false\">Data saver</button></div>",
+      "css": ".ds-chips{display:flex;gap:8px}.ds-chip{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;height:30px;padding:0 13px;border:0;border-radius:15px;font-size:12px;font-weight:600;background:rgba(248,240,245,0.08);color:#f8f0f5;transition:background 120ms linear,color 120ms linear}.ds-chip:hover{background:rgba(248,240,245,0.16)}.ds-chip-on,.ds-chip-on:hover{background:#f8f0f5;color:#170d1c}.ds-chip:focus-visible{outline:2px solid #f8f0f5;outline-offset:1px}"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A field with a symbol; its border shows only with the focus. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<label class=\"ds-field\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><circle cx=\"7\" cy=\"7\" r=\"4.5\"/><path d=\"m10.5 10.5 3.5 3.5\"/></svg><input aria-label=\"Search YouTube Music\" placeholder=\"Search YouTube Music\"></label>",
+      "css": ".ds-field{display:flex;align-items:center;gap:12px;height:42px;width:360px;padding:0 16px;box-sizing:border-box;border-radius:21px;border:2px solid transparent;background:#432b4c;color:#c9b2cc;transition:border-color 120ms linear}.ds-field:focus-within{border-color:#f0b3c4}.ds-field input{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;flex:1;border:0;outline:0;background:none;color:#f8f0f5;font-size:14px}.ds-field input::placeholder{color:#c9b2cc;opacity:1}.ds-field input::selection{background:#f0b3c4;color:#2b0f1c}"
+    },
+    {
+      "name": "Rail",
+      "kind": "nav",
+      "refersTo": "rail-item",
+      "description": "Icons with small names; the current one is accent on a mark that slides between items. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<nav class=\"ds-rail\"><a class=\"ds-item ds-item-on\" href=\"#\" aria-current=\"page\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M2.5 7 8 2.5 13.5 7v6.5h-4v-4h-3v4h-4z\"/></svg><span>Home</span></a><a class=\"ds-item\" href=\"#\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><circle cx=\"7\" cy=\"7\" r=\"4.5\"/><path d=\"m10.5 10.5 3.5 3.5\"/></svg><span>Search</span></a></nav>",
+      "css": ".ds-rail{width:76px;padding:8px;box-sizing:border-box;display:grid;gap:4px}.ds-item{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;display:grid;justify-items:center;align-content:center;gap:4px;height:52px;border-radius:12px;color:#c9b2cc;text-decoration:none;font-size:11.1px;font-weight:600;transition:color 120ms linear}.ds-item:hover{color:#f8f0f5}.ds-item-on,.ds-item-on:hover{color:#f0b3c4;background:rgba(248,240,245,0.1)}.ds-item:focus-visible{outline:2px solid #f8f0f5;outline-offset:1px}"
+    },
+    {
+      "name": "Track Row",
+      "kind": "custom",
+      "refersTo": "track-row",
+      "description": "A track on the bare ground; pointing at it swaps the time for the menu. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<div class=\"ds-row ds-row-on\" tabindex=\"0\"><div class=\"ds-art\"></div><div class=\"ds-words\"><b>Current track</b><span>Artist</span></div><div class=\"ds-end\"><span class=\"ds-time\">3:55</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M3 8h.01M8 8h.01M13 8h.01\" stroke-width=\"2\"/></svg></div></div><div class=\"ds-row\" tabindex=\"0\"><div class=\"ds-art\"></div><div class=\"ds-words\"><b>Another track</b><span>Artist</span></div><div class=\"ds-end\"><span class=\"ds-time\">2:50</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M3 8h.01M8 8h.01M13 8h.01\" stroke-width=\"2\"/></svg></div></div>",
+      "css": ".ds-row{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;position:relative;display:flex;align-items:center;gap:14px;height:58px;width:460px;margin:0 10px;color:#f8f0f5;font-size:14px}.ds-row::before{content:'';position:absolute;inset:0 -10px;border-radius:12px;border:2px solid transparent;transition:background 120ms linear,border-color 120ms linear;pointer-events:none}.ds-row:hover::before,.ds-row:focus-visible::before{background:rgba(248,240,245,0.08)}.ds-row:focus-visible{outline:none}.ds-row:focus-visible::before{border-color:#f8f0f5}.ds-art{width:44px;height:44px;border-radius:6.2px;background:#553a5f}.ds-words{flex:1}.ds-words b{display:block;font-weight:600}.ds-words span,.ds-time{color:#c9b2cc;font-size:12px}.ds-row-on b{color:#f0b3c4}.ds-end{position:relative;width:52px;height:36px;display:grid;align-items:center;justify-items:end}.ds-end>*{grid-area:1/1;transition:opacity 120ms linear}.ds-end svg{opacity:0;margin-right:10px}.ds-row:hover .ds-end svg,.ds-row:focus-visible .ds-end svg{opacity:1}.ds-row:hover .ds-time,.ds-row:focus-visible .ds-time{opacity:0}"
+    },
+    {
+      "name": "Cover Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A cover and its words, without a frame; the cover rises 4px under the pointer. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<a class=\"ds-card\" href=\"#\"><div class=\"ds-cover\"></div><b>Playlist</b><span>Subtitle</span></a>",
+      "css": ".ds-card{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;display:block;width:168px;padding-top:6px;color:#f8f0f5;text-decoration:none;font-size:14px;outline:none}.ds-cover{position:relative;top:0;width:168px;height:168px;margin-bottom:8px;border-radius:16px;background:#553a5f;transition:top 180ms ease-out}.ds-card:hover .ds-cover{top:-4px}.ds-card:focus-visible .ds-cover{outline:2px solid #f8f0f5;outline-offset:1px}.ds-card b{display:block;font-weight:600}.ds-card span{color:#c9b2cc;font-size:12px}@media (prefers-reduced-motion:reduce){.ds-card:hover .ds-cover{top:0}}"
+    },
+    {
+      "name": "Player",
+      "kind": "custom",
+      "refersTo": "player",
+      "description": "The floating pill, play button in its centre. Web rendition of the Slint component, with the default colours and stand-in symbols.",
+      "html": "<div class=\"ds-player\"><div class=\"ds-now\"><div class=\"ds-thumb\"></div><div><b>Track</b><span>Artist</span></div></div><div class=\"ds-keys\"><button aria-label=\"Previous\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M13 3v10L5 8zM3 3v10\"/></svg></button><button class=\"ds-big\" aria-label=\"Play\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M4 2.5 13 8l-9 5.5z\" fill=\"currentColor\"/></svg></button><button aria-label=\"Next\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M3 3v10l8-5zM13 3v10\"/></svg></button></div><div class=\"ds-pos\"><span>0:52</span><div class=\"ds-line\"><i></i></div><span>3:55</span></div></div>",
+      "css": ".ds-player{font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;width:660px;height:72px;padding:0 24px 0 12px;box-sizing:border-box;border-radius:36px;background:#432b4c;color:#f8f0f5;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.315)}.ds-now{display:flex;align-items:center;gap:14px}.ds-now b{display:block;font-weight:600}.ds-now span,.ds-pos{color:#c9b2cc;font-size:12px}.ds-thumb{width:48px;height:48px;border-radius:6.7px;background:#553a5f}.ds-keys{display:flex;align-items:center;gap:6px}.ds-keys button{width:36px;height:36px;padding:0;border:0;border-radius:18px;display:grid;place-items:center;background:transparent;color:#f8f0f5;transition:background 120ms linear}.ds-keys button:hover{background:rgba(248,240,245,0.08)}.ds-keys button:active{background:rgba(248,240,245,0.14)}.ds-keys button:focus-visible{outline:2px solid #f8f0f5;outline-offset:1px}.ds-keys .ds-big,.ds-keys .ds-big:active{width:48px;height:48px;margin:0 4px;border-radius:24px;background:#f8f0f5;color:#170d1c}.ds-keys .ds-big:hover{background:#f5d8e1}.ds-pos{display:flex;align-items:center;gap:10px}.ds-line{flex:1;height:4px;border-radius:2px;background:rgba(248,240,245,0.18)}.ds-line i{display:block;width:22%;height:100%;border-radius:2px;background:#f0b3c4}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Inside the Sleeve",
+    "overview": "You are inside the gatefold sleeve of the record that plays. The whole window, title bar included, is one diagonal ground in the hue of the playing cover, and it glides to the next hue when the track changes. While nothing plays, or a track has no picture, that ground is plum.\n\nThe interface lies directly on the ground: pale ink, large rounded covers, big tight titles, and lists without boxes. One solid object floats above it, the player pill along the bottom. Colour comes from the music; the interface itself only adds light and dark steps of the same hue.\n\nThis is a native Windows 11 application drawn by Slint's software renderer, so everything here is built from flat fills, one linear gradient, rounded rectangles, opacity, movement and drop shadows. Elements do not scale, rotate or blur. All sizes are logical pixels.\n\nEvery value in the frontmatter is the built-in default, not a constant. A user's theme file can replace the ten colours, the three fonts, text and title size, title weight, both radii, row height, card size, sidebar width, the strength of the cover's colour, and the speed of motion. New work reads the `Theme` tokens (`ui/theme.slint`, defaults in `src/theme.rs`) and never repeats a default as a literal.",
+    "keyCharacteristics": [
+      "One ground from the title bar to the bottom edge, coloured by the cover that plays",
+      "Hue and chroma from the music, lightness from the theme",
+      "Covers and titles are the largest things on every page about music",
+      "Lists sit bare on the ground; the player is the one permanent floating surface",
+      "One picture of what plays, which travels between the player and the page",
+      "Slow colour, brief places, quick feedback",
+      "Colours, type, radii and speed are tokens a user may replace"
+    ],
+    "rules": [
+      {
+        "name": "The Held Lightness Rule",
+        "body": "A cover may change hue and chroma, never lightness. With the default theme, `text`, `dim`, `accent` and `error` keep at least 4.5:1 on all four grounds at every hue; `src/tone.rs` tests it.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Hue Rule",
+        "body": "Apart from covers and `error`, everything in the window belongs to one hue at a time. A new surface or state is a token or a transparent step of `text`, not another colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Sample Is Not the Palette Rule",
+        "body": "Plum is what the window wears while nothing plays. Never judge or draw a screen in plum alone; look at it inside a vivid cover and a grey one, too.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Sizes Rule",
+        "body": "Every size is a multiple of, or a small step from, `text_size` or `title_size`. A literal font size breaks somebody's theme; only icons have fixed ones.",
+        "section": "typography"
+      },
+      {
+        "name": "The Whole Words Rule",
+        "body": "Text that does not fit ends in an ellipsis on one line, or two for display names. Lyrics, hints and messages wrap instead.",
+        "section": "typography"
+      },
+      {
+        "name": "The Centre Rule",
+        "body": "The play button stays in the middle of the window at every width; what lies beside it gives way.",
+        "section": "layout"
+      },
+      {
+        "name": "The One Floating Thing Rule",
+        "body": "The player is the only surface that always floats. Messages float for as long as they last; nothing else gets a container and a shadow.",
+        "section": "elevation & depth"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour, font, radius and duration from the `Theme` tokens, and check new work with a user theme: a light one, square corners, and a wide sidebar.",
+      "**Do** make quiet fills from `text` with 8 to 20 % opacity, so that they work on every ground and in light themes.",
+      "**Do** keep feedback at the `quick` duration, places at `place`, and let distance use `travel`, which is 0 when Windows' animation effects are off.",
+      "**Do** give everything that can be clicked a keyboard focus with the 2px ring, Enter, and a name for screen readers.",
+      "**Do** ask for a picture at the size it is drawn, and in fixed steps where that size changes."
+    ],
+    "donts": [
+      "**Don't** put boxes, cards or separators around lists, or shadows under anything that lies on the page.",
+      "**Don't** show a second copy of the playing picture in the player while the large one is open.",
+      "**Don't** add a colour that ignores the cover; `error` is the one exception.",
+      "**Don't** change the lightness of a colour to suit a cover.",
+      "**Don't** design an effect that needs scaling, rotation or blur; the renderer has none. Use position, size, opacity and colour.",
+      "**Don't** let anything move that does not answer the user, the music or a wait."
+    ]
+  }
+}

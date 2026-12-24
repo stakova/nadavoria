@@ -1,0 +1,339 @@
+---
+name: Nadavoria
+description: A desktop music player whose whole window takes the colour of the record that plays.
+colors:
+  background: "#34203c"
+  background_end: "#170d1c"
+  surface: "#432b4c"
+  raised: "#553a5f"
+  text: "#f8f0f5"
+  dim: "#c9b2cc"
+  accent: "#f0b3c4"
+  on_accent: "#2b0f1c"
+  error: "#ffb3a1"
+  shadow: "#0000006b"
+typography:
+  display:
+    fontFamily: "Segoe UI Variable Display"
+    fontSize: "54.4px"
+    fontWeight: 700
+    letterSpacing: "-0.022em"
+  headline:
+    fontFamily: "Segoe UI Variable Display"
+    fontSize: "34px"
+    fontWeight: 700
+    letterSpacing: "-0.75px"
+  title:
+    fontFamily: "Segoe UI Variable Display"
+    fontSize: "21px"
+    fontWeight: 700
+    letterSpacing: "-0.75px"
+  lyric:
+    fontFamily: "Segoe UI Variable Display"
+    fontSize: "23.1px"
+    fontWeight: 650
+    letterSpacing: "-0.2px"
+  body:
+    fontFamily: "Segoe UI Variable Text"
+    fontSize: "14px"
+    fontWeight: 400
+  body-strong:
+    fontFamily: "Segoe UI Variable Text"
+    fontSize: "14px"
+    fontWeight: 600
+  small:
+    fontFamily: "Segoe UI Variable Text"
+    fontSize: "12px"
+    fontWeight: 400
+  label:
+    fontFamily: "Segoe UI Variable Text"
+    fontSize: "11.1px"
+    fontWeight: 600
+rounded:
+  mark: "12px"
+  field-multi-line: "14px"
+  cover: "16px"
+  control: "18px"
+  message: "24px"
+  player: "36px"
+spacing:
+  button-gap: "8px"
+  player-inset: "12px"
+  row-gap: "14px"
+  card-gap: "20px"
+  margin: "24px"
+  page-top: "28px"
+  section-gap: "34px"
+  split-gap: "48px"
+components:
+  button-primary:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on_accent}"
+    typography: "{typography.body-strong}"
+    rounded: "{rounded.control}"
+    height: "36px"
+    padding: "0 18px"
+  button-primary-hover:
+    backgroundColor: "#f3cbd8"
+  button-quiet:
+    backgroundColor: "rgba(248, 240, 245, 0.1)"
+    textColor: "{colors.text}"
+    typography: "{typography.body-strong}"
+    rounded: "{rounded.control}"
+    height: "36px"
+    padding: "0 18px"
+  button-quiet-hover:
+    backgroundColor: "rgba(248, 240, 245, 0.16)"
+  button-quiet-pressed:
+    backgroundColor: "rgba(248, 240, 245, 0.2)"
+  play-button:
+    backgroundColor: "{colors.text}"
+    textColor: "{colors.background_end}"
+    rounded: "24px"
+    size: "48px"
+  play-button-hover:
+    backgroundColor: "#f5d8e1"
+  icon-button:
+    textColor: "{colors.text}"
+    rounded: "{rounded.control}"
+    size: "36px"
+  icon-button-hover:
+    backgroundColor: "rgba(248, 240, 245, 0.08)"
+  icon-button-pressed:
+    backgroundColor: "rgba(248, 240, 245, 0.14)"
+  chip:
+    backgroundColor: "rgba(248, 240, 245, 0.08)"
+    textColor: "{colors.text}"
+    rounded: "15px"
+    height: "30px"
+    padding: "0 13px"
+  chip-hover:
+    backgroundColor: "rgba(248, 240, 245, 0.16)"
+  chip-on:
+    backgroundColor: "{colors.text}"
+    textColor: "{colors.background_end}"
+  field:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.text}"
+    typography: "{typography.body}"
+    rounded: "21px"
+    height: "42px"
+    padding: "0 16px"
+  rail-item:
+    textColor: "{colors.dim}"
+    typography: "{typography.label}"
+    rounded: "{rounded.mark}"
+    height: "52px"
+    width: "60px"
+  rail-item-on:
+    backgroundColor: "rgba(248, 240, 245, 0.1)"
+    textColor: "{colors.accent}"
+  track-row:
+    textColor: "{colors.text}"
+    typography: "{typography.body-strong}"
+    rounded: "{rounded.mark}"
+    height: "58px"
+  track-row-hover:
+    backgroundColor: "rgba(248, 240, 245, 0.08)"
+  card:
+    textColor: "{colors.text}"
+    typography: "{typography.body-strong}"
+    rounded: "{rounded.cover}"
+    width: "168px"
+  player:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.player}"
+    height: "72px"
+  message:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.message}"
+---
+
+# Design System: Nadavoria
+
+## Overview
+
+**Creative North Star: "Inside the Sleeve"**
+
+You are inside the gatefold sleeve of the record that plays. The whole window, title bar included, is one diagonal ground in the hue of the playing cover, and it glides to the next hue when the track changes. While nothing plays, or a track has no picture, that ground is plum.
+
+The interface lies directly on the ground: pale ink, large rounded covers, big tight titles, and lists without boxes. One solid object floats above it, the player pill along the bottom. Colour comes from the music; the interface itself only adds light and dark steps of the same hue.
+
+This is a native Windows 11 application drawn by Slint's software renderer, so everything here is built from flat fills, one linear gradient, rounded rectangles, opacity, movement and drop shadows. Elements do not scale, rotate or blur. All sizes are logical pixels.
+
+Every value in the frontmatter is the built-in default, not a constant. A user's theme file can replace the ten colours, the three fonts, text and title size, title weight, both radii, row height, card size, sidebar width, the strength of the cover's colour, and the speed of motion. New work reads the `Theme` tokens (`ui/theme.slint`, defaults in `src/theme.rs`) and never repeats a default as a literal.
+
+**Key Characteristics:**
+- One ground from the title bar to the bottom edge, coloured by the cover that plays
+- Hue and chroma from the music, lightness from the theme
+- Covers and titles are the largest things on every page about music
+- Lists sit bare on the ground; the player is the one permanent floating surface
+- One picture of what plays, which travels between the player and the page
+- Slow colour, brief places, quick feedback
+- Colours, type, radii and speed are tokens a user may replace
+
+## Colors
+
+A deep plum ground, pale rose ink and a light pink accent, all of which take on the hue of the cover while one plays.
+
+### Primary
+- **Sleeve Pink** (`accent`): What is on, and the one main action of a group: the selected rail item, the title of the current track, shuffle and repeat when on, slider fill, primary buttons, a focused field's border, selected text, download state and LIVE.
+- **Deep Wine** (`on_accent`): Words on the accent, in primary buttons and selected text.
+
+### Neutral
+- **Plum Ground** (`background`): The upper left of the window's gradient, and the Windows title bar.
+- **Plum Depth** (`background_end`): The lower right of the gradient. Also the ink on text-coloured fills: the play symbol and the chosen chip.
+- **Plum Surface** (`surface`): The player and fields.
+- **Raised Plum** (`raised`): Messages, and the place of a cover that has not arrived.
+- **Pale Rose Ink** (`text`): Titles, icons, focus rings, the play disc and the chosen chip's fill. In low opacity it also makes every quiet fill: hover 8 %, rail mark and quiet buttons 10 %, pressed icon buttons 14 %, hovered buttons and chips 16 %, slider track 18 %.
+- **Dusty Mauve** (`dim`): Artists, albums, times, hints, placeholders, resting rail items, and lyric lines that are not sung now (72 % opacity).
+- **Apricot Warning** (`error`): Words that name a problem. It keeps its own hue inside every cover.
+- **Sleeve Shadow** (`shadow`): Black at 42 %, under the large cover, the player and messages.
+
+### How the cover colours the window
+`src/tone.rs` finds the strongest hue of the cover and a strength from 0 (grey cover) to 1 (colourful). In OKLab, each colour below keeps its lightness and takes that hue, with this chroma times the strength, reduced where the screen cannot show it:
+
+| Token | Chroma |
+|---|---|
+| `background`, `surface` | 0.095 |
+| `raised`, `accent` | 0.1 |
+| `background_end` | 0.055 |
+| `dim` | 0.045 |
+| `on_accent` | 0.04 |
+
+`text`, `error` and `shadow` are not coloured. The `cover_tint` setting (default 1) says how far the colours move; at 0 the theme's own stay. The change glides for 900 ms with a smooth start and end, title bar included.
+
+### Named Rules
+**The Held Lightness Rule.** A cover may change hue and chroma, never lightness. With the default theme, `text`, `dim`, `accent` and `error` keep at least 4.5:1 on all four grounds at every hue; `src/tone.rs` tests it.
+
+**The One Hue Rule.** Apart from covers and `error`, everything in the window belongs to one hue at a time. A new surface or state is a token or a transparent step of `text`, not another colour.
+
+**The Sample Is Not the Palette Rule.** Plum is what the window wears while nothing plays. Never judge or draw a screen in plum alone; look at it inside a vivid cover and a grey one, too.
+
+## Typography
+
+**Display Font:** Segoe UI Variable Display (setting `title_font`)
+**Body Font:** Segoe UI Variable Text (setting `font`)
+**Icon Font:** Segoe Fluent Icons (setting `icon_font`)
+
+**Character:** Heavy, tightly set titles against plain, small working text. The defaults are the faces Windows 11 brings along; they are replaceable settings and not a brand commitment.
+
+Sizes derive from `text_size` (14px) and `title_size` (34px), so they follow a theme that changes either. No line height is set: the font's own applies.
+
+### Hierarchy
+- **Display** (`title_weight` 700, 0.85 to 1.6 × title size, about 29 to 54px, -0.022em): The name under a large cover, at most two lines. It grows with the cover and shrinks for names longer than 15 and 36 characters.
+- **Headline** (700, title size, 34px): The name of a page without a large cover: Home, Library, Queue, Settings.
+- **Title** (700, 0.62 × title size, 21px): Shelves on Home and Library. Headings in Settings use 0.56 × (19px).
+- **Lyric** (650, 0.68 × title size, 23px): Words to read along from a distance.
+- **Body** (400, text size, 14px): Fields, notices, messages and descriptions. The artist under a large cover is 2px larger.
+- **Body strong** (600, text size, 14px): Track and card titles, button words.
+- **Small** (400, text size less 2px, at least 11px): Artists, albums, times, hints. Chips use it at 600.
+- **Label** (600, 0.79 × text size, at least 10px): Names under the rail's icons only.
+
+### Named Rules
+**The Two Sizes Rule.** Every size is a multiple of, or a small step from, `text_size` or `title_size`. A literal font size breaks somebody's theme; only icons have fixed ones.
+
+**The Whole Words Rule.** Text that does not fit ends in an ellipsis on one line, or two for display names. Lyrics, hints and messages wrap instead.
+
+## Layout
+
+A rail at the left (76px), the page beside it, and the player pill across the bottom, 12px from the window's edges. The window opens at 1080 × 720 and goes down to 720 × 480.
+
+- **Page:** 24px margin at the sides, 28px at the top. Pages run on behind the upper half of the pill, and end 48px early inside so that their last row can be scrolled clear of it.
+- **Split page:** From 820px of page width, Now playing, albums and playlists, and the queue while something plays put a large cover at the left, its name 20px below, and the list or lyrics 48px to the right. The cover's side moves in steps of 40px between 160 and 480px.
+- **Narrow page:** Below that the cover is small at the top with its name beside it: 160px for albums and playlists, at most 140px on Now playing. The queue shows a plain list.
+- **Track rows:** 58px high, no lines or gaps between them, cover 44px (row height less 14px, at most 64px). The album column shows only in rows wider than 640px.
+- **Cards:** 168px wide with 20px between, as many whole ones as fit.
+- **Player:** Three parts, with the play button exactly in the centre. From a pill of 1100px the volume has its own slider; below, the volume button swaps the position for it, for 4 seconds after the last change.
+- **Rail:** From a `sidebar_width` of 150px names stand beside the icons instead of under them.
+- **Settings:** One column of at most 660px, 34px between sections and 10px within.
+
+### Named Rules
+**The Centre Rule.** The play button stays in the middle of the window at every width; what lies beside it gives way.
+
+## Elevation & Depth
+
+Depth is mostly tonal: ground, `surface`, `raised`, each a lighter step of the same hue. Shadows belong only to things that really lie above the page. Rows, cards, buttons, chips and fields cast none. A soft band of `background`, fading out over 96px at the top of the window, joins the ground to the title bar.
+
+### Shadow Vocabulary
+- **Large cover** (offset 18px, blur 40px, `shadow`): The travelling picture, and only once it lies on the page; it fades in at the end of the flight.
+- **Player** (offset 8px, blur 24px, `shadow` at three quarters of its opacity): Under the pill, always.
+- **Message** (offset 8px, blur 24px, `shadow`): Under the message above the player.
+
+### Named Rules
+**The One Floating Thing Rule.** The player is the only surface that always floats. Messages float for as long as they last; nothing else gets a container and a shadow.
+
+## Shapes
+
+Rounded throughout, from one radius for controls and one for covers. No separators and no resting outlines: a border appears only as a focus mark.
+
+- **Controls** follow `corner_radius` (18px), limited to half their height, so default buttons and chips are pills. The player doubles it (36px) and is a full pill; icon buttons are discs.
+- **Covers** follow `cover_radius` (16px), limited to 14 % of their width, so a 44px cover has about 6px and keeps its proportions on the way to the page. Artists' pictures are round.
+- **Marks** behind rail items and rows take 12px, or `corner_radius` if that is less.
+- **Focus** is a 2px ring in `text`, 3px outside the element with a radius 3px larger. Rows carry the same line on their own edge, and only for the keyboard.
+
+A theme with `corner_radius` 0 gives square buttons, chips and fields, and a square player and play button. New shapes derive from the two radii in the same way.
+
+## Components
+
+Quiet by default and quick to answer: every control reacts within 120 ms, by colour and opacity.
+
+Motion has three speeds, each multiplied by the theme's `motion` (0 stops them): feedback 120 ms, places 260 ms, the window's colour 900 ms. The travelling cover takes 420 ms. When Windows' animation effects are off, things still fade but do not travel. Fades and colour changes are linear; pages and the rail mark move with a fast start and a long soft end.
+
+### Buttons
+- **Shape:** Pill (18px radius, 36px high, 18px of room at each side of the words).
+- **Primary:** `accent` with `on_accent` words; on hover the fill moves two fifths towards `text`. One per group: Play all, New theme, Sign in, Retry on a failed page.
+- **Quiet:** `text` at 10 %, 16 % hovered, 20 % pressed.
+- **Disabled:** 40 % opacity.
+- **Icon button:** 36px, no fill at rest; hovered 8 %, pressed 14 %. When on, the symbol turns `accent`. A changed symbol fades over. Disabled 35 %.
+- **Play button:** The only filled icon button: a 48px disc in `text` with the symbol in `background_end`. On hover it moves two fifths towards `accent`. Its symbol breathes while a track loads.
+
+### Chips
+- **Style:** Smaller pills (30px high, small text at 600) in `text` at 8 %, 16 % hovered.
+- **State:** The chosen one is filled with `text` and written in `background_end`. A row of chips is always one choice out of several: search filters, themes, sound quality, cache size, accounts.
+
+### Cards / Containers
+- **Cover card:** Cover, then title and subtitle, straight on the ground without a frame. The words of artists are centred under a round picture. Hovered, the cover rises 4px.
+- **Message:** `raised`, 24px radius, above the player with a dismiss button. It fades in and rises 24px.
+
+### Inputs / Fields
+- **Style:** `surface`, 42px high, fully rounded, 16px of room, placeholder in `dim`. The search field has a symbol at the left. The multi-line field is 92px high with a 14px radius.
+- **Focus:** A 2px border in `accent`, without the outer ring.
+- **Errors:** A hint below the field, in `error`, takes the place of the normal hint.
+
+### Navigation
+The back button, then five icons (18px) with small names below. Resting items are `dim`, hovered `text`, the current one `accent` on a mark of `text` at 10 %. The mark is one piece that slides from item to item. Pages arrive 36px from the side they lie on: up or down by their order in the rail, from the right when one opens a page within another, from the left on the way back.
+
+### Track Row
+Cover, title over artist, album, time. No separators, no numbers. Pointing at a row or focusing it lays `text` at 8 % behind it, 10px wider than the row at both sides, and swaps the time for the menu button; pointing also shows play on the cover. The current track's title is `accent`, and its cover keeps the speaker symbol (or play, when paused) on it, because accent and `dim` are too close to tell apart by colour alone.
+
+### Slider
+A 4px line, `text` at 18 %, filled with `accent`. Pointed at, it grows to 6px and shows a 12px knob in `text`. It glides on jumps only, not with the running song.
+
+### The Travelling Cover (signature)
+The picture of what plays exists once and belongs to the window. It lies in the player at 48px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again.
+
+### Lyrics
+Large lines on the bare ground. The line sung now is `text`, all others `dim` at 72 %, and it stays a little above the middle of the view. Scrolling by hand suspends that for 4 seconds. Lyrics without times are all `text`.
+
+### Waiting and Empty
+Loading track rows are ghosts in `text` at 12 % and 8 %, fading down the page and breathing slowly. Covers fade in over `raised` with a faint note symbol; a changed cover cross-fades. Empty and failed pages have one `dim` sentence, and Retry where trying again can help.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** take every colour, font, radius and duration from the `Theme` tokens, and check new work with a user theme: a light one, square corners, and a wide sidebar.
+- **Do** make quiet fills from `text` with 8 to 20 % opacity, so that they work on every ground and in light themes.
+- **Do** keep feedback at the `quick` duration, places at `place`, and let distance use `travel`, which is 0 when Windows' animation effects are off.
+- **Do** give everything that can be clicked a keyboard focus with the 2px ring, Enter, and a name for screen readers.
+- **Do** ask for a picture at the size it is drawn, and in fixed steps where that size changes.
+
+### Don't:
+- **Don't** put boxes, cards or separators around lists, or shadows under anything that lies on the page.
+- **Don't** show a second copy of the playing picture in the player while the large one is open.
+- **Don't** add a colour that ignores the cover; `error` is the one exception.
+- **Don't** change the lightness of a colour to suit a cover.
+- **Don't** design an effect that needs scaling, rotation or blur; the renderer has none. Use position, size, opacity and colour.
+- **Don't** let anything move that does not answer the user, the music or a wait.

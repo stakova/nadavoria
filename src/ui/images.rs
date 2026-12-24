@@ -133,9 +133,9 @@ impl Images {
         if !url.starts_with("https://") {
             return Some(None);
         }
-        let mut of = self.ready.map.iter().filter(|(k, _)| k.0 == url).map(|(_, e)| e.2.as_ref().map(|i| i.1));
-        let first = of.next()?;
-        Some(first.or_else(|| of.flatten().next()))
+        // The largest size: a very small one has all colours mixed to grey.
+        let sizes = self.ready.map.iter().filter(|(k, _)| k.0 == url);
+        sizes.map(|(k, e)| e.2.as_ref().map(|i| (k.1, i.1))).max_by_key(|i| i.map(|i| i.0)).map(|i| i.map(|i| i.1))
     }
 }
 
@@ -200,6 +200,11 @@ mod tests {
         assert_eq!(i.tone("https://a/x"), Some(None));
         i.arrived(("https://a/x".into(), 2), Some((red, tone)));
         assert_eq!(i.tone("https://a/x"), Some(Some(tone)));
+        for px in [1, 3, 5, 7, 400, 9] {
+            let of = Tone { hue: 0.0, strength: px as f32 / 1000.0 };
+            i.arrived(("https://a/x".into(), px), Some((Pixels::new(1, 1), of)));
+        }
+        assert_eq!(i.tone("https://a/x").flatten().unwrap().strength, 0.4, "the largest size knows best");
         assert_eq!(i.tone(""), Some(None), "a track without a cover");
     }
 

@@ -16,12 +16,12 @@ Release build on Windows 11, measured with `scripts/measure.ps1` on 2026-12-24:
 
 | | Budget | Measured |
 |---|---|---|
-| Memory after a search | 40 MB | 17.7 MB |
-| Memory while playing | 60 MB | 18.6 MB |
-| Memory after 5 minutes of a 10-hour mix | 60 MB | 19.8 MB |
-| CPU while playing, window hidden | 2 % of one core | 1.0 % |
-| Program file | 15 MB | 11.6 MB |
-| Start to window | | 156 ms |
+| Memory after a search | 40 MB | 21.8 MB |
+| Memory while playing | 60 MB | 24.4 MB |
+| CPU while playing, window hidden | 2 % of one core | 0.7 % |
+| CPU while playing, lyrics in view | | 2.1 % |
+| Program file | 15 MB | 12.3 MB |
+| Start to window | | 77 ms |
 
 Memory is the private working set, the figure Task Manager shows. All of it is one process.
 
@@ -57,7 +57,7 @@ YouTube's player API refuses; keep it up to date, an old one finds less.
 Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
 can change that.
 
-**Your own look.** Settings → Appearance → New theme writes a file with every setting and opens it in
+**Your own look.** Settings → Appearance → New theme writes a file with every setting below and opens it in
 Notepad. Save it, and the window changes at once; what the file gets wrong is named in Settings. A
 theme may also say only what it changes, such as `{"accent": "#ffb454", "corner_radius": 4}`. Themes
 are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, put it there.
