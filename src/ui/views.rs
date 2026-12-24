@@ -251,6 +251,18 @@ impl Views {
         ticket
     }
 
+    /// Takes what is typed in the search field; `true` when it wants loading.
+    pub fn asks(&mut self, query: &str) -> bool {
+        let v = self.now_mut();
+        let known = match v.state {
+            State::Blank => query.trim().is_empty(),
+            State::Loading | State::Ready => v.query == query.trim(),
+            State::Failed { .. } => false,
+        };
+        v.query = query.trim().into();
+        !known
+    }
+
     /// After signing in, out or over: what was loaded belongs to somebody else.
     pub fn forget(&mut self) {
         self.stack.drain(..self.stack.len().saturating_sub(1));
@@ -377,6 +389,23 @@ mod tests {
         assert!(!v.finish(a, Ok(loaded(tracks("a", 3)))));
         assert_eq!(v.now().blocks, tracks("b", 2));
         assert_eq!(v.now().state, State::Ready);
+    }
+
+    #[test]
+    fn typing_asks_only_for_what_is_new() {
+        let mut v = Views::default();
+        v.go(Place::Search);
+        assert!(!v.asks("  "), "nothing typed, nothing to ask");
+        assert!(v.asks("tulus "));
+        let t = v.begin();
+        assert!(!v.asks("tulus"), "already on its way");
+        v.finish(t, Ok(loaded(tracks("a", 1))));
+        assert!(!v.asks(" tulus"), "already here");
+        assert!(v.asks("tulus gajah"));
+        let t = v.begin();
+        v.finish(t, Err(Error::Http(503)));
+        assert!(v.asks("tulus gajah"), "it failed, so Enter tries again");
+        assert!(v.asks(""), "an emptied field empties the page");
     }
 
     #[test]

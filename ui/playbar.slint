@@ -7,11 +7,21 @@ export component PlayBar inherits Rectangle {
     in property <float> away;
     out property <length> slot: 12px;
     out property <length> slot-side: 48px;
-    property <bool> roomy: self.width >= 1100px;
+    property <bool> roomy: self.width >= 1000px;
     // The volume shows in place of the position, for a moment.
     property <bool> loud;
     property <float> volume: Now.volume;
     changed volume => { quiet.restart(); }
+    // The volume to come back to.
+    property <float> before: 0.5;
+    public function mute() {
+        if (Now.volume > 0) {
+            root.before = Now.volume;
+            Backend.volume(0);
+        } else {
+            Backend.volume(root.before);
+        }
+    }
     quiet := Timer {
         interval: 4s;
         running: root.loud;
@@ -50,8 +60,8 @@ export component PlayBar inherits Rectangle {
         x: root.wing;
         width: self.preferred-width;
         spacing: 6px;
-        VerticalLayout { alignment: center; IconButton { icon: "\u{E8B1}"; label: Now.shuffle ? "Shuffle is on" : "Shuffle is off"; on: Now.shuffle; size: 14px; clicked => { Backend.shuffle(); } } }
-        VerticalLayout { alignment: center; IconButton { icon: "\u{E892}"; label: "Previous"; clicked => { Backend.previous(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: "\u{E8B1}"; label: Now.shuffle ? "Shuffle is on" : "Shuffle is off"; key: "S"; on: Now.shuffle; size: 14px; clicked => { Backend.shuffle(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: "\u{E892}"; label: "Previous"; key: "Ctrl+Left"; enabled: Now.any; clicked => { Backend.previous(); } } }
         VerticalLayout {
             alignment: center;
             padding-left: 4px;
@@ -63,16 +73,18 @@ export component PlayBar inherits Rectangle {
                 icon: Now.playing ? "\u{F8AE}" : "\u{F5B0}";
                 icon-opacity: Now.buffering && !Theme.still ? 0.65 + 0.35 * Math.sin(360deg * (animation-tick() / 1.2s)) : 1;
                 label: Now.playing ? "Pause" : "Play";
+                key: "Space";
                 size: 20px;
                 clicked => { Backend.toggle(); }
             }
         }
-        VerticalLayout { alignment: center; IconButton { icon: "\u{E893}"; label: "Next"; clicked => { Backend.next(); } } }
+        VerticalLayout { alignment: center; IconButton { icon: "\u{E893}"; label: "Next"; key: "Ctrl+Right"; enabled: Now.any; clicked => { Backend.next(); } } }
         VerticalLayout {
             alignment: center;
             IconButton {
                 icon: Now.repeat == 2 ? "\u{E8ED}" : "\u{E8EE}";
                 label: Now.repeat == 2 ? "Repeating one" : Now.repeat == 1 ? "Repeating all" : "Repeat is off";
+                key: "R";
                 on: Now.repeat != 0;
                 size: 14px;
                 clicked => { Backend.repeat(); }
@@ -140,11 +152,10 @@ export component PlayBar inherits Rectangle {
             alignment: center;
             IconButton {
                 icon: Now.volume == 0 ? "\u{E74F}" : "\u{E767}";
-                label: "Volume";
+                label: !root.roomy ? "Volume" : Now.volume == 0 ? "Unmute" : "Mute";
+                key: root.roomy ? "M" : "";
                 on: root.loud && !root.roomy;
-                enabled: !root.roomy;
-                opacity: 1;
-                clicked => { root.loud = !root.loud; }
+                clicked => { if (root.roomy) { root.mute(); } else { root.loud = !root.loud; } }
             }
         }
         if root.roomy: VerticalLayout {

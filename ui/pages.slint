@@ -8,11 +8,29 @@ import { LyricsView } from "nowplaying.slint";
 component SearchBar inherits VerticalLayout {
     spacing: 12px;
     public function take-focus() { field.take-focus(); }
+    property <bool> typing;
+    // Asks once the typing pauses.
+    pause := Timer {
+        interval: 400ms;
+        running: root.typing;
+        triggered => {
+            root.typing = false;
+            if (Page.nav == Nav.search) { Backend.search(Page.query); }
+        }
+    }
     field := Field {
         icon: "\u{E721}";
         placeholder: "Search YouTube Music";
+        clears: true;
         text <=> Page.query;
-        accepted(q) => { Backend.search(q); }
+        edited => {
+            root.typing = true;
+            pause.restart();
+        }
+        accepted(q) => {
+            root.typing = false;
+            Backend.search(q);
+        }
     }
     HorizontalLayout {
         alignment: start;
@@ -23,6 +41,14 @@ component SearchBar inherits VerticalLayout {
             clicked => { Backend.filter(i); }
         }
     }
+}
+
+// The two sides of what plays.
+component Sides inherits HorizontalLayout {
+    alignment: start;
+    spacing: 6px;
+    Chip { text: "Up next"; on: Page.nav == Nav.queue; clicked => { Backend.go(Nav.queue); } }
+    Chip { text: "Lyrics"; on: Page.nav == Nav.now-playing; clicked => { Backend.go(Nav.now-playing); } }
 }
 
 component PlayButtons inherits HorizontalLayout {
@@ -94,6 +120,7 @@ export component Content inherits Rectangle {
         : clamp(Math.floor(min(self.width * 0.4, self.height - Theme.covered - Theme.title-size * 3.8 - 104px) / 40px) * 40px, 160px, 480px);
     out property <length> margin: 24px;
     out property <length> top: 28px;
+    property <length> lyrics-y: (root.split ? root.top : root.top + root.side + 16px) + sides.preferred-height + 8px;
     property <length> list-x: root.split ? root.margin + root.side + 48px : root.margin;
 
     // Large words under a large picture, smaller where there are many of them.
@@ -167,10 +194,15 @@ export component Content inherits Rectangle {
 
     if Page.nav == Nav.now-playing: LyricsView {
         x: root.list-x + root.off-x;
-        y: (root.split ? 0px : root.top + root.side + 12px) + root.off-y;
+        y: root.lyrics-y + root.off-y;
         width: root.width - root.list-x;
-        height: root.height - (root.split ? 0px : root.top + root.side + 12px);
+        height: root.height - root.lyrics-y;
         opacity: root.enter;
+    }
+    sides := Sides {
+        x: root.list-x;
+        y: root.lyrics-y - self.preferred-height - 8px;
+        visible: Page.nav == Nav.now-playing;
     }
 
     if Page.nav == Nav.settings: SettingsView {
@@ -213,7 +245,10 @@ export component Content inherits Rectangle {
     // Rust knows how high every row is, and only gives the ones in sight.
     list := Scroll {
         property <length> wide: root.width - root.list-x - root.margin;
-        property <length> begins: root.split ? root.top - 8px
+        property <bool> sided: Page.nav == Nav.queue && Now.any;
+        property <length> sides-y: root.split ? root.top : root.top + Theme.title-size * 1.36 + 8px;
+        property <length> begins: self.sided ? self.sides-y + sides.preferred-height + 10px
+            : root.split ? root.top - 8px
             : Page.nav == Nav.search ? root.top + bar.preferred-height + 16px
             : Page.nav == Nav.page ? root.top + 184px
             : root.top + Theme.title-size * 1.36 + (Page.nav == Nav.queue ? 14px : -4px);
@@ -245,6 +280,7 @@ export component Content inherits Rectangle {
                 width: parent.width;
                 visible: Page.nav == Nav.search;
             }
+            if list.sided: Sides { x: 0; y: list.sides-y; }
             if !root.split && Page.nav != Nav.search && Page.nav != Nav.page: Title {
                 x: 0;
                 y: root.top;
@@ -296,11 +332,15 @@ export component Content inherits Rectangle {
                 width: list.wide;
                 opacity: root.arrive;
                 text: Page.nothing;
+                if Page.nav == Nav.queue || Page.nav == Nav.library: HorizontalLayout {
+                    alignment: center;
+                    Button { text: "Find music"; primary: true; clicked => { Backend.go(Nav.search); } }
+                }
             }
             if Page.phase == Phase.blank: Notice {
                 y: max(list.begins + 20px, (list.height - Theme.covered) * 0.42);
                 width: list.wide;
-                text: "Songs, videos, albums, artists, playlists and podcasts";
+                text: "Type a song, an artist or an album. Results show up as you type.";
             }
             if Page.phase == Phase.failed: Notice {
                 y: max(list.begins + 20px, (list.height - Theme.covered) * 0.36);

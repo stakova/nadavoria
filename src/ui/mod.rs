@@ -63,6 +63,9 @@ const MAX_WORDS: usize = 20;
 
 const HISTORY_OFF: &str = "Watch history is off for this account, so plays are not kept. Turn it on at myactivity.google.com/product/youtube.";
 
+/// How long the window confirms what was done.
+const TOLD: Duration = Duration::from_secs(3);
+
 const NO_WORDS: &str = "No lyrics for this track.";
 
 pub struct App {
@@ -288,13 +291,14 @@ impl Ui {
             Nav::Home | Nav::Page => Place::Home,
         }));
         on!(on_back, |ui| ui.back());
-        on!(on_search, |ui, q| ui.search(q.trim()));
+        on!(on_search, |ui, q| ui.search(&q));
         on!(on_filter, |ui, i| {
             let filter = Filter::ALL[(i as usize).min(Filter::ALL.len() - 1)];
+            let p = Page::get(&ui.window);
+            p.set_filter(i);
             ui.views.borrow_mut().now_mut().filter = filter;
-            Page::get(&ui.window).set_filter(i);
-            let q = Page::get(&ui.window).get_query();
-            ui.search(q.trim());
+            ui.views.borrow_mut().asks(&p.get_query());
+            ui.load();
         });
         on!(on_retry, |ui| ui.load());
         on!(on_scrolled, |ui, y, height| {
@@ -332,7 +336,13 @@ impl Ui {
                 ui.go(Place::Page(CardKind::Artist, id));
             }
         });
-        on!(on_toggle, |ui| ui.app.player.toggle());
+        on!(on_toggle, |ui| {
+            if ui.app.player.queue().is_empty() {
+                ui.tell("Nothing to play yet. Pick a song on Home, or search for one.");
+            } else {
+                ui.app.player.toggle();
+            }
+        });
         on!(on_next, |ui| ui.app.player.next());
         on!(on_previous, |ui| ui.app.player.previous());
         on!(on_seek, |ui, s| ui.app.player.seek(s as f64));
@@ -609,8 +619,21 @@ impl Ui {
     }
 
     fn search(self: &Rc<Self>, query: &str) {
-        self.views.borrow_mut().now_mut().query = query.into();
-        self.load();
+        let asks = self.views.borrow_mut().asks(query);
+        if asks {
+            self.load();
+        }
+    }
+
+    /// Confirms something for a moment.
+    fn tell(&self, what: &str) {
+        self.app.player.say(what);
+        let (player, what) = (self.app.player.clone(), what.to_string());
+        Timer::single_shot(TOLD, move || {
+            if player.snapshot().message == what {
+                player.dismiss();
+            }
+        });
     }
 
     /// Asks for what the page that shows needs.
@@ -623,6 +646,8 @@ impl Ui {
         let ask: Box<dyn FnOnce() -> Result<Loaded> + Send> = match place {
             Place::Home => Box::new(move || Ok(Loaded { blocks: blocks(app.catalog.home()?), ..Loaded::default() })),
             Place::Search if query.is_empty() => {
+                // An answer still on its way is for words that are gone.
+                self.views.borrow_mut().begin();
                 self.views.borrow_mut().now_mut().state = State::Blank;
                 return self.show_page();
             }
@@ -788,8 +813,8 @@ impl Ui {
         p.set_nothing(match (&v.place, v.blocks.iter().all(Block::is_empty)) {
             (_, false) => SharedString::new(),
             (Place::Search, _) => format!("No results for “{}”.", v.query).into(),
-            (Place::Queue, _) => "The queue is empty. Play something, or add tracks from their menu.".into(),
-            (Place::Library, _) => "Tracks you download or play show up here.".into(),
+            (Place::Queue, _) => "The queue is empty. Play a song and what follows it shows up here.".into(),
+            (Place::Library, _) => "Songs you play or download show up here.".into(),
             _ => "There is nothing here.".into(),
         });
         let (phase, why, retry) = match &v.state {
@@ -912,8 +937,16 @@ impl Ui {
                 player.play_all(all, index);
                 self.queued_here();
             }
-            Do::PlayNext => player.with_queue(|q| q.play_next(track)),
-            Do::Append => player.with_queue(|q| q.append(vec![track])),
+            Do::PlayNext => {
+                let told = format!("“{}” plays next.", track.title);
+                player.with_queue(|q| q.play_next(track));
+                self.tell(&told);
+            }
+            Do::Append => {
+                let told = format!("“{}” is at the end of the queue.", track.title);
+                player.with_queue(|q| q.append(vec![track]));
+                self.tell(&told);
+            }
             Do::Remove => player.with_queue(|q| q.remove(index)),
             Do::Artist => track.artist_id.into_iter().for_each(|id| self.go(Place::Page(CardKind::Artist, id))),
             Do::Album => track.album_id.into_iter().for_each(|id| self.go(Place::Page(CardKind::Album, id))),

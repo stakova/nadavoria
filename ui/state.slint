@@ -117,6 +117,14 @@ export global Words {
     in property <bool> can-retry;
 }
 
+// The words beside a symbol that the pointer rests on.
+export global Tip {
+    in-out property <string> text;
+    // The middle of the symbol's upper edge, in the window, and how high the symbol is.
+    in-out property <Point> at;
+    in-out property <length> below;
+}
+
 export global Backend {
     callback go(Nav);
     callback back();

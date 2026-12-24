@@ -13,7 +13,7 @@ component Label inherits Text {
     accessible-role: text;
 }
 
-component Hint inherits Text {
+component Note inherits Text {
     in property <bool> bad;
     color: root.bad ? Theme.error : Theme.dim;
     font-size: Theme.small-size;
@@ -26,17 +26,25 @@ component Line inherits HorizontalLayout {
     spacing: 8px;
 }
 
+component Keys inherits HorizontalLayout {
+    in property <string> keys;
+    in property <string> does;
+    spacing: 16px;
+    Label { width: 150px; text: root.keys; font-weight: 600; }
+    Label { horizontal-stretch: 1; text: root.does; color: Theme.dim; }
+}
+
 component AccountPart inherits VerticalLayout {
     property <bool> asks: !Prefs.signed-in || Prefs.refused;
     spacing: 10px;
     Heading { text: "Account"; }
-    if !Prefs.signed-in: Hint {
+    if !Prefs.signed-in: Note {
         text: "Nadavoria plays without an account. Signed in, it also shows your library and keeps your watch history."
             + "\n\n1. Open music.youtube.com in your browser, signed in.\n2. Press F12, choose Network, and reload the page."
             + "\n3. Click any request to music.youtube.com and copy the value of its “Cookie” request header.\n4. Paste it here. It stays on this computer.";
     }
     if Prefs.signed-in: Label { text: Prefs.name + (Prefs.handle != "" ? "  " + Prefs.handle : ""); font-weight: 600; }
-    if Prefs.account-note != "": Hint { text: Prefs.account-note; bad: true; }
+    if Prefs.account-note != "": Note { text: Prefs.account-note; bad: true; }
     if root.asks: Field {
         text <=> Prefs.pasted;
         multi-line: true;
@@ -89,8 +97,8 @@ export component SettingsView inherits Scroll {
             for name in Prefs.themes: Line {
                 Chip { text: name; on: Prefs.theme == name; clicked => { Backend.set-theme(name); } }
             }
-            if Prefs.theme-note != "": Hint { text: Prefs.theme-note; bad: true; }
-            Hint { text: "A theme is a text file with the colours, fonts, sizes and speed of the app. A new one begins as the theme you see now, and shows your changes as soon as you save them."; }
+            if Prefs.theme-note != "": Note { text: Prefs.theme-note; bad: true; }
+            Note { text: "A theme is a text file with the colours, fonts, sizes and speed of the app. A new one begins as the theme you see now, and shows your changes as soon as you save them."; }
             Line {
                 Button { text: "New theme"; primary: true; clicked => { Backend.new-theme(); } }
                 if Prefs.theme != "": Button { text: "Edit"; clicked => { Backend.edit-theme(); } }
@@ -108,7 +116,7 @@ export component SettingsView inherits Scroll {
                 Chip { text: "Best"; on: !Prefs.data-saver; clicked => { Backend.set-data-saver(false); } }
                 Chip { text: "Data saver"; on: Prefs.data-saver; clicked => { Backend.set-data-saver(true); } }
             }
-            Hint { text: "Applies to the tracks loaded from now on."; }
+            Note { text: "Applies to the tracks loaded from now on."; }
             Label { text: "When the window is closed"; }
             Line {
                 Chip { text: "Keep playing in the tray"; on: Prefs.close-to-tray; clicked => { Backend.set-close-to-tray(true); } }
@@ -127,7 +135,7 @@ export component SettingsView inherits Scroll {
                     clicked => { Backend.set-limit(mb); }
                 }
             }
-            Hint { text: Prefs.used + " in use, downloads included. Clearing the cache keeps your downloads."; }
+            Note { text: Prefs.used + " in use, downloads included. Clearing the cache keeps your downloads."; }
             Line {
                 Button { text: "Clear cache"; clicked => { Backend.clear-cache(); } }
             }
@@ -138,7 +146,7 @@ export component SettingsView inherits Scroll {
                 text <=> Prefs.folder;
                 accepted(t) => { Backend.set-folder(t); }
             }
-            Hint {
+            Note {
                 text: Prefs.folder-note != "" ? Prefs.folder-note : "Press Enter to apply. Files already stored stay in the old folder.";
                 bad: Prefs.folder-bad;
             }
@@ -154,7 +162,21 @@ export component SettingsView inherits Scroll {
                 text <=> Prefs.proxy;
                 accepted(t) => { Backend.set-proxy(t); }
             }
-            Hint { text: Prefs.proxy-note != "" ? Prefs.proxy-note : "Press Enter to apply."; bad: Prefs.proxy-bad; }
+            Note { text: Prefs.proxy-note != "" ? Prefs.proxy-note : "Press Enter to apply."; bad: Prefs.proxy-bad; }
+        }
+
+        VerticalLayout {
+            spacing: 10px;
+            Heading { text: "Keyboard"; }
+            Keys { keys: "Space"; does: "Play or pause"; }
+            Keys { keys: "Left, Right"; does: "Back or forward 5 seconds"; }
+            Keys { keys: "Ctrl+Left, Ctrl+Right"; does: "Previous or next song"; }
+            Keys { keys: "Up, Down"; does: "Volume"; }
+            Keys { keys: "M"; does: "Mute"; }
+            Keys { keys: "S"; does: "Shuffle"; }
+            Keys { keys: "R"; does: "Repeat"; }
+            Keys { keys: "/ or Ctrl+F"; does: "Search"; }
+            Keys { keys: "Esc or Alt+Left"; does: "Go back"; }
         }
 
         VerticalLayout {

@@ -287,19 +287,24 @@ Motion has three speeds, each multiplied by the theme's `motion` (0 stops them):
 - **Primary:** `accent` with `on_accent` words; on hover the fill moves two fifths towards `text`. One per group: Play all, New theme, Sign in, Retry on a failed page.
 - **Quiet:** `text` at 10 %, 16 % hovered, 20 % pressed.
 - **Disabled:** 40 % opacity.
-- **Icon button:** 36px, no fill at rest; hovered 8 %, pressed 14 %. When on, the symbol turns `accent`. A changed symbol fades over. Disabled 35 %.
+- **Icon button:** 36px, no fill at rest; hovered 8 %, pressed 14 %. When on, the symbol turns `accent`. A changed symbol fades over. Disabled 35 %. Every one has a hint.
 - **Play button:** The only filled icon button: a 48px disc in `text` with the symbol in `background_end`. On hover it moves two fifths towards `accent`. Its symbol breathes while a track loads.
 
 ### Chips
 - **Style:** Smaller pills (30px high, small text at 600) in `text` at 8 %, 16 % hovered.
 - **State:** The chosen one is filled with `text` and written in `background_end`. A row of chips is always one choice out of several: search filters, themes, sound quality, cache size, accounts.
 
+- **Sides:** Two chips, Up next and Lyrics, above the list or the lyrics of what plays. Both belong to Queue in the rail.
+
+### Hint
+Names a symbol, and the key that does the same, once the pointer has rested on it for 450 ms. Small words at 600 in `background_end` on a pill of `text`, 8px above the symbol, or below it at the top of the window. It fades and never travels, and goes when the pointer, the page or the list moves on.
+
 ### Cards / Containers
 - **Cover card:** Cover, then title and subtitle, straight on the ground without a frame. The words of artists are centred under a round picture. Hovered, the cover rises 4px.
-- **Message:** `raised`, 24px radius, above the player with a dismiss button. It fades in and rises 24px.
+- **Message:** `raised`, 24px radius, above the player with a dismiss button. It fades in and rises 24px. A confirmation (added to the queue) leaves after 3 seconds; a problem stays until it is dismissed.
 
 ### Inputs / Fields
-- **Style:** `surface`, 42px high, fully rounded, 16px of room, placeholder in `dim`. The search field has a symbol at the left. The multi-line field is 92px high with a 14px radius.
+- **Style:** `surface`, 42px high, fully rounded, 16px of room, placeholder in `dim`. The search field has a symbol at the left and, once it holds words, a cross that empties it; it searches 400 ms after the last key, or on Enter. The multi-line field is 92px high with a 14px radius.
 - **Focus:** A 2px border in `accent`, without the outer ring.
 - **Errors:** A hint below the field, in `error`, takes the place of the normal hint.
 
@@ -307,19 +312,19 @@ Motion has three speeds, each multiplied by the theme's `motion` (0 stops them):
 The back button, then five icons (18px) with small names below. Resting items are `dim`, hovered `text`, the current one `accent` on a mark of `text` at 10 %. The mark is one piece that slides from item to item. Pages arrive 36px from the side they lie on: up or down by their order in the rail, from the right when one opens a page within another, from the left on the way back.
 
 ### Track Row
-Cover, title over artist, album, time. No separators, no numbers. Pointing at a row or focusing it lays `text` at 8 % behind it, 10px wider than the row at both sides, and swaps the time for the menu button; pointing also shows play on the cover. The current track's title is `accent`, and its cover keeps the speaker symbol (or play, when paused) on it, because accent and `dim` are too close to tell apart by colour alone.
+Cover, title over artist, album, time. No separators, no numbers. One click anywhere on it plays; a second quick click changes nothing. Pointing at a row or focusing it lays `text` at 8 % behind it, 10px wider than the row at both sides, and swaps the time for the menu button; pointing also shows play on the cover, or pause when the pointer is on the cover of what plays. The current track's title is `accent`, and its cover keeps the speaker symbol (or play, when paused) on it, because accent and `dim` are too close to tell apart by colour alone.
 
 ### Slider
 A 4px line, `text` at 18 %, filled with `accent`. Pointed at, it grows to 6px and shows a 12px knob in `text`. It glides on jumps only, not with the running song.
 
 ### The Travelling Cover (signature)
-The picture of what plays exists once and belongs to the window. It lies in the player at 48px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again.
+The picture of what plays exists once and belongs to the window. It lies in the player at 48px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again; in the player it shows an arrow up when pointed at.
 
 ### Lyrics
 Large lines on the bare ground. The line sung now is `text`, all others `dim` at 72 %, and it stays a little above the middle of the view. Scrolling by hand suspends that for 4 seconds. Lyrics without times are all `text`.
 
 ### Waiting and Empty
-Loading track rows are ghosts in `text` at 12 % and 8 %, fading down the page and breathing slowly. Covers fade in over `raised` with a faint note symbol; a changed cover cross-fades. Empty and failed pages have one `dim` sentence, and Retry where trying again can help.
+Loading track rows are ghosts in `text` at 12 % and 8 %, fading down the page and breathing slowly. Covers fade in over `raised` with a faint note symbol; a changed cover cross-fades. Empty and failed pages have one `dim` sentence, and Retry where trying again can help, or Find music where there is nothing yet.
 
 ## Do's and Don'ts
 

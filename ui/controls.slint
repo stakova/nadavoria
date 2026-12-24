@@ -1,5 +1,27 @@
 import { Theme } from "theme.slint";
-import { Backend } from "state.slint";
+import { Backend, Tip } from "state.slint";
+
+// Names what it lies over, once the pointer has rested there.
+export component Hint inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    property <bool> told;
+    function hide() {
+        if (root.told) { root.told = false; Tip.text = ""; }
+    }
+    changed on => { if (!root.on) { root.hide(); } }
+    changed text => { if (root.told) { Tip.text = root.text; } }
+    Timer {
+        interval: 450ms;
+        running: root.on && !root.told && root.text != "";
+        triggered => {
+            Tip.at = { x: root.absolute-position.x + root.width / 2, y: root.absolute-position.y };
+            Tip.below = root.height;
+            Tip.text = root.text;
+            root.told = true;
+        }
+    }
+}
 
 export component Icon inherits Text {
     font-family: Theme.icon-font;
@@ -30,6 +52,8 @@ export component Ring inherits Rectangle {
 export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <string> label;
+    // The key that does the same.
+    in property <string> key;
     in property <bool> on;
     in property <bool> enabled: true;
     in property <length> size: 16px;
@@ -88,6 +112,7 @@ export component IconButton inherits Rectangle {
             opacity: root.mix * root.icon-opacity;
         }
     }
+    Hint { on: touch.has-hover && !touch.pressed; text: root.key == "" ? root.label : root.label + "  (" + root.key + ")"; }
     Ring { on: scope.has-focus; radius: root.border-radius; }
 }
 
@@ -171,8 +196,12 @@ export component Field inherits Rectangle {
     in property <string> label: root.placeholder;
     in property <bool> multi-line;
     in property <string> icon;
+    // Shows a cross that empties it.
+    in property <bool> clears;
     property <length> left: root.icon != "" ? 44px : 16px;
+    property <length> right: root.clears ? 48px : 16px;
     callback accepted(string);
+    callback edited(string);
     height: root.multi-line ? 92px : max(42px, Theme.text-size + 28px);
     border-radius: min(root.multi-line ? 14px : self.height / 2, Theme.corner-radius * 1.2);
     border-width: 2px;
@@ -196,7 +225,7 @@ export component Field inherits Rectangle {
         input := TextInput {
             x: root.left;
             y: root.multi-line ? 10px : 0px;
-            width: root.width - root.left - 16px;
+            width: root.width - root.left - root.right;
             height: root.height - 2 * self.y;
             single-line: !root.multi-line;
             wrap: root.multi-line ? char-wrap : no-wrap;
@@ -209,6 +238,18 @@ export component Field inherits Rectangle {
             accessible-label: root.label;
             accessible-placeholder-text: root.placeholder;
             accepted => { root.accepted(self.text); }
+            edited => { root.edited(self.text); }
+        }
+    }
+    if root.clears && input.text != "": IconButton {
+        x: root.width - self.width - 6px;
+        icon: "\u{E711}";
+        label: "Clear";
+        size: 12px;
+        clicked => {
+            input.text = "";
+            input.focus();
+            root.accepted("");
         }
     }
     if input.text == "" && input.preedit-text == "": Text {
@@ -274,6 +315,11 @@ export component Slider inherits Rectangle {
         moved => {
             root.held = self.at();
             if (root.live) { root.changed-to(root.held); }
+        }
+        scroll-event(e) => {
+            if (!root.live || e.delta-y == 0) { return reject; }
+            root.changed-to(clamp(root.value + (e.delta-y > 0 ? root.step : -root.step), 0, 1));
+            accept
         }
     }
     Rectangle {

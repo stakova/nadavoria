@@ -2,6 +2,11 @@ import { Theme } from "theme.slint";
 import { Cover, Icon, IconButton, Ring, Title } from "controls.slint";
 import { Backend, Do, Nav, Now, Page, Row, RowKind, Saved, CardData } from "state.slint";
 
+global Last {
+    // When a row was told to play, so that a double click does not pause what it began.
+    in-out property <duration> play: -1s;
+}
+
 component TrackRow inherits Rectangle {
     in property <Row> data;
     property <bool> in-queue: Page.nav == Nav.queue;
@@ -13,10 +18,19 @@ component TrackRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.data.title + ", " + root.data.artist;
     accessible-item-selected: root.current;
-    accessible-action-default => { Backend.act(Do.play, root.data.block, root.data.index); }
+    accessible-action-default => { root.press(); }
     // Who came by mouse sees where they are.
     property <bool> clicked;
     function do(what: Do) { Backend.act(what, root.data.block, root.data.index); }
+    // Plays it, or goes on with it.
+    function press() {
+        if (!root.current) {
+            Last.play = animation-tick();
+            root.do(Do.play);
+        } else if (!Now.playing) {
+            Backend.toggle();
+        }
+    }
 
     Rectangle {
         x: -10px;
@@ -45,17 +59,18 @@ component TrackRow inherits Rectangle {
             }
             key-pressed(e) => {
                 root.clicked = false;
-                if (e.text == Key.Return) { root.do(Do.play); return accept; }
+                if (e.text == Key.Return) { root.press(); return accept; }
                 if (e.text == Key.Delete && root.in-queue) { root.do(Do.remove); return accept; }
                 if (e.text == Key.Menu) { menu.show({ x: 60px, y: 40px }); return accept; }
                 reject
             }
             touch := TouchArea {
+                mouse-cursor: pointer;
                 clicked => {
                     root.clicked = true;
                     scope.focus();
+                    root.press();
                 }
-                double-clicked => { root.do(Do.play); }
             }
             HorizontalLayout {
                 x: 0;
@@ -68,13 +83,20 @@ component TrackRow inherits Rectangle {
                         height: root.art;
                         url: root.data.thumb;
                         play := TouchArea {
-                            clicked => { root.do(Do.play); }
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if (root.current && Now.playing) {
+                                    if (animation-tick() - Last.play > 600ms) { Backend.toggle(); }
+                                } else {
+                                    root.press();
+                                }
+                            }
                         }
                         Rectangle {
                             background: #000000a0;
                             opacity: root.current || touch.has-hover || play.has-hover ? 1 : 0;
                             animate opacity { duration: Theme.quick; }
-                            Icon { text: root.current && Now.playing ? "\u{E995}" : "\u{E768}"; color: white; }
+                            Icon { text: root.current && Now.playing ? (play.has-hover ? "\u{E769}" : "\u{E995}") : "\u{E768}"; color: white; }
                         }
                     }
                 }

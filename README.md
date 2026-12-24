@@ -3,10 +3,11 @@
 A small music player for YouTube Music on Windows. One native program: no browser inside, no
 background service, no open port.
 
+- One click plays; search answers while you type
 - Search songs, videos, albums, artists, playlists, podcasts and episodes; Home and your library
 - Queue with shuffle and repeat, tracks that follow each other without a gap, 24/7 live streams
 - Synced lyrics, downloads that play offline
-- Media keys, the Windows media flyout, a tray icon, keyboard shortcuts
+- Media keys, the Windows media flyout, a tray icon, keyboard shortcuts (listed in Settings)
 - The window takes on the colour of the cover that plays, and its look can be changed with a theme file
 - Optional sign-in for your library and history; audio is always asked for without your account
 

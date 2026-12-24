@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { Cover, Icon, IconButton, Ring, Swap } from "controls.slint";
-import { Backend, Nav, Now, Page, Prefs, Words } from "state.slint";
+import { Cover, Hint, Icon, IconButton, Ring } from "controls.slint";
+import { Backend, Nav, Now, Page, Prefs, Tip, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
 export { Tray } from "tray.slint";
@@ -12,7 +12,8 @@ component NavItem inherits Rectangle {
     in property <string> icon;
     in property <string> text;
     in property <bool> beside;
-    property <bool> on: Page.nav == root.to;
+    // The lyrics are the queue's other side.
+    property <bool> on: Page.nav == root.to || (root.to == Nav.queue && Page.nav == Nav.now-playing);
     property <color> ink: root.on ? Theme.accent : touch.has-hover ? Theme.text : Theme.dim;
     animate ink { duration: Theme.quick; }
     accessible-role: button;
@@ -56,7 +57,7 @@ component NavItem inherits Rectangle {
 component Rail inherits Rectangle {
     property <bool> beside: self.width >= 150px;
     property <length> item: root.beside ? 44px : 56px;
-    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.queue ? 2
+    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.queue || Page.nav == Nav.now-playing ? 2
         : Page.nav == Nav.library ? 3 : Page.nav == Nav.settings ? 4 : -1;
     // Where the mark was last, when the page is none of these.
     property <int> last;
@@ -78,6 +79,7 @@ component Rail inherits Rectangle {
         y: 16px;
         icon: "\u{E72B}";
         label: "Back";
+        key: "Esc";
         enabled: Page.can-go-back;
         clicked => { Backend.back(); }
     }
@@ -120,6 +122,7 @@ export component AppWindow inherits Window {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         key-pressed(e) => {
+            if (e.modifiers.alt && e.text == Key.LeftArrow) { Backend.back(); return accept; }
             if (e.modifiers.alt || e.modifiers.meta) { return reject; }
             if (e.modifiers.control) {
                 if (e.text == Key.LeftArrow) { Backend.previous(); return accept; }
@@ -134,6 +137,7 @@ export component AppWindow inherits Window {
             if (e.text == Key.RightArrow) { Backend.seek(Now.position + 5); return accept; }
             if (e.text == Key.UpArrow) { Backend.volume(min(1, Now.volume + 0.05)); return accept; }
             if (e.text == Key.DownArrow) { Backend.volume(max(0, Now.volume - 0.05)); return accept; }
+            if (e.text == "m" || e.text == "M") { player.mute(); return accept; }
             if (e.text == "s" || e.text == "S") { Backend.shuffle(); return accept; }
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
             reject
@@ -207,20 +211,63 @@ export component AppWindow inherits Window {
                 enabled: Now.any;
                 accessible-role: button;
                 accessible-label: Page.nav == Nav.now-playing ? "Close now playing" : "Now playing";
+                property <string> tip: Page.nav == Nav.now-playing ? "" : "Large cover and lyrics";
                 accessible-action-default => { art.turn(); }
                 key-pressed(e) => {
                     if (e.text == Key.Return || e.text == Key.Space) { art.turn(); return accept; }
                     reject
                 }
-                TouchArea {
+                cover := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { art.turn(); }
                 }
             }
+            // It opens, says the arrow.
+            Rectangle {
+                border-radius: art.border-radius;
+                background: #000000a0;
+                opacity: cover.has-hover && art.way == 0 ? 1 : 0;
+                animate opacity { duration: Theme.quick; }
+                Icon { text: "\u{E70E}"; color: white; }
+            }
+            Hint { on: cover.has-hover && art.way == 0; text: scope.tip; }
             function turn() {
                 if (Page.nav == Nav.now-playing && Page.can-go-back) { Backend.back(); } else { Backend.go(Nav.now-playing); }
             }
             Ring { on: scope.has-focus; radius: art.border-radius; }
+        }
+        tip := Rectangle {
+            property <bool> shows: Tip.text != "";
+            property <string> last;
+            property <string> text: Tip.text;
+            changed text => { if (self.text != "") { self.last = self.text; } }
+            // What lay under the pointer is gone.
+            property <int> visit: Page.visit;
+            changed visit => { Tip.text = ""; }
+            property <length> scroll: Page.scroll;
+            changed scroll => { Tip.text = ""; }
+            property <float> out: self.shows ? 1 : 0;
+            animate out { duration: Theme.quick; }
+            visible: self.out > 0;
+            opacity: self.out;
+            width: min(root.width - 16px, name.preferred-width + 24px);
+            height: name.preferred-height + 14px;
+            x: clamp(Tip.at.x - self.width / 2, 8px, root.width - self.width - 8px);
+            y: Tip.at.y - self.height - 8px >= 8px ? Tip.at.y - self.height - 8px : Tip.at.y + Tip.below + 8px;
+            border-radius: min(self.height / 2, Theme.corner-radius);
+            background: Theme.text;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: Theme.shadow;
+            name := Text {
+                width: parent.width - 24px;
+                text: tip.last;
+                color: Theme.background-end;
+                font-size: Theme.small-size;
+                font-weight: 600;
+                overflow: elide;
+                accessible-role: none;
+            }
         }
         note := Rectangle {
             property <bool> shows: Now.message != "";
