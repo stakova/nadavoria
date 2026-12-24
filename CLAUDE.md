@@ -24,11 +24,13 @@ ui/*.slint                the interface
 TESTDATA/                 recorded answers and test tones (no real media URLs)
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
 docs/superpowers/plans/   the implementation plan
-core/server.py            working resolver + Range proxy + HTTP API (extend this)
+scripts/                  measure.ps1 (memory, CPU, size), install.ps1
+assets/                   the icon; icon-64.rgba is the same picture as raw pixels
+core/server.py            working resolver + Range proxy + HTTP API (frozen reference)
 core/account.py           signed-in layer: cookie import, SAPISIDHASH, account index, history ping
-core/smoke.py             resolver smoke matrix — run it first when something breaks
+core/smoke.py             the prototype's resolver matrix
 core/selftest_auth.py     offline checks for the account layer
-core/web/index.html       throwaway player UI; replace with the real frontend
+core/web/index.html       the prototype's player UI
 research/probe_*.py       raw probes that derived the constants
 IMPLEMENTATION_SPEC.md    the contract — single source of truth
 reference/                 read-only upstream Go clone (158 MB, gitignored; consult, do not scan

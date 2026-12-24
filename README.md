@@ -1,60 +1,90 @@
 # Nadavoria
 
-YouTube Music streaming core + player UI (research prototype).
+A small music player for YouTube Music on Windows. One native program: no browser inside, no
+background service, no open port.
 
-- `IMPLEMENTATION_SPEC.md` — agent-executable build contract (protocol, constants, milestones)
-- `CLAUDE.md` — agent entry point / repo rules
-  Spotify modes, desktop architecture recommendation)
-- `reference/` — cloned upstream repo, read-only reference (`docs/streams.md`, `docs/spotify*.md`,
-  `docs/architecture/`, `internal/stream/innertube.go`, `internal/youtube/client.go`).
-- `core/server.py` — stdlib-only resolver + HTTP API + Range-capable stream proxy.
-- `core/account.py` — optional account layer: cookie sign-in (SAPISIDHASH), account check,
-  multi-account switch (`X-Goog-AuthUser`), history reporting (`videostatsPlaybackUrl`),
-  recent-history lookup.
-- `core/smoke.py` — resolver smoke matrix (run when something breaks).
-- `core/selftest_auth.py` — offline checks for the account layer (signing formula, parsing,
-  ping endpoint, signed-out behaviour).
-- `core/web/index.html` — minimal player UI (search, queue, `<audio>`, Sign in, account switcher).
-- `research/probe_*.py` — probes that produced the evidence in `RESEARCH.md`.
+- Search songs, videos, albums, artists, playlists, podcasts and episodes; Home and your library
+- Queue with shuffle and repeat, tracks that follow each other without a gap, 24/7 live streams
+- Synced lyrics, downloads that play offline
+- Media keys, the Windows media flyout, a tray icon, keyboard shortcuts
+- Optional sign-in for your library and history; audio is always asked for without your account
 
-## Run
+## What it costs
 
-```bash
-cd /d/Tugas/Project/nadavoria/core
-python server.py 8760
-# open http://127.0.0.1:8760/
-python smoke.py          # resolver smoke test
-python selftest_auth.py  # offline account-layer checks
+Release build on Windows 11, measured with `scripts/measure.ps1` on 2026-12-24:
+
+| | Budget | Measured |
+|---|---|---|
+| Memory after a search | 40 MB | 17.7 MB |
+| Memory while playing | 60 MB | 18.6 MB |
+| Memory after 5 minutes of a 10-hour mix | 60 MB | @MIX@ |
+| CPU while playing, window hidden | 2 % of one core | 1.0 % |
+| Program file | 15 MB | 11.6 MB |
+| Start to window | | 156 ms |
+
+Memory is the private working set, the figure Task Manager shows. All of it is one process.
+
+## Build and install
+
+Needs Rust (the version in `rust-toolchain.toml` installs itself through rustup), the Visual Studio
+C++ build tools, and `cmake` on the PATH.
+
+```powershell
+cargo build --release
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-Signed-in mode is optional: paste a `Cookie` header from music.youtube.com into the UI (Sign in).
-The session file is written to `$NADA_SESSION` if set, else `core/data/session.json`, and is
-gitignored. No credentials are stored in this repo.
+This copies the program to `%LOCALAPPDATA%\Programs\Nadavoria` and adds a Start menu shortcut.
+`install.ps1 -Uninstall` removes both and keeps your data. `target\release\nadavoria.exe` also runs
+on its own from any folder.
 
-## Hand-off
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) on the PATH is optional. It is asked for tracks that
+YouTube's player API refuses; keep it up to date, an old one finds less.
 
-The folder is a self-contained git repo for a coding agent: `CLAUDE.md` (entry, rules) →
-`IMPLEMENTATION_SPEC.md` (contract + milestones) → `core/` (working PoC to extend).
-`reference/` is an untracked read-only reference clone; do not scan it wholesale.
+## Use
 
-API:
-- `GET /api/health`
-- `GET /api/search?q=<query>` → YouTube Music songs (title, artist, album, duration, thumb)
-- `GET /api/stream/<videoId>` → Range-aware audio proxy (Opus WebM, or AAC-LC MP4)
-- `GET /api/auth/status`, `POST /api/auth/cookie`, `POST /api/auth/logout`
-- `GET /api/auth/accounts`, `POST /api/auth/account` → which Google account of the session acts (`X-Goog-AuthUser`)
-- `POST /api/history/play`, `GET /api/history/recent` → history reporting / verification
+| Key | |
+|---|---|
+| Space | play or pause |
+| ← → | 5 seconds back or forward |
+| Ctrl+← Ctrl+→ | previous or next track |
+| ↑ ↓ | volume |
+| S, R | shuffle, repeat |
+| Ctrl+F or / | search |
+| Esc | back |
 
-## Docs
+Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
+can change that.
 
-- `IMPLEMENTATION_SPEC.md` — contract for building the full app (for coding agents)
-- `CLAUDE.md` — agent entry point / repo rules
-- `RESEARCH.md` — background analysis
+**Signing in** is optional: Settings takes the `Cookie` header copied from a signed-in music.youtube.com
+tab in your browser. Whoever has that text has your account, so do not share it. It is kept in
+`session.json` as plain text, or in the file `NADA_SESSION` names.
 
-## Verified
+**Where things are.** Settings, queue and session: `%APPDATA%\Nadavoria`. Music:
+`%LOCALAPPDATA%\Nadavoria\cache`. With `NADA_DATA=<folder>` set, everything is in that folder.
 
-- The embedded player client (`VISIONOS`, fallback `IOS`) answers signed out with audio-only
-  adaptive formats whose URLs are directly playable (no `n` challenge, no PO token).
-- `WEB_REMIX` / `TVHTML5` player answers return challenge-protected URLs — never used for audio.
-- Full track downloads decode as Opus 48 kHz stereo or AAC-LC; browser `<audio>` plays through
-  the proxy with working seeking.
+**What leaves your computer.** Requests go to YouTube. Opening the lyrics of a song also sends its
+title, artist, album and length to [lrclib.net](https://lrclib.net). Nothing else is contacted.
+
+## Develop
+
+```bash
+cargo test                                      # offline
+cargo clippy --all-targets -- -D warnings
+NADAVORIA_LIVE=1 cargo test --test live         # against YouTube
+cargo run --release -- --selftest               # when something breaks: which client answers, and how
+powershell -NoProfile -File scripts/measure.ps1 # memory, CPU, size
+```
+
+`CLAUDE.md` has the rules, `IMPLEMENTATION_SPEC.md` how YouTube is spoken to, and
+`docs/superpowers/plans/` the plan the app was built from. `core/` is the Python prototype it was
+ported from, kept as a reference; `python core/server.py 8760` still runs it.
+
+## Licences of what is used
+
+- [Slint](https://slint.dev), under its Royalty-free License 2.0
+- [Symphonia](https://github.com/pdeljanov/Symphonia), MPL-2.0
+- libopus, BSD-3-Clause
+
+The other libraries have permissive licences (MIT, Apache-2.0, BSD and the like). Not affiliated with YouTube or
+Google.
