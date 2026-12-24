@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Cover, Icon, IconButton, Ring, Title } from "controls.slint";
+import { Button, Cover, Icon, IconButton, Ring, Title } from "controls.slint";
 import { Backend, Do, Nav, Now, Page, Row, RowKind, Saved, CardData } from "state.slint";
 
 global Last {
@@ -174,63 +174,185 @@ component TrackRow inherits Rectangle {
 
 component CardView inherits Rectangle {
     in property <CardData> card;
+    property <bool> song: root.card.id != "";
+    property <bool> current: root.song && Now.any && Now.id == root.card.id;
     callback clicked;
+    callback act(Do);
     callback seen(bool);
     width: Theme.card-size;
     accessible-role: button;
     accessible-label: root.card.title + ", " + root.card.subtitle;
     accessible-action-default => { root.clicked(); }
-    scope := FocusScope {
-        focus-on-click: false;
-        changed has-focus => { root.seen(self.has-focus); }
-        key-pressed(e) => {
-            if (e.text == Key.Return) { root.clicked(); return accept; }
-            reject
+    menu := ContextMenuArea {
+        enabled: root.song;
+        Menu {
+            MenuItem { title: "Play next"; activated => { root.act(Do.play-next); } }
+            MenuItem { title: "Add to queue"; activated => { root.act(Do.append); } }
+            MenuItem { title: "Download"; activated => { root.act(Do.download); } }
         }
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.clicked(); }
-        }
-        cover := Cover {
-            x: 0;
-            y: touch.has-hover && !Theme.still ? 2px : 6px;
-            animate y { duration: Theme.quick * 1.5; easing: ease-out; }
-            width: Theme.card-size;
-            height: Theme.card-size;
-            round: root.card.round;
-            url: root.card.thumb;
+        scope := FocusScope {
+            focus-on-click: false;
+            changed has-focus => { root.seen(self.has-focus); }
+            key-pressed(e) => {
+                if (e.text == Key.Return) { root.clicked(); return accept; }
+                if (e.text == Key.Menu && root.song) { menu.show({ x: 20px, y: 40px }); return accept; }
+                reject
+            }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.clicked(); }
+            }
+            cover := Cover {
+                x: 0;
+                y: touch.has-hover && !Theme.still ? 2px : 6px;
+                animate y { duration: Theme.quick * 1.5; easing: ease-out; }
+                width: Theme.card-size;
+                height: Theme.card-size;
+                round: root.card.round;
+            icon: root.card.liked ? "\u{EB52}" : "\u{EC4F}";
+                url: root.card.thumb;
+                Rectangle {
+                    background: white.with-alpha(touch.has-hover ? 0.1 : 0);
+                    animate background { duration: Theme.quick; }
+                }
+                // A song plays at once; everything else opens.
+                if root.song: Rectangle {
+                    x: parent.width - self.width - 10px;
+                    y: parent.height - self.height - 10px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: touch.has-hover ? #000000d0 : #000000a0;
+                    animate background { duration: Theme.quick; }
+                    Icon { text: root.current && Now.playing ? "\u{E995}" : "\u{E768}"; color: white; font-size: 15px; }
+                }
+            }
             Rectangle {
-                background: white.with-alpha(touch.has-hover ? 0.1 : 0);
-                animate background { duration: Theme.quick; }
+                x: cover.x;
+                y: cover.y;
+                width: cover.width;
+                height: cover.height;
+                Ring { on: scope.has-focus; radius: cover.border-radius; }
+            }
+            VerticalLayout {
+                x: 0;
+                y: Theme.card-size + 14px;
+                width: Theme.card-size;
+                alignment: start;
+                spacing: 1px;
+                Text {
+                    text: root.card.title;
+                    color: root.current ? Theme.accent : Theme.text;
+                    font-size: Theme.text-size;
+                    font-weight: 600;
+                    horizontal-alignment: root.card.round ? center : left;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.card.subtitle;
+                    color: Theme.dim;
+                    font-size: Theme.small-size;
+                    horizontal-alignment: root.card.round ? center : left;
+                    overflow: elide;
+                }
             }
         }
-        Rectangle {
-            x: cover.x;
-            y: cover.y;
-            width: cover.width;
-            height: cover.height;
-            Ring { on: scope.has-focus; radius: cover.border-radius; }
+    }
+}
+
+// Cards in one line that slides sideways, and whose they are.
+component StripView inherits Rectangle {
+    in property <Row> data;
+    callback seen();
+    property <length> step: Theme.card-size + Theme.card-gap;
+    property <length> head: Theme.title-size * 0.85 + 40px;
+    property <bool> slides: root.data.cards.length > root.data.fits;
+    property <bool> at-end: root.data.first + root.data.fits >= root.data.cards.length;
+    property <duration> slid: -1s;
+    function slide(by: int) { Backend.slide(root.data.block, max(0, root.data.first + by)); }
+
+    if root.data.thumb != "": Cover {
+        x: 0;
+        y: root.head - self.height - 12px;
+        width: 40px;
+        height: 40px;
+        round: true;
+        url: root.data.thumb;
+    }
+    VerticalLayout {
+        x: root.data.thumb != "" ? 52px : 0px;
+        y: 0;
+        width: root.width - self.x - tools.width - 12px;
+        height: root.head - 10px;
+        alignment: end;
+        if root.data.artist != "": Text {
+            text: root.data.artist;
+            color: Theme.dim;
+            font-size: Theme.small-size;
+            overflow: elide;
+            accessible-role: AccessibleRole.text;
         }
-        VerticalLayout {
-            x: 0;
-            y: Theme.card-size + 14px;
-            width: Theme.card-size;
-            alignment: start;
-            spacing: 1px;
-            Text {
-                text: root.card.title;
-                color: Theme.text;
-                font-size: Theme.text-size;
-                font-weight: 600;
-                horizontal-alignment: root.card.round ? center : left;
-                overflow: elide;
+        Title { text: root.data.title; font-size: Theme.title-size * 0.62; }
+    }
+    tools := HorizontalLayout {
+        x: root.width - self.width;
+        y: root.head - self.height - 8px;
+        width: self.preferred-width;
+        height: max(36px, Theme.text-size + 22px);
+        spacing: 4px;
+        if root.data.more: Button { text: "More"; clicked => { Backend.more(root.data.block); } }
+        if root.slides: IconButton {
+            icon: "\u{E76B}";
+            label: "Back in " + root.data.title;
+            enabled: root.data.first > 0;
+            clicked => { root.slide(-root.data.fits); }
+        }
+        if root.slides: IconButton {
+            icon: "\u{E76C}";
+            label: "More of " + root.data.title;
+            enabled: !root.at-end;
+            clicked => { root.slide(root.data.fits); }
+        }
+    }
+    // Reaches to the window's edge, where the next card shows that there is more.
+    Rectangle {
+        x: -8px;
+        y: root.head;
+        width: root.width + 32px;
+        height: root.height - root.head;
+        clip: true;
+        TouchArea {
+            // A wheel that goes sideways; a touchpad tells it in many small pieces.
+            scroll-event(e) => {
+                if (abs(e.delta-x) <= abs(e.delta-y)) { return reject; }
+                if (animation-tick() - root.slid > 250ms) {
+                    root.slid = animation-tick();
+                    root.slide(e.delta-x < 0 ? 2 : -2);
+                }
+                accept
             }
-            Text {
-                text: root.card.subtitle;
-                color: Theme.dim;
-                font-size: Theme.small-size;
-                horizontal-alignment: root.card.round ? center : left;
-                overflow: elide;
+            Rectangle {
+                x: 8px - root.data.first * root.step;
+                animate x { duration: Theme.still ? 0ms : Theme.place; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                width: root.data.cards.length * root.step;
+                for card[i] in root.data.cards: CardView {
+                    x: i * root.step;
+                    y: 0;
+                    height: parent.height;
+                    card: card;
+                    seen(on) => {
+                        Backend.row-focused(on ? root.data.y : -1px);
+                        if (on) {
+                            if (i < root.data.first) { root.slide(i - root.data.first); }
+                            if (i >= root.data.first + root.data.fits) { root.slide(i - root.data.first - root.data.fits + 1); }
+                            root.seen();
+                        }
+                    }
+                    clicked => {
+                        if (card.id != "") { Backend.act(Do.play, root.data.block, i); } else { Backend.open(root.data.block, i); }
+                    }
+                    act(what) => { Backend.act(what, root.data.block, i); }
+                }
             }
         }
     }
@@ -258,6 +380,20 @@ export component RowView inherits Rectangle {
         font-size: Theme.title-size * 0.62;
         vertical-alignment: bottom;
     }
+    if root.data.kind == RowKind.heading && root.data.more: Button {
+        x: root.width - self.width;
+        y: root.height - self.height - 8px;
+        width: self.min-width;
+        text: "More";
+        clicked => { Backend.more(root.data.block); }
+    }
+    if root.data.kind == RowKind.strip: StripView {
+        y: 0;
+        width: 100%;
+        height: 100%;
+        data: root.data;
+        seen => { root.seen(); }
+    }
     if root.data.kind == RowKind.cards: Rectangle {
         for card[i] in root.data.cards: CardView {
             x: i * (Theme.card-size + Theme.card-gap);
@@ -268,7 +404,11 @@ export component RowView inherits Rectangle {
                 Backend.row-focused(on ? root.data.y : -1px);
                 if (on) { root.seen(); }
             }
-            clicked => { Backend.open(root.data.block, root.data.index + i); }
+            clicked => {
+                if (card.id != "") { Backend.act(Do.play, root.data.block, root.data.index + i); }
+                else { Backend.open(root.data.block, root.data.index + i); }
+            }
+            act(what) => { Backend.act(what, root.data.block, root.data.index + i); }
         }
     }
 }

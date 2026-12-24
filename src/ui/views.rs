@@ -14,6 +14,8 @@ pub struct Sizes {
     pub track: f32,
     pub heading: f32,
     pub cards: f32,
+    /// Its title and one line of covers.
+    pub strip: f32,
     pub columns: usize,
 }
 
@@ -23,10 +25,13 @@ impl Sizes {
             RowRef::Heading(_) => self.heading,
             RowRef::Track(..) => self.track,
             RowRef::Cards(..) => self.cards,
+            RowRef::Strip(_) => self.strip,
         }
     }
 }
 const MAX_PLAYED: usize = 100;
+/// Rows of a list on home; the others are a click away.
+const SHORT: usize = 5;
 /// Pages to go back through.
 const MAX_VIEWS: usize = 30;
 
@@ -35,16 +40,46 @@ pub enum Place {
     Home,
     Search,
     Library,
+    History,
     Queue,
     NowPlaying,
     Settings,
     Page(CardKind, String),
+    /// All of a shelf of home.
+    Section(Box<Shelf>),
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Items {
     Tracks(Vec<Track>),
     Cards(Vec<Card>),
+    Strip(Strip),
+}
+
+/// Covers in one line that slides sideways.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Strip {
+    pub items: Vec<Item>,
+    pub who: String,
+    pub face: String,
+    /// The one at the left edge.
+    pub first: usize,
+    /// All covers show, line below line.
+    pub open: bool,
+}
+
+impl Strip {
+    /// The tracks in it, and which of them the item at `index` is.
+    pub fn tracks(&self, index: usize) -> Option<(Vec<Track>, usize)> {
+        let track = |i: &Item| if let Item::Track(t) = i { Some(t.clone()) } else { None };
+        track(self.items.get(index)?)?;
+        Some((self.items.iter().filter_map(track).collect(), self.items[..index].iter().filter_map(track).count()))
+    }
+
+    /// Slides as far as there are covers to fill the line.
+    pub fn slide(&mut self, to: usize, columns: usize) {
+        self.first = to.min(self.items.len().saturating_sub(columns));
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -52,6 +87,8 @@ pub struct Block {
     /// Drawn above the items unless empty.
     pub title: String,
     pub items: Items,
+    /// The shelf that only a part of shows here.
+    pub more: Option<Shelf>,
 }
 
 impl Place {
@@ -68,7 +105,7 @@ impl Place {
             Place::Queue => Some(2),
             Place::Library => Some(3),
             Place::Settings => Some(4),
-            Place::NowPlaying | Place::Page(..) => None,
+            Place::NowPlaying | Place::History | Place::Page(..) | Place::Section(_) => None,
         }
     }
 
@@ -90,13 +127,14 @@ impl Block {
         match &self.items {
             Items::Tracks(t) => t.is_empty(),
             Items::Cards(c) => c.is_empty(),
+            Items::Strip(s) => s.items.is_empty(),
         }
     }
 
     pub fn tracks(&self) -> &[Track] {
         match &self.items {
             Items::Tracks(t) => t,
-            Items::Cards(_) => &[],
+            Items::Cards(_) | Items::Strip(_) => &[],
         }
     }
 }
@@ -113,13 +151,62 @@ pub fn blocks(shelves: Vec<Shelf>) -> Vec<Block> {
         }
         let mut title = s.title;
         if !tracks.is_empty() {
-            out.push(Block { title: std::mem::take(&mut title), items: Items::Tracks(tracks) });
+            out.push(Block { title: std::mem::take(&mut title), items: Items::Tracks(tracks), more: None });
         }
         if !cards.is_empty() {
-            out.push(Block { title, items: Items::Cards(cards) });
+            out.push(Block { title, items: Items::Cards(cards), more: None });
         }
     }
     out
+}
+
+/// Home: what is the user's own comes first, and covers lie in strips. No `playlists` when signed out.
+pub fn home(shelves: Vec<Shelf>, playlists: Option<Vec<Card>>) -> Vec<Block> {
+    let (mut out, rest): (Vec<Shelf>, Vec<Shelf>) = shelves.into_iter().partition(|s| s.title == "Listen again");
+    if let Some(p) = playlists {
+        let items = std::iter::once(liked()).chain(p).map(Item::Card).collect();
+        out.push(Shelf { title: "Your playlists".into(), items, covers: true, ..Shelf::default() });
+    }
+    out.extend(rest);
+    let part = |s: Shelf| {
+        let mut b = covers(s.clone(), false);
+        let cut = s.covers || s.more.is_some() || b.first().is_some_and(|b| b.tracks().len() > SHORT);
+        if let Some(b) = b.first_mut().filter(|_| cut) {
+            b.more = Some(s);
+        }
+        b
+    };
+    out.into_iter().flat_map(part).collect()
+}
+
+fn covers(s: Shelf, open: bool) -> Vec<Block> {
+    if !s.covers {
+        return blocks(vec![s]);
+    }
+    let strip = Strip { items: s.items, who: s.who, face: s.face, first: 0, open };
+    vec![Block { title: s.title, items: Items::Strip(strip), more: None }]
+}
+
+/// All of a shelf: what its own page says, or what home had when that is nothing.
+pub fn section(shelf: Shelf, page: Vec<Shelf>) -> Vec<Block> {
+    let title = shelf.title.clone();
+    let mut b: Vec<Block> = page.into_iter().flat_map(|s| covers(s, true)).collect();
+    if b.is_empty() {
+        b = covers(shelf, true);
+    }
+    // The page has this title already.
+    b.iter_mut().filter(|b| b.title == title).for_each(|b| b.title.clear());
+    b
+}
+
+fn liked() -> Card {
+    Card {
+        kind: CardKind::Playlist,
+        id: "LM".into(),
+        title: "Liked songs".into(),
+        subtitle: String::new(),
+        thumb: String::new(),
+    }
 }
 
 /// The library as far as this computer knows it; `Ui::load_library` asks YouTube for the rest.
@@ -127,17 +214,10 @@ pub fn library_sections(signed_in: bool, entries: &[Entry], coming: &[Track]) ->
     let kept = entries.iter().filter(|e| e.pinned && !coming.iter().any(|c| c.video_id == e.track.video_id));
     let downloads = coming.iter().cloned().chain(kept.map(|e| e.track.clone())).collect();
     let played = entries.iter().filter(|e| !e.pinned).take(MAX_PLAYED).map(|e| e.track.clone()).collect();
-    let block = |title: &str, items| Block { title: title.into(), items };
+    let block = |title: &str, items| Block { title: title.into(), items, more: None };
     let mut out = vec![block("Downloads", Items::Tracks(downloads))];
     if signed_in {
-        let liked = Card {
-            kind: CardKind::Playlist,
-            id: "LM".into(),
-            title: "Liked songs".into(),
-            subtitle: String::new(),
-            thumb: String::new(),
-        };
-        out.push(block("Playlists", Items::Cards(vec![liked])));
+        out.push(block("Playlists", Items::Cards(vec![liked()])));
         out.push(block("Albums", Items::Cards(vec![])));
         out.push(block("Artists", Items::Cards(vec![])));
     }
@@ -300,6 +380,8 @@ pub enum RowRef {
     Heading(usize),
     Track(usize, usize),
     Cards(usize, Range<usize>),
+    /// With its title.
+    Strip(usize),
 }
 
 /// The rows of a page and where they begin. The window only builds those in sight.
@@ -313,21 +395,27 @@ impl Layout {
     /// `top` is where the first row begins.
     pub fn new(blocks: &[Block], top: f32, sizes: &Sizes) -> Layout {
         let mut l = Layout { rows: vec![], height: top };
+        let step = sizes.columns.max(1);
+        let lines = |n: usize| (0..n).step_by(step).map(move |i| i..(i + step).min(n));
         let mut put = |r: RowRef| {
             let h = sizes.of(&r);
             l.rows.push((l.height, r));
             l.height += h;
         };
         for (b, block) in blocks.iter().enumerate() {
-            if !block.title.is_empty() && !block.is_empty() {
+            let strip = matches!(&block.items, Items::Strip(s) if !s.open);
+            if !block.title.is_empty() && !block.is_empty() && !strip {
                 put(RowRef::Heading(b));
             }
             match &block.items {
-                Items::Tracks(t) => (0..t.len()).for_each(|i| put(RowRef::Track(b, i))),
-                Items::Cards(c) => {
-                    let step = sizes.columns.max(1);
-                    (0..c.len()).step_by(step).for_each(|i| put(RowRef::Cards(b, i..(i + step).min(c.len()))));
+                Items::Tracks(t) if block.more.is_some() => {
+                    (0..t.len().min(SHORT)).for_each(|i| put(RowRef::Track(b, i)));
                 }
+                Items::Tracks(t) => (0..t.len()).for_each(|i| put(RowRef::Track(b, i))),
+                Items::Cards(c) => lines(c.len()).for_each(|r| put(RowRef::Cards(b, r))),
+                Items::Strip(s) if s.items.is_empty() => {}
+                Items::Strip(s) if s.open => lines(s.items.len()).for_each(|r| put(RowRef::Cards(b, r))),
+                Items::Strip(_) => put(RowRef::Strip(b)),
             }
         }
         l
@@ -360,7 +448,7 @@ mod tests {
 
     fn tracks(prefix: &str, n: usize) -> Vec<Block> {
         let t = |i| Track { title: format!("{prefix}{i}"), ..Track::default() };
-        vec![Block { title: String::new(), items: Items::Tracks((0..n).map(t).collect()) }]
+        vec![Block { title: String::new(), items: Items::Tracks((0..n).map(t).collect()), more: None }]
     }
     fn cards(n: usize) -> Block {
         let c = |i| Card {
@@ -370,7 +458,7 @@ mod tests {
             subtitle: String::new(),
             thumb: String::new(),
         };
-        Block { title: "Albums".into(), items: Items::Cards((0..n).map(c).collect()) }
+        Block { title: "Albums".into(), items: Items::Cards((0..n).map(c).collect()), more: None }
     }
     fn album(id: &str) -> Place {
         Place::Page(CardKind::Album, id.into())
@@ -454,7 +542,7 @@ mod tests {
         assert_eq!(v.stack.len(), MAX_VIEWS);
     }
 
-    const SIZES: Sizes = Sizes { track: 50.0, heading: 40.0, cards: 200.0, columns: 2 };
+    const SIZES: Sizes = Sizes { track: 50.0, heading: 40.0, cards: 200.0, strip: 240.0, columns: 2 };
 
     #[test]
     fn rows_lie_below_each_other() {
@@ -504,10 +592,60 @@ mod tests {
         let s = Shelf {
             title: "Mix".into(),
             items: vec![Item::Track(t.clone()), Item::Card(c[0].clone()), Item::Track(t)],
+            ..Shelf::default()
         };
         let b = blocks(vec![s]);
         assert_eq!((b.len(), &*b[0].title, &*b[1].title), (2, "Mix", ""));
         assert_eq!((b[0].tracks().len(), b[1].tracks().len()), (2, 0));
+    }
+
+    #[test]
+    fn home_begins_with_what_is_the_users_own() {
+        let t = |id: &str| Track { video_id: id.into(), ..Track::default() };
+        let Items::Cards(c) = cards(1).items else { panic!() };
+        let mixed = vec![Item::Track(t("a")), Item::Card(c[0].clone()), Item::Track(t("b"))];
+        let shelf = |title: &str, items, covers| Shelf { title: title.into(), items, covers, ..Shelf::default() };
+        let shelves = || {
+            vec![
+                shelf("Quick picks", vec![Item::Track(t("q"))], false),
+                shelf("Listen again", mixed.clone(), true),
+                shelf("Mixes", vec![Item::Card(c[0].clone())], true),
+            ]
+        };
+        let titles = |b: &[Block]| b.iter().map(|b| b.title.clone()).collect::<Vec<_>>();
+        let b = home(shelves(), Some(c.clone()));
+        assert_eq!(titles(&b), ["Listen again", "Your playlists", "Quick picks", "Mixes"]);
+        assert_eq!(titles(&home(shelves(), None)), ["Listen again", "Quick picks", "Mixes"]);
+        let l = Layout::new(&b, 0.0, &SIZES);
+        let rows: Vec<_> = l.rows.into_iter().map(|(_, r)| r).collect();
+        assert_eq!(
+            rows,
+            [RowRef::Strip(0), RowRef::Strip(1), RowRef::Heading(2), RowRef::Track(2, 0), RowRef::Strip(3)]
+        );
+        let Items::Strip(mut s) = b[0].items.clone() else { panic!() };
+        // The third cover is the second song.
+        assert_eq!(s.tracks(2).map(|(t, i)| (t.len(), i)), Some((2, 1)));
+        assert!(s.tracks(1).is_none() && s.tracks(9).is_none());
+        s.slide(9, 2);
+        assert_eq!(s.first, 1, "the last covers fill the line");
+        s.slide(1, 5);
+        assert_eq!(s.first, 0);
+    }
+
+    #[test]
+    fn a_part_of_a_shelf_leads_to_all_of_it() {
+        let t = |i: usize| Item::Track(Track { video_id: format!("{i}"), ..Track::default() });
+        let shelf =
+            |n, covers| Shelf { title: "Picks".into(), items: (0..n).map(t).collect(), covers, ..Shelf::default() };
+        let b = home(vec![shelf(20, false)], None);
+        assert_eq!((Layout::new(&b, 0.0, &SIZES).rows.len(), b[0].tracks().len()), (1 + SHORT, 20), "all of it plays");
+        assert!(home(vec![shelf(SHORT, false)], None)[0].more.is_none(), "nothing is left out");
+        let all = section(b[0].more.clone().unwrap(), vec![]);
+        assert_eq!((&*all[0].title, Layout::new(&all, 0.0, &SIZES).rows.len()), ("", 20));
+        // Three covers in lines of two, and YouTube's own page before what home had.
+        let page = section(shelf(1, true), vec![shelf(3, true)]);
+        let rows: Vec<_> = Layout::new(&page, 0.0, &SIZES).rows.into_iter().map(|(_, r)| r).collect();
+        assert_eq!(rows, [RowRef::Cards(0, 0..2), RowRef::Cards(0, 2..3)]);
     }
 
     fn entry(id: &str, pinned: bool) -> Entry {
@@ -524,6 +662,7 @@ mod tests {
             let ids = |b: &Block| match &b.items {
                 Items::Tracks(t) => t.iter().map(|t| t.video_id.clone()).collect(),
                 Items::Cards(c) => c.iter().map(|c| c.id.clone()).collect(),
+                Items::Strip(_) => vec![],
             };
             b.iter().map(|b| (b.title.clone(), ids(b))).collect()
         };

@@ -51,6 +51,14 @@ component Sides inherits HorizontalLayout {
     Chip { text: "Lyrics"; on: Page.nav == Nav.now-playing; clicked => { Backend.go(Nav.now-playing); } }
 }
 
+// What is kept here, and what the account played anywhere.
+component Mine inherits HorizontalLayout {
+    alignment: start;
+    spacing: 6px;
+    Chip { text: "Library"; on: Page.nav == Nav.library; clicked => { Backend.go(Nav.library); } }
+    Chip { text: "History"; on: Page.nav == Nav.history; clicked => { Backend.go(Nav.history); } }
+}
+
 component PlayButtons inherits HorizontalLayout {
     alignment: start;
     spacing: 8px;
@@ -245,13 +253,14 @@ export component Content inherits Rectangle {
     // Rust knows how high every row is, and only gives the ones in sight.
     list := Scroll {
         property <length> wide: root.width - root.list-x - root.margin;
-        property <bool> sided: Page.nav == Nav.queue && Now.any;
+        property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history;
+        property <bool> sided: self.mine || (Page.nav == Nav.queue && Now.any);
         property <length> sides-y: root.split ? root.top : root.top + Theme.title-size * 1.36 + 8px;
         property <length> begins: self.sided ? self.sides-y + sides.preferred-height + 10px
             : root.split ? root.top - 8px
             : Page.nav == Nav.search ? root.top + bar.preferred-height + 16px
             : Page.nav == Nav.page ? root.top + 184px
-            : root.top + Theme.title-size * 1.36 + (Page.nav == Nav.queue ? 14px : -4px);
+            : root.top + Theme.title-size * 1.36 + (Page.nav == Nav.queue || Page.nav == Nav.section ? 14px : -4px);
         x: root.list-x + root.off-x - 12px;
         y: root.off-y;
         width: root.width - root.list-x + 12px;
@@ -280,12 +289,13 @@ export component Content inherits Rectangle {
                 width: parent.width;
                 visible: Page.nav == Nav.search;
             }
-            if list.sided: Sides { x: 0; y: list.sides-y; }
+            if list.sided && !list.mine: Sides { x: 0; y: list.sides-y; }
+            if list.mine: Mine { x: 0; y: list.sides-y; }
             if !root.split && Page.nav != Nav.search && Page.nav != Nav.page: Title {
                 x: 0;
                 y: root.top;
                 width: parent.width;
-                text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.library ? "Library" : "Queue";
+                text: Page.nav == Nav.section ? Page.title : Page.nav == Nav.home ? "Home" : list.mine ? "Library" : "Queue";
             }
             if !root.split && Page.nav == Nav.page: HorizontalLayout {
                 x: 0;
@@ -351,6 +361,10 @@ export component Content inherits Rectangle {
                 if Page.can-retry: HorizontalLayout {
                     alignment: center;
                     Button { text: "Retry"; primary: true; clicked => { Backend.retry(); } }
+                }
+                if !Page.can-retry && Page.nav == Nav.history: HorizontalLayout {
+                    alignment: center;
+                    Button { text: "Sign in"; primary: true; clicked => { Backend.go(Nav.settings); } }
                 }
             }
         }

@@ -72,7 +72,26 @@ impl Catalog {
     }
 
     pub fn home(&self) -> Result<Vec<Shelf>> {
-        let (mut shelves, mut more) = parse::shelves(&self.browse(json!({"browseId": "FEmusic_home"}))?);
+        Ok(self.shelves(&self.browse(json!({"browseId": "FEmusic_home"}))?))
+    }
+
+    /// What the account played on any device, newest first: a shelf for each day or so.
+    pub fn history(&self) -> Result<Vec<Shelf>> {
+        Ok(self.shelves(&self.theirs("FEmusic_history")?))
+    }
+
+    /// All of a shelf of home, by its `more`.
+    pub fn all_of(&self, (id, params): &(String, String)) -> Result<Vec<Shelf>> {
+        let mut body = json!({"browseId": id});
+        if !params.is_empty() {
+            body["params"] = params.as_str().into();
+        }
+        Ok(self.shelves(&self.browse(body)?))
+    }
+
+    /// The shelves of an answer, and of some that follow it.
+    fn shelves(&self, first: &Value) -> Vec<Shelf> {
+        let (mut shelves, mut more) = parse::shelves(first);
         for _ in 0..HOME_PAGES {
             let Some(token) = more else { break };
             let Ok(next) = self.browse(json!({"continuation": token})) else { break };
@@ -80,7 +99,20 @@ impl Catalog {
             shelves.extend(s);
             more = m;
         }
-        Ok(shelves)
+        shelves
+    }
+
+    /// A page that only an account has.
+    fn theirs(&self, id: &str) -> Result<Value> {
+        let page = match self.browse(json!({"browseId": id})) {
+            Err(Error::Http(401 | 403)) => return Err(Error::SessionRejected),
+            r => r?,
+        };
+        // An old session gets an empty library instead of an error.
+        if parse::logged_in(&page) == Some(false) {
+            return Err(Error::SessionRejected);
+        }
+        Ok(page)
     }
 
     pub fn open(&self, kind: CardKind, id: &str) -> Result<Page> {
@@ -99,15 +131,7 @@ impl Catalog {
             LibraryList::Albums => "FEmusic_liked_albums",
             LibraryList::Artists => "FEmusic_library_corpus_artists",
         };
-        let first = match self.browse(json!({"browseId": id})) {
-            Err(Error::Http(401 | 403)) => return Err(Error::SessionRejected),
-            r => r?,
-        };
-        // An old session gets an empty library instead of an error.
-        if parse::logged_in(&first) == Some(false) {
-            return Err(Error::SessionRejected);
-        }
-        let (mut cards, mut more) = parse::library(&first);
+        let (mut cards, mut more) = parse::library(&self.theirs(id)?);
         for _ in 0..LIBRARY_PAGES {
             let Some(token) = more else { break };
             let Ok(next) = self.browse(json!({"continuation": token})) else { break };
@@ -228,12 +252,31 @@ mod tests {
     }
 
     #[test]
+    fn history_comes_by_day_without_its_notices() {
+        let song = |id: &str| {
+            json!({"musicResponsiveListItemRenderer": {"playlistItemData": {"videoId": id}, "flexColumns": [
+            {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": id}]}}}]}})
+        };
+        let day = |title: &str, songs: Vec<Value>| json!({"musicShelfRenderer": {"title": {"runs": [{"text": title}]}, "contents": songs}});
+        let page = json!({"contents": {"singleColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {
+            "contents": [{"itemSectionRenderer": {"contents": [{"musicNotifierShelfRenderer": {}}]}},
+                day("Today", vec![song("vid00000001"), song("vid00000002")]), day("Yesterday", vec![song("vid00000001")])]}}}}]}}});
+        let s = TestServer::start(move |_| Resp::json(&page));
+        let v = catalog(&s, Arc::new(Signed)).history().unwrap();
+        let days: Vec<_> = v.iter().map(|s| (&*s.title, s.items.len(), s.covers)).collect();
+        assert_eq!(days, [("Today", 2, false), ("Yesterday", 1, false)]);
+        let r = &s.requests("/browse")[0];
+        assert_eq!((r.json()["browseId"].as_str(), &*r.headers["x-goog-authuser"]), (Some("FEmusic_history"), "1"));
+    }
+
+    #[test]
     fn a_library_seen_as_a_stranger_is_a_refused_session() {
         let stranger = json!({"responseContext": {"serviceTrackingParams": [
             {"service": "GUIDED_HELP", "params": [{"key": "logged_in", "value": "0"}]}]}, "contents": {}});
         let s = TestServer::start(move |_| Resp::json(&stranger));
         let r = catalog(&s, Arc::new(Signed)).library(LibraryList::Albums);
         assert!(matches!(r, Err(Error::SessionRejected)));
+        assert!(matches!(catalog(&s, Arc::new(Signed)).history(), Err(Error::SessionRejected)));
         let s = TestServer::start(|_| Resp { status: 401, ..Resp::json(&json!({})) });
         let r = catalog(&s, Arc::new(Signed)).library(LibraryList::Albums);
         assert!(matches!(r, Err(Error::SessionRejected)));

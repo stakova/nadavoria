@@ -39,10 +39,17 @@ pub enum Item {
     Card(Card),
 }
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Default, PartialEq, Debug)]
 pub struct Shelf {
     pub title: String,
     pub items: Vec<Item>,
+    /// YouTube shows it as covers side by side, not as a list.
+    pub covers: bool,
+    /// Whose it is, and their picture, where YouTube says so.
+    pub who: String,
+    pub face: String,
+    /// The page that shows all of it, and what it wants to be asked with.
+    pub more: Option<(String, String)>,
 }
 
 #[derive(Clone, Default, PartialEq, Debug)]

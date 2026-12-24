@@ -283,7 +283,16 @@ fn sections(contents: &Value) -> Vec<Shelf> {
         };
         let items = items(contents);
         if !items.is_empty() {
-            out.push(Shelf { title: text(title), items });
+            let header = at(carousel, "/header/musicCarouselShelfBasicHeaderRenderer");
+            let more = at(header, "/moreContentButton/buttonRenderer/navigationEndpoint");
+            out.push(Shelf {
+                title: text(title),
+                items,
+                covers: contents[0]["musicTwoRowItemRenderer"].is_object(),
+                who: text(&header["strapline"]),
+                face: thumb(header),
+                more: browse_id(more).map(|id| (id, more["browseEndpoint"]["params"].as_str().unwrap_or("").into())),
+            });
         }
     }
     out
@@ -514,6 +523,29 @@ mod tests {
         assert_eq!((&*p.title, p.tracks.len()), ("Test Podcast Page", 3));
         assert_eq!((&*p.tracks[0].video_id, &*p.tracks[0].artist), ("ep000000001", "Test Podcast Page"));
         assert_eq!(p.tracks[0].duration_s, 2 * 3600 + 18 * 60);
+    }
+
+    #[test]
+    fn listen_again_keeps_its_order_and_says_whose_it_is() {
+        let song = json!({"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "A Song"}]},
+            "subtitle": {"runs": [{"text": "Song"}, {"text": " • "}, {"text": "A Singer"}]},
+            "navigationEndpoint": {"watchEndpoint": {"videoId": "vid00000001"}}}});
+        let list = json!({"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "A List"}]},
+            "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPL1", "browseEndpointContextSupportedConfigs":
+                {"browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_PLAYLIST"}}}}}});
+        let v = json!({"continuationContents": {"sectionListContinuation": {"contents": [{"musicCarouselShelfRenderer": {
+            "header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [{"text": "Listen again"}]},
+                "strapline": {"runs": [{"text": "TEST PERSON"}]},
+                "moreContentButton": {"buttonRenderer": {"navigationEndpoint": {"browseEndpoint": {"browseId": "FEall", "params": "p"}}}},
+                "thumbnail": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": "https://m.test/face"}]}}}}},
+            "contents": [song, list, song]}}]}}});
+        let s = &shelves(&v).0[0];
+        assert_eq!(
+            (&*s.title, &*s.who, &*s.face, s.covers),
+            ("Listen again", "TEST PERSON", "https://m.test/face", true)
+        );
+        assert_eq!(s.more, Some(("FEall".into(), "p".into())));
+        assert_eq!((&*track(&s.items[0]).artist, &*card(&s.items[1]).id, s.items.len()), ("A Singer", "PL1", 3));
     }
 
     #[test]

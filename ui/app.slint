@@ -13,7 +13,8 @@ component NavItem inherits Rectangle {
     in property <string> text;
     in property <bool> beside;
     // The lyrics are the queue's other side.
-    property <bool> on: Page.nav == root.to || (root.to == Nav.queue && Page.nav == Nav.now-playing);
+    property <bool> on: Page.nav == root.to || (root.to == Nav.queue && Page.nav == Nav.now-playing)
+        || (root.to == Nav.library && Page.nav == Nav.history);
     property <color> ink: root.on ? Theme.accent : touch.has-hover ? Theme.text : Theme.dim;
     animate ink { duration: Theme.quick; }
     accessible-role: button;
@@ -86,7 +87,7 @@ component Rail inherits Rectangle {
     property <bool> beside: self.width >= 150px;
     property <length> item: root.beside ? 44px : 56px;
     property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.queue || Page.nav == Nav.now-playing ? 2
-        : Page.nav == Nav.library ? 3 : Page.nav == Nav.settings ? 4 : -1;
+        : Page.nav == Nav.library || Page.nav == Nav.history ? 3 : Page.nav == Nav.settings ? 4 : -1;
     // Where the mark was last, when the page is none of these.
     property <int> last;
     changed at => { if (root.at >= 0) { root.last = root.at; } }

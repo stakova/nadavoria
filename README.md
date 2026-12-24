@@ -10,7 +10,7 @@ background service, no open port.
 - Downloads that play offline
 - Media keys, the Windows media flyout, a tray icon, keyboard shortcuts (listed in Settings)
 - The window takes on the colour of the cover that plays, and its look can be changed with a theme file
-- Optional sign-in for your library and history; audio is always asked for without your account
+- Optional sign-in for Listen again, your playlists, library and history; audio is always asked for without your account
 
 ## What it costs
 

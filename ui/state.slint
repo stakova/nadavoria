@@ -1,10 +1,11 @@
-export enum Nav { home, search, library, queue, now-playing, settings, page }
+export enum Nav { home, search, library, history, queue, now-playing, settings, page, section }
 export enum Phase { blank, loading, ready, failed }
-export enum RowKind { heading, track, cards }
+export enum RowKind { heading, track, cards, strip }
 export enum Saved { no, coming, yes, failed }
 export enum Do { play, play-next, append, download, forget, artist, album, remove }
 
-export struct CardData { title: string, subtitle: string, thumb: string, round: bool }
+// Only a song has an id.
+export struct CardData { id: string, title: string, subtitle: string, thumb: string, round: bool, liked: bool }
 export struct Row {
     kind: RowKind,
     y: length,
@@ -24,6 +25,12 @@ export struct Row {
     has-artist: bool,
     has-album: bool,
     cards: [CardData],
+    // Of a strip: the card at its left edge, and how many fit beside each other. Its artist and
+    // thumb are whose it is.
+    first: int,
+    fits: int,
+    // There is a page with all of it.
+    more: bool,
 }
 
 // The page that shows.
@@ -145,6 +152,10 @@ export global Backend {
     callback resized(length, length);
     callback act(Do, int, int);
     callback open(int, int);
+    // Opens all of what a block shows a part of.
+    callback more(int);
+    // Brings a card of a strip to its left edge.
+    callback slide(int, int);
     callback play-all(bool);
     callback open-artist();
     // The row at this height has the keyboard; -1 when it gave it away.

@@ -28,7 +28,7 @@ use crate::{
     innertube::InnerTube,
     log,
     lyrics::{self, Lyrics, Part},
-    model::{CardKind, Filter, Track},
+    model::{CardKind, Filter, Item, Track},
     net::Http,
     player::{Player, Snapshot},
     queue::Repeat,
@@ -41,12 +41,14 @@ use crate::{
 use images::Images;
 use shell::{Action, Media};
 use views::{
-    Block, Items, Layout, Loaded, Place, RowRef, Sizes, State, Views, blocks, format_size, format_time,
-    library_sections,
+    Block, Items, Layout, Loaded, Place, RowRef, Sizes, State, Strip, Views, blocks, format_size, format_time, home,
+    library_sections, section,
 };
 
 /// Home changes over the day.
 const HOME_KEEPS: Duration = Duration::from_secs(30 * 60);
+/// History grows with every song.
+const HISTORY_KEEPS: Duration = Duration::from_secs(60);
 /// Answers of a long playlist's tracks, some 100 each.
 const MAX_MORE: usize = 50;
 /// Of the library's sections, those that YouTube fills when signed in.
@@ -63,6 +65,8 @@ const LOOK_AGAIN: Duration = Duration::from_secs(1);
 const MAX_WORDS: usize = 20;
 
 const HISTORY_OFF: &str = "Watch history is off for this account, so plays are not kept. Turn it on at myactivity.google.com/product/youtube.";
+
+const HISTORY_EMPTY: &str = "Songs you play show up here. If they do not, watch history is off for this account. Turn it on at myactivity.google.com/product/youtube.";
 
 /// How long the window confirms what was done.
 const TOLD: Duration = Duration::from_secs(3);
@@ -290,6 +294,48 @@ pub fn run(app: Arc<App>) -> Result<()> {
     r
 }
 
+fn card(c: &crate::model::Card) -> CardData {
+    CardData {
+        title: c.title.as_str().into(),
+        subtitle: c.subtitle.as_str().into(),
+        thumb: c.thumb.as_str().into(),
+        round: c.kind == CardKind::Artist,
+        liked: c.id == "LM",
+        ..CardData::default()
+    }
+}
+
+fn cover(i: &Item) -> CardData {
+    match i {
+        Item::Card(c) => card(c),
+        Item::Track(t) => CardData {
+            id: t.video_id.as_str().into(),
+            title: t.title.as_str().into(),
+            subtitle: with_plays(t, " • "),
+            thumb: t.thumb.as_str().into(),
+            ..CardData::default()
+        },
+    }
+}
+
+/// The artist, and how often it was played where there is no album to tell.
+fn with_plays(t: &Track, between: &str) -> SharedString {
+    let plays = if t.album.is_empty() { &*t.plays } else { "" };
+    [&*t.artist, plays].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(between).into()
+}
+
+/// The covers of a strip; those far out of sight have no picture yet.
+fn strip_cards(s: &Strip, columns: usize) -> impl Iterator<Item = CardData> {
+    let near = s.first.saturating_sub(columns)..s.first + columns + 1;
+    s.items.iter().enumerate().map(move |(i, item)| {
+        let mut c = cover(item);
+        if !near.contains(&i) {
+            c.thumb = SharedString::new();
+        }
+        c
+    })
+}
+
 impl Ui {
     fn connect(self: &Rc<Self>) {
         let b = Backend::get(&self.window);
@@ -307,10 +353,11 @@ impl Ui {
         on!(on_go, |ui, to| ui.go(match to {
             Nav::Search => Place::Search,
             Nav::Library => Place::Library,
+            Nav::History => Place::History,
             Nav::Queue => Place::Queue,
             Nav::NowPlaying => Place::NowPlaying,
             Nav::Settings => Place::Settings,
-            Nav::Home | Nav::Page => Place::Home,
+            Nav::Home | Nav::Page | Nav::Section => Place::Home,
         }));
         on!(on_back, |ui| ui.back());
         on!(on_search, |ui, q| ui.search(&q));
@@ -338,6 +385,10 @@ impl Ui {
         on!(on_open, |ui, block, index| {
             let card = match ui.views.borrow().now().blocks.get(block as usize).map(|b| &b.items) {
                 Some(Items::Cards(c)) => c.get(index as usize).cloned(),
+                Some(Items::Strip(s)) => match s.items.get(index as usize) {
+                    Some(Item::Card(c)) => Some(c.clone()),
+                    _ => None,
+                },
                 _ => None,
             };
             if let Some(c) = card {
@@ -352,6 +403,17 @@ impl Ui {
                 }
             }
         });
+        on!(on_more, |ui, block| {
+            let shelf = ui.views.borrow().now().blocks.get(block as usize).and_then(|b| b.more.clone());
+            if let Some(s) = shelf {
+                let list = s.more.as_ref().and_then(|(id, _)| id.strip_prefix("VL"));
+                ui.go(match list {
+                    Some(id) => Place::Page(CardKind::Playlist, id.into()),
+                    None => Place::Section(Box::new(s)),
+                });
+            }
+        });
+        on!(on_slide, |ui, block, to| ui.slide(block as usize, to.max(0) as usize));
         on!(on_play_all, |ui, shuffled| ui.play_all(shuffled));
         on!(on_open_artist, |ui| {
             if let Some(id) = ui.app.player.snapshot().track.and_then(|t| t.artist_id) {
@@ -612,11 +674,14 @@ impl Ui {
     fn sizes(&self) -> Sizes {
         let d = self.dress.borrow();
         let t = &d.own;
+        let heading = t.title_size * 0.85 + 40.0;
+        // Title and subtitle under the cover, and room to the next row.
+        let cards = t.card_size + t.text_size * 2.7 + 36.0;
         Sizes {
             track: t.row_height,
-            heading: t.title_size * 0.85 + 40.0,
-            // Title and subtitle under the cover, and room to the next row.
-            cards: t.card_size + t.text_size * 2.7 + 36.0,
+            heading,
+            cards,
+            strip: heading + cards,
             columns: (((self.room.get().0 + GAP) / (t.card_size + GAP)) as usize).max(1),
         }
     }
@@ -635,9 +700,10 @@ impl Ui {
     fn go(self: &Rc<Self>, place: Place) {
         let from = self.views.borrow().get().map(|v| v.place.clone());
         let new = self.views.borrow_mut().go(place.clone());
-        let old = self.views.borrow().now().loaded_at.is_none_or(|t| t.elapsed() > HOME_KEEPS);
+        let keeps = if place == Place::History { HISTORY_KEEPS } else { HOME_KEEPS };
+        let old = self.views.borrow().now().loaded_at.is_none_or(|t| t.elapsed() > keeps);
         let failed = matches!(self.views.borrow().now().state, State::Failed { .. });
-        if new || failed || (place == Place::Home && old) || place.is_ours() {
+        if new || failed || (matches!(place, Place::Home | Place::History) && old) || place.is_ours() {
             self.load();
         } else {
             self.show_page();
@@ -693,7 +759,28 @@ impl Ui {
         };
         let app = self.app.clone();
         let ask: Box<dyn FnOnce() -> Result<Loaded> + Send> = match place {
-            Place::Home => Box::new(move || Ok(Loaded { blocks: blocks(app.catalog.home()?), ..Loaded::default() })),
+            Place::Home => Box::new(move || {
+                let (shelves, playlists) = std::thread::scope(|s| {
+                    let ask = || app.catalog.library(LibraryList::Playlists);
+                    let playlists = app.account.signed_in().then(|| s.spawn(ask));
+                    (app.catalog.home(), playlists.and_then(|p| p.join().ok()))
+                });
+                let playlists = playlists.and_then(|p| {
+                    p.inspect_err(|e| app.player.say(&format!("Your playlists could not be loaded: {e}"))).ok()
+                });
+                Ok(Loaded { blocks: home(shelves?, playlists), ..Loaded::default() })
+            }),
+            Place::Section(shelf) => Box::new(move || {
+                let page = shelf.more.as_ref().map_or(Ok(vec![]), |m| app.catalog.all_of(m));
+                let page = page.or_else(|e| if e.retryable() { Err(e) } else { Ok(vec![]) })?;
+                Ok(Loaded { title: shelf.title.clone(), blocks: section(*shelf, page), ..Loaded::default() })
+            }),
+            Place::History => Box::new(move || {
+                if !app.account.signed_in() {
+                    return Err(Error::SignedOut);
+                }
+                Ok(Loaded { blocks: blocks(app.catalog.history()?), ..Loaded::default() })
+            }),
             Place::Search if query.is_empty() => {
                 // An answer still on its way is for words that are gone.
                 self.views.borrow_mut().begin();
@@ -702,14 +789,14 @@ impl Ui {
             }
             Place::Search => Box::new(move || {
                 let items = app.catalog.search(&query, filter)?;
-                let shelf = crate::model::Shelf { title: String::new(), items };
+                let shelf = crate::model::Shelf { items, ..Default::default() };
                 Ok(Loaded { blocks: blocks(vec![shelf]), ..Loaded::default() })
             }),
             Place::Page(kind, id) => Box::new(move || {
                 let p = app.catalog.open(kind, &id)?;
                 let mut all = vec![];
                 if !p.tracks.is_empty() {
-                    all.push(Block { title: String::new(), items: Items::Tracks(p.tracks) });
+                    all.push(Block { title: String::new(), items: Items::Tracks(p.tracks), more: None });
                 }
                 all.extend(blocks(p.shelves));
                 Ok(Loaded { title: p.title, subtitle: p.subtitle, thumb: p.thumb, blocks: all, more: p.more })
@@ -719,7 +806,7 @@ impl Ui {
                 let blocks = if tracks.is_empty() {
                     vec![]
                 } else {
-                    vec![Block { title: String::new(), items: Items::Tracks(tracks) }]
+                    vec![Block { title: String::new(), items: Items::Tracks(tracks), more: None }]
                 };
                 let mut v = self.views.borrow_mut();
                 let scroll = v.now().scroll;
@@ -846,12 +933,15 @@ impl Ui {
             Place::Home => Nav::Home,
             Place::Search => Nav::Search,
             Place::Library => Nav::Library,
+            Place::History => Nav::History,
             Place::Queue => Nav::Queue,
             Place::NowPlaying => Nav::NowPlaying,
             Place::Settings => Nav::Settings,
             Place::Page(..) => Nav::Page,
+            Place::Section(_) => Nav::Section,
         });
-        p.set_title(v.title.as_str().into());
+        let title = if let Place::Section(s) = &v.place { &s.title } else { &v.title };
+        p.set_title(title.as_str().into());
         p.set_subtitle(v.subtitle.as_str().into());
         p.set_thumb(v.thumb.as_str().into());
         p.set_can_go_back(views.can_go_back());
@@ -864,6 +954,7 @@ impl Ui {
             (Place::Search, _) => format!("No results for “{}”.", v.query).into(),
             (Place::Queue, _) => "The queue is empty. Play a song and what follows it shows up here.".into(),
             (Place::Library, _) => "Songs you play or download show up here.".into(),
+            (Place::History, _) => HISTORY_EMPTY.into(),
             _ => "There is nothing here.".into(),
         });
         let (phase, why, retry) = match &v.state {
@@ -928,10 +1019,31 @@ impl Ui {
         }
     }
 
+    /// Brings another cover of a strip to its left edge.
+    fn slide(&self, block: usize, to: usize) {
+        use slint::Model;
+        let columns = self.sizes().columns;
+        let mut views = self.views.borrow_mut();
+        let Some(Block { items: Items::Strip(s), .. }) = views.now_mut().blocks.get_mut(block) else { return };
+        s.slide(to, columns);
+        let is_it = |r: &Row| r.kind == RowKind::Strip && r.block == block as i32;
+        let Some((i, mut row)) = self.rows.iter().enumerate().find(|(_, r)| is_it(r)) else { return };
+        // The covers stay the same ones, so that they glide and keep the keyboard.
+        for (n, card) in strip_cards(s, columns).enumerate() {
+            if row.cards.row_data(n).is_some_and(|c| c != card) {
+                row.cards.set_row_data(n, card);
+            }
+        }
+        row.first = s.first as i32;
+        self.rows.set_row_data(i, row);
+    }
+
     fn row(&self, v: &views::View, r: &RowRef) -> Row {
         match r {
             RowRef::Heading(b) => {
-                Row { kind: RowKind::Heading, title: v.blocks[*b].title.as_str().into(), ..Row::default() }
+                let more = v.blocks[*b].more.is_some();
+                let title = v.blocks[*b].title.as_str().into();
+                Row { kind: RowKind::Heading, block: *b as i32, title, more, ..Row::default() }
             }
             RowRef::Track(b, i) => {
                 let t = &v.blocks[*b].tracks()[*i];
@@ -943,8 +1055,8 @@ impl Ui {
                     index: *i as i32,
                     id: t.video_id.as_str().into(),
                     title: t.title.as_str().into(),
-                    artist: t.artist.as_str().into(),
-                    album: if t.album.is_empty() { t.plays.as_str() } else { t.album.as_str() }.into(),
+                    artist: with_plays(t, " · "),
+                    album: t.album.as_str().into(),
                     time: time.into(),
                     thumb: t.thumb.as_str().into(),
                     explicit: t.explicit,
@@ -956,18 +1068,32 @@ impl Ui {
                 }
             }
             RowRef::Cards(b, range) => {
-                let Items::Cards(c) = &v.blocks[*b].items else { return Row::default() };
-                let card = |c: &crate::model::Card| CardData {
-                    title: c.title.as_str().into(),
-                    subtitle: c.subtitle.as_str().into(),
-                    thumb: c.thumb.as_str().into(),
-                    round: c.kind == CardKind::Artist,
+                let cards: Vec<_> = match &v.blocks[*b].items {
+                    Items::Cards(c) => c[range.clone()].iter().map(card).collect(),
+                    Items::Strip(s) => s.items[range.clone()].iter().map(cover).collect(),
+                    Items::Tracks(_) => return Row::default(),
                 };
                 Row {
                     kind: RowKind::Cards,
                     block: *b as i32,
                     index: range.start as i32,
-                    cards: ModelRc::new(VecModel::from_iter(c[range.clone()].iter().map(card))),
+                    cards: ModelRc::new(VecModel::from(cards)),
+                    ..Row::default()
+                }
+            }
+            RowRef::Strip(b) => {
+                let Items::Strip(s) = &v.blocks[*b].items else { return Row::default() };
+                let columns = self.sizes().columns;
+                Row {
+                    kind: RowKind::Strip,
+                    block: *b as i32,
+                    title: v.blocks[*b].title.as_str().into(),
+                    artist: s.who.as_str().into(),
+                    thumb: s.face.as_str().into(),
+                    first: s.first.min(s.items.len().saturating_sub(columns)) as i32,
+                    fits: columns as i32,
+                    more: v.blocks[*b].more.as_ref().is_some_and(|m| m.more.is_some() || s.items.len() > columns),
+                    cards: ModelRc::new(VecModel::from_iter(strip_cards(s, columns))),
                     ..Row::default()
                 }
             }
@@ -975,11 +1101,15 @@ impl Ui {
     }
 
     fn act(self: &Rc<Self>, what: Do, block: usize, index: usize) {
-        let (track, all, in_queue) = {
+        let (track, index, all, in_queue) = {
             let views = self.views.borrow();
             let Some(b) = views.now().blocks.get(block) else { return };
-            let Some(t) = b.tracks().get(index) else { return };
-            (t.clone(), b.tracks().to_vec(), views.now().place == Place::Queue)
+            let (all, index) = match &b.items {
+                Items::Strip(s) => s.tracks(index).unwrap_or_default(),
+                _ => (b.tracks().to_vec(), index),
+            };
+            let Some(t) = all.get(index) else { return };
+            (t.clone(), index, all, views.now().place == Place::Queue)
         };
         let player = &self.app.player;
         match what {

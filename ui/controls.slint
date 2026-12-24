@@ -468,6 +468,8 @@ export component Slider inherits Rectangle {
 export component Cover inherits Rectangle {
     in property <string> url;
     in property <bool> round;
+    // Where there is no picture.
+    in property <string> icon: "\u{EC4F}";
     // The size to ask for, where the drawn one is on the move.
     in property <length> ask: root.width;
     property <image> want: Backend.cover(root.url, root.ask, Backend.version);
@@ -494,7 +496,7 @@ export component Cover inherits Rectangle {
     border-radius: root.round ? root.width / 2 : min(Theme.cover-radius, root.width * 0.14);
     clip: true;
     Icon {
-        text: "\u{EC4F}";
+        text: root.icon;
         color: Theme.text.with-alpha(0.3);
         font-size: root.width / (root.width > 100px ? 5 : 2.6);
     }

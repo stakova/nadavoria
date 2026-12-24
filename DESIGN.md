@@ -294,13 +294,16 @@ Motion has three speeds, each multiplied by the theme's `motion` (0 stops them):
 - **Style:** Smaller pills (30px high, small text at 600) in `text` at 8 %, 16 % hovered.
 - **State:** The chosen one is filled with `text` and written in `background_end`. A row of chips is always one choice out of several: search filters, cache size, channels.
 
-- **Sides:** Two chips, Up next and Lyrics, above the list or the lyrics of what plays. Both belong to Queue in the rail.
+- **Sides:** Two chips, Up next and Lyrics, above the list or the lyrics of what plays. Both belong to Queue in the rail. Library has Library and History in the same place.
 
 ### Switch
 For what is on or off: the name and what it means at the left, a 44 × 24px track at the right with a 16px knob. On, the track is `accent` and the knob `on_accent`; off, `text` at 18 % and `text`. The whole line can be clicked.
 
 ### Theme tile
 A small window in the theme's own colours: ground, a cover in its `accent`, two lines of its `text`, the player in its `surface`; the name below. The chosen one has a 2px line in `accent` around it. The last tile, a plus, makes a new theme.
+
+### Strip
+Home's covers lie in one line that slides sideways, a line's worth at a time, 260 ms. The next cover is cut off by the window's edge, which says that there is more. At the right of the title: More, back, on; the arrows only where not everything fits. Listen again has the account's round picture (40px) and name with its title. A song's cover carries a 36px dark disc with the play symbol, because it plays at once; everything else opens. Lists on Home show five rows and More.
 
 ### Hint
 Names a symbol, and the key that does the same, once the pointer has rested on it for 450 ms. Small words at 600 in `background_end` on a pill of `text`, 8px above the symbol, or below it at the top of the window. It fades and never travels, and goes when the pointer, the page or the list moves on.
