@@ -1,0 +1,145 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button } from "controls.slint";
+import { Backend, Now, Words } from "state.slint";
+import { Cover } from "playbar.slint";
+
+component LineView inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> can-seek;
+    callback clicked;
+    height: label.preferred-height + 14px;
+    label := Text {
+        x: 0;
+        width: parent.width;
+        text: root.text;
+        color: root.on ? Theme.accent : touch.has-hover && root.can-seek ? Theme.text : root.can-seek ? Theme.dim : Theme.text;
+        font-size: 18px;
+        font-weight: 600;
+        wrap: word-wrap;
+        accessible-label: root.text;
+        accessible-action-default => { if (root.can-seek) { root.clicked(); } }
+    }
+    touch := TouchArea {
+        enabled: root.can-seek;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component WordsView inherits ScrollView {
+    // Whoever scrolls wants to read; the song takes over again after a while.
+    property <bool> reading;
+    property <length> middle;
+    function follow() {
+        if (!root.reading && Words.synced) {
+            root.content-y = -clamp(root.middle - root.visible-height / 2, 0px, max(0px, root.content-height - root.visible-height));
+        }
+    }
+    content-width: self.visible-width;
+    content-height: lines.preferred-height;
+    changed middle => { root.follow(); }
+    changed visible-height => { root.follow(); }
+    changed content-height => { root.follow(); }
+    scrolled => {
+        root.reading = true;
+        pause.restart();
+    }
+    pause := Timer {
+        interval: 4s;
+        running: root.reading;
+        triggered => {
+            root.reading = false;
+            root.follow();
+        }
+    }
+    lines := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.visible-width - 20px;
+        padding-top: 8px;
+        padding-bottom: 24px;
+        for l[i] in Words.lines: line := LineView {
+            property <length> at: self.on ? self.y + self.height / 2 : 0px;
+            text: l.text;
+            on: Words.synced && i == Words.active;
+            can-seek: Words.synced;
+            clicked => { Backend.seek(l.at); }
+            changed at => { if (self.on) { root.middle = self.at; } }
+            init => { if (self.on) { root.middle = self.at; } }
+        }
+        if Words.source != "": Text {
+            text: "Lyrics: " + Words.source;
+            color: Theme.dim;
+            font-size: 12px;
+        }
+    }
+}
+
+export component NowPlayingView inherits Rectangle {
+    // The window under 860 px; its sidebar takes 180.
+    property <bool> narrow: self.width < 680px;
+    property <length> side: root.narrow ? min(140px, root.height * 0.3) : min(360px, root.width * 0.4, root.height - 120px);
+    about := Rectangle {
+        x: 0;
+        y: root.narrow ? 0 : max(0px, (root.height - self.height) / 2);
+        width: root.narrow ? root.width - 12px : root.side;
+        height: root.narrow ? root.side : root.side + 84px;
+        Cover {
+            x: 0;
+            y: 0;
+            width: root.side;
+            height: root.side;
+            url: Now.thumb;
+        }
+        VerticalLayout {
+            x: root.narrow ? root.side + 16px : 0px;
+            y: root.narrow ? 0px : root.side + 14px;
+            width: root.narrow ? parent.width - self.x : root.side;
+            height: root.narrow ? root.side : 70px;
+            alignment: root.narrow ? center : start;
+            spacing: 4px;
+            Text {
+                text: Now.any ? Now.title : "Nothing playing";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 700;
+                overflow: elide;
+            }
+            Text {
+                text: Now.artist;
+                color: artist.has-hover ? Theme.text : Theme.dim;
+                font-size: 14px;
+                overflow: elide;
+                artist := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Backend.open-artist(); }
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: root.narrow ? 0px : root.side + 40px;
+        y: root.narrow ? root.side + 16px : 0px;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        if Words.note == "": WordsView { x: 0; y: 0; width: parent.width; height: parent.height; }
+        if Words.note != "": VerticalLayout {
+            alignment: center;
+            spacing: 14px;
+            Text {
+                text: Words.note;
+                color: Theme.dim;
+                font-size: 14px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                accessible-role: text;
+            }
+            if Words.can-retry: HorizontalLayout {
+                alignment: center;
+                Button { text: "Retry"; clicked => { Backend.retry(); } }
+            }
+        }
+    }
+}

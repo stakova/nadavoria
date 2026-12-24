@@ -44,7 +44,7 @@ pub struct Block {
 impl Place {
     /// Shows what changes on this computer, so it is read anew every time.
     pub fn is_ours(&self) -> bool {
-        matches!(self, Place::Queue | Place::Library | Place::Settings)
+        matches!(self, Place::Queue | Place::Library | Place::NowPlaying | Place::Settings)
     }
 }
 

@@ -54,7 +54,7 @@ impl Client {
         }
     }
 
-    fn headers(self) -> Vec<(&'static str, String)> {
+    pub fn headers(self) -> Vec<(&'static str, String)> {
         let (agent, number, version) = match self {
             Client::Vision => (VISION_AGENT, "101", "1.02"),
             Client::Ios => (IOS_AGENT, "5", "20.10.4"),

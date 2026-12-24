@@ -17,13 +17,15 @@ use std::{
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Who,
+    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
     error::{Error, Result},
     formats::Quality,
+    innertube::InnerTube,
     log,
+    lyrics::{self, Lyrics},
     model::{CardKind, Filter, Track},
     net::Http,
     player::Player,
@@ -42,8 +44,12 @@ const MAX_MORE: usize = 50;
 const THEIRS: std::ops::Range<usize> = 1..4;
 /// Rows built beyond both edges, so that a quick scroll shows no gap.
 const SPARE: f32 = 300.0;
+/// Tracks whose lyrics are remembered.
+const MAX_WORDS: usize = 20;
 
 const HISTORY_OFF: &str = "Watch history is off for this account, so plays are not kept. Turn it on at myactivity.google.com/product/youtube.";
+
+const NO_WORDS: &str = "No lyrics for this track.";
 
 pub struct App {
     pub player: Arc<Player>,
@@ -52,6 +58,7 @@ pub struct App {
     pub account: Arc<Account>,
     pub resolver: Arc<Resolver>,
     pub http: Arc<Http>,
+    pub yt: Arc<InnerTube>,
     pub settings: Mutex<Settings>,
     pub paths: Paths,
 }
@@ -77,6 +84,10 @@ struct Ui {
     queue_version: Cell<u64>,
     downloads: RefCell<Vec<Coming>>,
     accounts: RefCell<Vec<Profile>>,
+    /// Lyrics of the last tracks, newest last; none for a track without.
+    words: RefCell<Vec<(String, Option<Lyrics>)>>,
+    /// The track whose lyrics show or are on their way.
+    words_of: RefCell<String>,
     save: Timer,
     /// What the timer will save is due then.
     saved: Cell<(u64, f32)>,
@@ -174,6 +185,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
         queue_version: Cell::new(u64::MAX),
         downloads: RefCell::default(),
         accounts: RefCell::default(),
+        words: RefCell::default(),
+        words_of: RefCell::default(),
         save: Timer::default(),
         saved: Cell::new((0, first.volume)),
     });
@@ -383,7 +396,11 @@ impl Ui {
                 self.show_page();
                 return self.show_settings(true);
             }
-            Place::NowPlaying => return self.show_page(),
+            Place::NowPlaying => {
+                self.show_page();
+                self.words_of.borrow_mut().clear();
+                return self.load_words();
+            }
         };
         let ticket = self.views.borrow_mut().begin();
         self.show_page();
@@ -844,6 +861,67 @@ impl Ui {
         );
     }
 
+    /// Finds the lyrics of the track that plays, once somebody looks.
+    fn load_words(self: &Rc<Self>) {
+        let t = self.app.player.snapshot().track.unwrap_or_default();
+        *self.words_of.borrow_mut() = t.video_id.clone();
+        if t.video_id.is_empty() {
+            return self.show_words(None, "Play a track to see its lyrics.", false);
+        }
+        let known = self.words.borrow().iter().find(|(id, _)| *id == t.video_id).map(|(_, l)| l.clone());
+        if let Some(l) = known {
+            return self.show_words(l.as_ref(), NO_WORDS, false);
+        }
+        self.show_words(None, "Looking for lyrics…", false);
+        let (app, id) = (self.app.clone(), t.video_id.clone());
+        spawn(
+            move || lyrics::fetch(&app.yt, &t),
+            move |ui, r| {
+                let shows = *ui.words_of.borrow() == id;
+                match r {
+                    Ok(l) => {
+                        if shows {
+                            ui.show_words(l.as_ref(), NO_WORDS, false);
+                        }
+                        let mut all = ui.words.borrow_mut();
+                        all.retain(|(i, _)| *i != id);
+                        if all.len() == MAX_WORDS {
+                            all.remove(0);
+                        }
+                        all.push((id, l));
+                    }
+                    Err(e) => {
+                        log::line(&format!("no lyrics: {e}"));
+                        if shows {
+                            ui.show_words(None, &format!("The lyrics could not be loaded. {e}"), true);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    // shortcut: every line becomes an element at once, fine for songs; long captions of a talk
+    // would want the rows of `Layout`.
+    fn show_words(&self, l: Option<&Lyrics>, note: &str, retry: bool) {
+        let w = Words::get(&self.window);
+        let line = |l: &lyrics::Line| WordLine { at: l.at_ms as f32 / 1000.0, text: l.text.as_str().into() };
+        w.set_active(-1);
+        w.set_lines(ModelRc::new(VecModel::from_iter(l.iter().flat_map(|l| l.lines.iter().map(line)))));
+        w.set_synced(l.is_some_and(|l| l.synced));
+        w.set_source(l.map_or("", |l| l.source).into());
+        w.set_note(if l.is_some() { "" } else { note }.into());
+        w.set_can_retry(retry);
+    }
+
+    fn show_active(&self, position_s: f64) {
+        let words = self.words.borrow();
+        let of = self.words_of.borrow();
+        let l = words.iter().find(|(id, _)| *id == *of).and_then(|(_, l)| l.as_ref());
+        let i = l.and_then(|l| lyrics::active(&l.lines, (position_s * 1000.0) as u32));
+        Words::get(&self.window).set_active(i.map_or(-1, |i| i as i32));
+    }
+
     fn show_player(self: &Rc<Self>) {
         let s = self.app.player.snapshot();
         let n = Now::get(&self.window);
@@ -874,6 +952,12 @@ impl Ui {
             && self.views.borrow().now().place == Place::Queue
         {
             self.load();
+        }
+        if self.views.borrow().now().place == Place::NowPlaying {
+            if *self.words_of.borrow() != t.video_id {
+                self.load_words();
+            }
+            self.show_active(s.position_s);
         }
         // Soon after a change, and now and then for the position.
         let mark = (s.queue_version, s.volume);

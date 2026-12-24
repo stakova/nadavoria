@@ -112,7 +112,7 @@ pub fn authorization(cookies: &BTreeMap<String, String>, unix_now: u64) -> Strin
     parts.collect::<Vec<_>>().join(" ")
 }
 
-fn is_youtube(url: &str) -> bool {
+pub fn is_youtube(url: &str) -> bool {
     let h = host(url);
     url.starts_with("https://") && !h.contains('@') && (h == "youtube.com" || h.ends_with(".youtube.com"))
 }

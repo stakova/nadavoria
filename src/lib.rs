@@ -7,6 +7,7 @@ pub mod error;
 pub mod formats;
 pub mod innertube;
 pub mod log;
+pub mod lyrics;
 pub mod model;
 pub mod net;
 pub mod parse;

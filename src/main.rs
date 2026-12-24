@@ -92,7 +92,7 @@ fn window() -> Result<()> {
         read_json(&paths.state()),
         Box::new(ui::player_changed),
     );
-    let catalog = Catalog::new(yt, account.clone());
+    let catalog = Catalog::new(yt.clone(), account.clone());
     let settings = settings.into();
-    ui::run(Arc::new(App { player, catalog, cache, account, resolver, http, settings, paths }))
+    ui::run(Arc::new(App { player, catalog, cache, account, resolver, http, yt, settings, paths }))
 }

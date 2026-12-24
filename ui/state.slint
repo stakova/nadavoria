@@ -93,6 +93,19 @@ export global Now {
     in property <string> message;
 }
 
+export struct WordLine { at: float, text: string }
+
+// Lyrics of the track that plays.
+export global Words {
+    in property <[WordLine]> lines;
+    in property <int> active: -1;
+    in property <bool> synced;
+    in property <string> source;
+    // Why there are none.
+    in property <string> note;
+    in property <bool> can-retry;
+}
+
 export global Backend {
     callback go(Nav);
     callback back();

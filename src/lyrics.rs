@@ -1,0 +1,279 @@
+//! The words of a track: LRCLIB first, then captions that people wrote.
+
+use serde_json::Value;
+
+use crate::{
+    account::is_youtube,
+    error::{Error, Result},
+    innertube::{Client, InnerTube},
+    model::Track,
+};
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Line {
+    pub at_ms: u32,
+    pub text: String,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Lyrics {
+    pub source: &'static str,
+    /// Whether the times of the lines mean anything.
+    pub synced: bool,
+    pub lines: Vec<Line>,
+}
+
+const MAX_ANSWER: u64 = 2 << 20;
+
+pub fn fetch(yt: &InnerTube, t: &Track) -> Result<Option<Lyrics>> {
+    let mut asked = lrclib(yt, t, true);
+    if matches!(asked, Ok(Found::Unknown)) && !t.album.is_empty() {
+        asked = lrclib(yt, t, false);
+    }
+    match asked {
+        Ok(Found::Words(l)) => Ok(Some(l)),
+        Ok(Found::Instrumental) => Ok(None),
+        Ok(Found::Unknown) => captions(yt, &t.video_id),
+        // Without captions, too, it stays unknown whether there are words.
+        Err(e) => captions(yt, &t.video_id)?.map(Some).ok_or(e),
+    }
+}
+
+enum Found {
+    Words(Lyrics),
+    Instrumental,
+    Unknown,
+}
+
+fn lrclib(yt: &InnerTube, t: &Track, with_album: bool) -> Result<Found> {
+    let mut url = format!(
+        "{}/api/get?artist_name={}&track_name={}",
+        yt.origins.lrclib,
+        percent(&t.artist),
+        percent(&t.title)
+    );
+    if with_album && !t.album.is_empty() {
+        url += &format!("&album_name={}", percent(&t.album));
+    }
+    if t.duration_s > 0 {
+        url += &format!("&duration={}", t.duration_s);
+    }
+    let (status, body) = yt.http.get(&url, &[("User-Agent", "nadavoria".into())], MAX_ANSWER)?;
+    match status {
+        200 => {}
+        404 => return Ok(Found::Unknown),
+        code => return Err(Error::Http(code)),
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| Error::Parse("lyrics"))?;
+    if v["instrumental"] == true {
+        return Ok(Found::Instrumental);
+    }
+    let words = |synced, lines| Found::Words(Lyrics { source: "LRCLIB", synced, lines });
+    let synced = parse_lrc(v["syncedLyrics"].as_str().unwrap_or_default());
+    if !synced.is_empty() {
+        return Ok(words(true, synced));
+    }
+    let plain = v["plainLyrics"].as_str().unwrap_or_default().trim();
+    if plain.is_empty() {
+        return Ok(Found::Unknown);
+    }
+    Ok(words(false, plain.lines().map(|l| Line { at_ms: 0, text: l.trim().into() }).collect()))
+}
+
+fn percent(s: &str) -> String {
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"-._~".contains(&b);
+    s.bytes().map(|b| if safe(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn captions(yt: &InnerTube, video_id: &str) -> Result<Option<Lyrics>> {
+    let player = yt.player(Client::Vision, video_id)?.json;
+    let Some(url) = caption_url(&player, &yt.origins.www) else { return Ok(None) };
+    let (status, body) = yt.http.get(&url, &Client::Vision.headers(), MAX_ANSWER)?;
+    if status != 200 {
+        return Err(Error::Http(status));
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| Error::Parse("captions"))?;
+    let lines = v["events"].as_array().into_iter().flatten().filter_map(|e| {
+        let parts = e["segs"].as_array()?.iter().filter_map(|s| s["utf8"].as_str());
+        let text = parts.collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        let at_ms = e["tStartMs"].as_u64()?.try_into().ok()?;
+        (!text.is_empty()).then_some(Line { at_ms, text })
+    });
+    let lines: Vec<Line> = lines.collect();
+    Ok((!lines.is_empty()).then_some(Lyrics { source: "YouTube captions", synced: true, lines }))
+}
+
+/// The captions people wrote: in the track's main language, or the first there are.
+fn caption_url(player: &Value, www: &str) -> Option<String> {
+    let list = player.pointer("/captions/playerCaptionsTracklistRenderer")?;
+    let tracks = list["captionTracks"].as_array()?;
+    let main = list.pointer("/audioTracks/0/defaultCaptionTrackIndex").and_then(Value::as_u64);
+    let track = main
+        .and_then(|i| tracks.get(i as usize))
+        .into_iter()
+        .chain(tracks)
+        .find(|t| t["kind"] != "asr")?;
+    let url = track["baseUrl"].as_str()?;
+    (is_youtube(url) || url.starts_with(&format!("{www}/"))).then(|| format!("{url}&fmt=json3"))
+}
+
+/// Lines of `[mm:ss.xx]words`, in the order they are sung. A line may have several stamps.
+pub fn parse_lrc(s: &str) -> Vec<Line> {
+    let mut out = vec![];
+    for l in s.lines() {
+        let mut rest = l.trim();
+        let mut stamps = vec![];
+        while let Some((tag, after)) = rest.strip_prefix('[').and_then(|r| r.split_once(']')) {
+            let Some(ms) = stamp(tag) else { break };
+            stamps.push(ms);
+            rest = after.trim_start();
+        }
+        out.extend(stamps.into_iter().map(|at_ms| Line { at_ms, text: rest.trim().into() }));
+    }
+    out.sort_by_key(|l| l.at_ms);
+    out
+}
+
+fn stamp(tag: &str) -> Option<u32> {
+    let (m, s) = tag.split_once(':')?;
+    let m: u32 = m.parse().ok()?;
+    let s: f64 = s.parse().ok().filter(|s| (0.0..60.0).contains(s))?;
+    m.checked_mul(60_000)?.checked_add((s * 1000.0).round() as u32)
+}
+
+/// The line that is sung at a time.
+pub fn active(lines: &[Line], at_ms: u32) -> Option<usize> {
+    lines.partition_point(|l| l.at_ms <= at_ms).checked_sub(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        net::{Http, Origins},
+        testserver::{Req, Resp, TestServer, fixture},
+    };
+    use serde_json::json;
+
+    fn line(at_ms: u32, text: &str) -> Line {
+        Line { at_ms, text: text.into() }
+    }
+    fn track() -> Track {
+        Track {
+            video_id: "3IUqoyTxEU8".into(),
+            title: "Hati-Hati & di Jalan?".into(),
+            artist: "Tulus".into(),
+            album: "Manusia".into(),
+            duration_s: 242,
+            ..Track::default()
+        }
+    }
+    /// LRCLIB as given; YouTube with the recorded captions.
+    fn serve(lrclib: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> (TestServer, InnerTube) {
+        let base = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
+        let b = base.clone();
+        let s = TestServer::start(move |r| {
+            if r.path.starts_with("/api/get") {
+                lrclib(r)
+            } else if r.path.contains("visitor_id") {
+                Resp::json(&json!({"responseContext": {"visitorData": "V"}}))
+            } else if r.path.contains("/player") {
+                Resp::json(&fixture("visionos-player-captions", b.get().unwrap()))
+            } else {
+                Resp::json(&fixture("timedtext-json3", ""))
+            }
+        });
+        base.set(s.base.clone()).unwrap();
+        let yt = InnerTube::new(Http::new(None).unwrap(), Origins::all(&s.base));
+        (s, yt)
+    }
+
+    #[test]
+    fn lrc_lines() {
+        assert_eq!(parse_lrc("[01:02.50]Hi"), [line(62_500, "Hi")]);
+        assert_eq!(
+            parse_lrc("[ar:X]\n[00:10.00][00:05.5] Again \n[00:07.123]mid\n[00:08]\n"),
+            [line(5_500, "Again"), line(7_123, "mid"), line(8_000, ""), line(10_000, "Again")]
+        );
+        for junk in ["", "[1:2]", "[", "[]", "[::]", "[99999999999:00.00]x", "[00:0é.00]x", "no stamp", "[-1:00.00]x"] {
+            parse_lrc(junk);
+        }
+        assert_eq!(parse_lrc("no stamp"), []);
+    }
+
+    #[test]
+    fn the_line_that_is_sung() {
+        let l = [line(1000, "a"), line(2000, "b"), line(2000, "c")];
+        let at = [0, 999, 1000, 1999, 2000, 99_999].map(|ms| active(&l, ms));
+        assert_eq!(at, [None, None, Some(0), Some(0), Some(2), Some(2)]);
+        assert_eq!(active(&[], 5), None);
+    }
+
+    #[test]
+    fn lrclib_is_asked_for_exactly_this_track() {
+        let (s, yt) = serve(|_| Resp::json(&json!({"plainLyrics": "p", "syncedLyrics": "[00:01.00]one"})));
+        let l = fetch(&yt, &track()).unwrap().unwrap();
+        assert_eq!((l.synced, &l.lines[..], l.source), (true, &[line(1000, "one")][..], "LRCLIB"));
+        let r = &s.requests("/api/get")[0];
+        assert_eq!(
+            r.path,
+            "/api/get?artist_name=Tulus&track_name=Hati-Hati%20%26%20di%20Jalan%3F&album_name=Manusia&duration=242"
+        );
+        assert_eq!(r.headers["user-agent"], "nadavoria");
+        assert_eq!(s.count("/player"), 0);
+    }
+
+    #[test]
+    fn plain_words_and_none_at_all() {
+        let (_s, yt) = serve(|_| Resp::json(&json!({"plainLyrics": "one\n\ntwo\n", "syncedLyrics": null})));
+        let l = fetch(&yt, &track()).unwrap().unwrap();
+        assert!(!l.synced);
+        assert_eq!(l.lines.iter().map(|l| &*l.text).collect::<Vec<_>>(), ["one", "", "two"]);
+        let (s, yt) = serve(|_| Resp::json(&json!({"instrumental": true, "plainLyrics": null, "syncedLyrics": null})));
+        assert_eq!(fetch(&yt, &track()).unwrap(), None);
+        assert_eq!(s.count("/player"), 0, "an instrumental has no words to look for");
+    }
+
+    #[test]
+    fn an_unknown_album_is_left_out() {
+        let (s, yt) = serve(|r| {
+            if r.path.contains("album_name") { Resp::new(404, "") } else { Resp::json(&json!({"plainLyrics": "p"})) }
+        });
+        assert!(fetch(&yt, &track()).unwrap().is_some());
+        assert_eq!(s.count("/api/get"), 2);
+    }
+
+    #[test]
+    fn captions_stand_in() {
+        let (s, yt) = serve(|_| Resp::new(404, ""));
+        let l = fetch(&yt, &track()).unwrap().unwrap();
+        assert_eq!((l.synced, l.source), (true, "YouTube captions"));
+        assert_eq!(l.lines[0], line(1360, "la la la"));
+        assert!(l.lines.iter().any(|l| l.text.contains("second line here")));
+        assert!(l.lines.iter().all(|l| !l.text.trim().is_empty() && !l.text.contains('\n')));
+        let asked = s.requests("/api/timedtext");
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].path.ends_with("&lang=en&fmt=json3") && !asked[0].path.contains("kind=asr"));
+    }
+
+    #[test]
+    fn captions_a_machine_heard_are_not_lyrics() {
+        let only = |kind: &str, url: &str| {
+            json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": url, "kind": kind}]}}})
+        };
+        assert_eq!(caption_url(&only("asr", "https://www.youtube.com/api/timedtext?v=1"), "x"), None);
+        let ok = "https://www.youtube.com/api/timedtext?v=1";
+        assert_eq!(caption_url(&only("", ok), "x"), Some(format!("{ok}&fmt=json3")));
+        assert_eq!(caption_url(&only("", "https://evil.example/api/timedtext?v=1"), "x"), None);
+        assert_eq!(caption_url(&json!({}), "x"), None);
+    }
+
+    #[test]
+    fn trouble_is_told_apart_from_no_lyrics() {
+        let (_s, yt) = serve(|_| Resp::new(500, ""));
+        assert!(fetch(&yt, &track()).unwrap().is_some(), "captions help here, too");
+        let s = TestServer::start(|_| Resp::new(500, ""));
+        let yt = InnerTube::new(Http::new(None).unwrap(), Origins::all(&s.base));
+        assert!(fetch(&yt, &track()).is_err());
+    }
+}

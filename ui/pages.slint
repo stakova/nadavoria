@@ -4,6 +4,7 @@ import { Button, Chip, Field, Icon, IconButton } from "controls.slint";
 import { Backend, Nav, Page, Phase } from "state.slint";
 import { RowView } from "tracklist.slint";
 import { SettingsView } from "settings.slint";
+import { NowPlayingView } from "nowplaying.slint";
 
 component SearchBar inherits VerticalLayout {
     spacing: 10px;
@@ -62,7 +63,7 @@ component Notice inherits VerticalLayout {
 
 export component Content inherits Rectangle {
     // Home, search and the like: rows, or why there are none.
-    property <bool> listed: Page.nav != Nav.settings;
+    property <bool> listed: Page.nav != Nav.settings && Page.nav != Nav.now-playing;
     public function focus-search() { bar.take-focus(); }
     VerticalLayout {
         padding-left: 20px;
@@ -77,7 +78,7 @@ export component Content inherits Rectangle {
                 height: 36px;
                 horizontal-stretch: 1;
                 text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.search ? "Search" : Page.nav == Nav.library ? "Library"
-                    : Page.nav == Nav.queue ? "Queue" : Page.nav == Nav.settings ? "Settings" : "";
+                    : Page.nav == Nav.queue ? "Queue" : Page.nav == Nav.settings ? "Settings" : Page.nav == Nav.now-playing ? "Now playing" : "";
                 color: Theme.text;
                 font-size: 20px;
                 font-weight: 700;
@@ -91,6 +92,7 @@ export component Content inherits Rectangle {
         }
         Rectangle {
             vertical-stretch: 1;
+            if Page.nav == Nav.now-playing: NowPlayingView { x: 0; y: 0; width: parent.width; height: parent.height; }
             if Page.nav == Nav.settings: SettingsView { x: 0; y: 0; width: parent.width; height: parent.height; }
             if root.listed && Page.phase == Phase.ready && Page.nothing == "": Rows { x: 0; y: 0; width: parent.width; height: parent.height; }
             if root.listed && Page.phase == Phase.ready && Page.nothing != "": Notice { x: 0; width: parent.width; text: Page.nothing; }
