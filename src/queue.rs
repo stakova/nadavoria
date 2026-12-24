@@ -88,6 +88,22 @@ impl Queue {
         self.items.extend(t);
     }
 
+    /// Adds the rest of the list the queue was made from, mixed in when shuffled.
+    pub fn more(&mut self, t: Vec<Track>) {
+        let old = self.items.len();
+        self.append(t);
+        if self.shuffle {
+            let first = self.pos.map_or(0, |p| p + 1);
+            for i in (old.max(first)..self.order.len()).rev() {
+                self.order.remove(i);
+            }
+            for i in old..self.items.len() {
+                let at = first + self.random() as usize % (self.order.len() - first + 1);
+                self.order.insert(at, i);
+            }
+        }
+    }
+
     /// Takes `items()[i]` out. When it is the current one, what follows it becomes current.
     pub fn remove(&mut self, i: usize) {
         if i >= self.items.len() {
@@ -321,5 +337,25 @@ mod tests {
             assert_eq!(b.current_index(), None);
             assert_eq!(b.order.len(), b.items.len());
         }
+    }
+
+    #[test]
+    fn the_rest_of_a_shuffled_list_is_shuffled_in() {
+        let mut a = q("abcde", 0);
+        a.set_shuffle(true, 7);
+        a.advance(true);
+        let (now, before) = (id(a.current()).to_string(), a.order[..2].to_vec());
+        a.more(q("fghijklmnopqrst", 0).items);
+        assert_eq!((id(a.current()), &a.order[..2]), (now.as_str(), &before[..]));
+        let late = a.order[2..5].iter().any(|i| *i > 4) || a.order[17..].iter().any(|i| *i < 5);
+        assert!(late, "{:?}", a.order);
+        assert_ne!(a.order[5..], (5..20).collect::<Vec<_>>()[..]);
+        let mut all = a.order.clone();
+        all.sort();
+        assert!(all.into_iter().eq(0..20));
+        // In order when not shuffled.
+        let mut b = q("ab", 0);
+        b.more(q("cd", 0).items);
+        assert_eq!(b.order, [0, 1, 2, 3]);
     }
 }

@@ -13,7 +13,7 @@ use nadavoria::{
     innertube::InnerTube,
     log,
     model::Track,
-    net::{Http, Origins},
+    net::{Http, Origins, usable_proxy},
     player::Player,
     resolver::Resolver,
     selftest,
@@ -82,15 +82,15 @@ fn window() -> Result<()> {
     std::fs::create_dir_all(&paths.data)?;
     log::init(&paths.data.join("nadavoria.log"));
     let settings: Settings = read_json(&paths.settings());
-    let proxy = Some(settings.proxy.as_str()).filter(|p| !p.is_empty());
+    let (proxy, proxy_note) = usable_proxy(&settings.proxy);
     let http = Arc::new(Http::new(proxy)?);
     let yt = Arc::new(InnerTube::new(Http::new(proxy)?, Origins::default()));
     let account = Arc::new(Account::open(yt.clone(), paths.session.clone()));
     let mut resolver = Resolver::new(yt.clone(), settings.quality);
     resolver.ytdlp = YtDlp::find(proxy);
     let resolver = Arc::new(resolver);
-    let folder = settings.cache_dir.clone().unwrap_or_else(|| paths.cache.clone());
-    let cache = Cache::open(&folder, u64::from(settings.cache_limit_mb) << 20)?;
+    let limit = u64::from(settings.cache_limit_mb) << 20;
+    let (cache, cache_note) = Cache::open_or(settings.cache_dir.as_deref(), &paths.cache, limit)?;
     let player = Player::new(
         cache.clone(),
         resolver.clone(),
@@ -99,6 +99,9 @@ fn window() -> Result<()> {
         read_json(&paths.state()),
         Box::new(ui::player_changed),
     );
+    if let Some(note) = proxy_note.map(String::from).or(cache_note) {
+        player.say(&note);
+    }
     let catalog = Catalog::new(yt.clone(), account.clone());
     let settings = settings.into();
     ui::run(Arc::new(App { player, catalog, cache, account, resolver, http, yt, settings, paths }))

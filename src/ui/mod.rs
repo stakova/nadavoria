@@ -100,7 +100,7 @@ struct Ui {
     words_of: RefCell<String>,
     save: Timer,
     /// What the timer will save is due then.
-    saved: Cell<(u64, f32)>,
+    saved: Cell<(u64, f32, bool, Repeat)>,
 }
 
 thread_local! {
@@ -209,7 +209,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         words: RefCell::default(),
         words_of: RefCell::default(),
         save: Timer::default(),
-        saved: Cell::new((0, first.volume)),
+        saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
     UI.set(Some(ui.clone()));
     ui.connect();
@@ -321,7 +321,7 @@ impl Ui {
             let (note, bad) = match usable_folder(&typed) {
                 Ok(folder) => {
                     ui.change(|s| s.cache_dir = folder);
-                    ("Applies after restart. Files already stored stay in the old folder.".to_string(), false)
+                    ("Applies after restart, in a folder “Nadavoria cache” there. Files already stored stay in the old one.".to_string(), false)
                 }
                 Err(e) => (e.to_string(), true),
             };
@@ -389,7 +389,13 @@ impl Ui {
         } else {
             self.show_page();
         }
+        self.show_query();
         if place == Place::Search { self.window.invoke_focus_search() } else { self.window.invoke_take_keys() }
+    }
+
+    /// Only when a page opens: an answer that arrives must leave alone what is being typed.
+    fn show_query(&self) {
+        Page::get(&self.window).set_query(self.views.borrow().now().query.as_str().into());
     }
 
     fn back(self: &Rc<Self>) {
@@ -400,6 +406,7 @@ impl Ui {
             } else {
                 self.show_page()
             }
+            self.show_query();
             self.window.invoke_take_keys();
         }
     }
@@ -550,7 +557,7 @@ impl Ui {
                 v.more = more;
                 // Whoever pressed Play all meant these, too.
                 if v.queued.is_some_and(|q| q == ui.app.player.snapshot().queue_version) && !tracks.is_empty() {
-                    ui.app.player.with_queue(|q| q.append(tracks));
+                    ui.app.player.with_queue(|q| q.more(tracks));
                     v.queued = Some(ui.app.player.snapshot().queue_version);
                 }
                 drop(views);
@@ -578,7 +585,6 @@ impl Ui {
         p.set_thumb(v.thumb.as_str().into());
         p.set_can_go_back(views.can_go_back());
         if v.place == Place::Search {
-            p.set_query(v.query.as_str().into());
             p.set_filter(Filter::ALL.iter().position(|f| *f == v.filter).unwrap_or(0) as i32);
         }
         p.set_has_tracks(v.blocks.iter().any(|b| !b.tracks().is_empty()));
@@ -993,7 +999,7 @@ impl Ui {
         let s = self.app.player.snapshot();
         self.show_outside(&s);
         // Soon after a change, and now and then for the position.
-        let mark = (s.queue_version, s.volume);
+        let mark = (s.queue_version, s.volume, s.shuffle, s.repeat);
         if self.saved.replace(mark) != mark {
             self.save_in(Duration::from_secs(2));
         } else if s.playing && !self.save.running() {

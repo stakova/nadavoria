@@ -61,7 +61,8 @@ tab in your browser. Whoever has that text has your account, so do not share it.
 `session.json` as plain text, or in the file `NADA_SESSION` names.
 
 **Where things are.** Settings, queue and session: `%APPDATA%\Nadavoria`. Music:
-`%LOCALAPPDATA%\Nadavoria\cache`. With `NADA_DATA=<folder>` set, everything is in that folder.
+`%LOCALAPPDATA%\Nadavoria\cache`. A cache folder you
+choose in Settings gets a `Nadavoria cache` folder of its own inside. With `NADA_DATA=<folder>` set, everything is in that folder.
 
 **What leaves your computer.** Requests go to YouTube. Opening the lyrics of a song also sends its
 title, artist, album and length to [lrclib.net](https://lrclib.net). Nothing else is contacted.

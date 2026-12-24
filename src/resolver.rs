@@ -28,7 +28,13 @@ const TOTAL_TIME: Duration = Duration::from_secs(90);
 const ASKED: [Client; 6] =
     [Client::Vision, Client::Ios, Client::Vision, Client::Vision, Client::Vision, Client::Vision];
 const QUICK_TIME: Duration = Duration::from_secs(30);
+const CUT_OFF: &str = "YouTube does not serve all of this track";
 const NO_AUDIO: &str = "YouTube listed no audio this app can play";
+
+/// Whether a refusal, after all tries, is about the track and not about who asks.
+fn at_fault(why: &str) -> bool {
+    why == NO_AUDIO || why == CUT_OFF
+}
 
 #[derive(Clone)]
 pub struct Stream {
@@ -90,7 +96,10 @@ impl Resolver {
             }
         }
         let quality = *self.quality.lock().unwrap();
-        let resolved = self.find(video_id, quality)?;
+        let resolved = self.find(video_id, quality).map_err(|e| match e {
+            Error::Refused(why) if at_fault(&why) => Error::Unplayable(why),
+            e => e,
+        })?;
         if let Resolved::File(s) = &resolved {
             log::line(&format!(
                 "{video_id}: {} itag {} at {} bit/s from {}, until {}",
@@ -119,7 +128,7 @@ impl Resolver {
                 Err(e @ Error::Unplayable(_)) => return Err(e),
                 Err(e) => why = e,
             }
-            if matches!(why, Error::Refused(_)) {
+            if matches!(&why, Error::Refused(w) if !at_fault(w)) {
                 self.rest.lock().unwrap().refused(self.yt.now());
             }
         }
@@ -207,7 +216,7 @@ impl Resolver {
             let Some(at) = at.or_else(|| p.size.is_none().then(|| size.unwrap_or(1) - 1)) else { break };
             let r = self.yt.http.get_range(&urls, at, at)?;
             if r.status != 206 {
-                return Err(Error::Refused(format!("YouTube's media server refused the stream (HTTP {})", r.status)));
+                return Err(Error::Refused(CUT_OFF.into()));
             }
             size = size.or(r.total);
         }
@@ -496,7 +505,7 @@ mod tests {
         let mut r = resolver(&s);
         let runs = rescue(&mut r, &s.base, "quick full");
         let why = r.resolve(ID).err().unwrap().to_string();
-        assert_eq!(why, "YouTube's media server refused the stream (HTTP 403)");
+        assert_eq!(why, CUT_OFF);
         assert_eq!(runs.lock().unwrap().len(), 2);
     }
 
@@ -514,6 +523,19 @@ mod tests {
             r.forget(ID);
         }
         assert_eq!(s.count("/player"), 24 + 18);
+    }
+
+    #[test]
+    fn a_track_cut_off_for_every_visitor_is_at_fault_itself() {
+        let s = serve(|_, _, b| ok(b), |_| false);
+        assert!(matches!(resolver(&s).resolve(ID), Err(Error::Unplayable(w)) if w == CUT_OFF));
+        // It says nothing about the player API, which therefore does not rest.
+        let mut r = resolver(&s);
+        rescue(&mut r, &s.base, "quick full");
+        for _ in 0..4 {
+            assert!(matches!(r.resolve(ID), Err(Error::Unplayable(_))));
+        }
+        assert_eq!(s.count("/player"), 5 * 6);
     }
 
     #[test]

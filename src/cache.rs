@@ -29,7 +29,7 @@ use crate::{
 
 pub const CHUNK: u64 = 256 * 1024;
 /// How long a download goes on trying without getting a byte.
-const PATIENCE: Duration = Duration::from_secs(60);
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 60 });
 
 struct State {
     have: Vec<bool>,
@@ -254,6 +254,11 @@ struct Index {
     active: HashMap<String, Active>,
 }
 
+/// More than this in one try was the computer asleep.
+const LONGEST_TRY: Duration = Duration::from_secs(20);
+/// In the folder the user chose, whose other files are not the app's.
+const FOLDER: &str = "Nadavoria cache";
+
 pub struct Cache {
     dir: PathBuf,
     limit: AtomicU64,
@@ -278,7 +283,10 @@ impl Cache {
             let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
             let container = match ext {
                 "part" => {
-                    let _ = fs::remove_file(&path);
+                    let ours = |(id, n): (&str, &str)| valid_video_id(id) && n.parse::<u64>().is_ok();
+                    if id.split_once('.').is_some_and(ours) {
+                        let _ = fs::remove_file(&path);
+                    }
                     continue;
                 }
                 "webm" => Container::WebM,
@@ -312,6 +320,19 @@ impl Cache {
         });
         cache.save(&cache.index.lock().unwrap());
         Ok(cache)
+    }
+
+    /// In the folder the user chose, or in the usual one with a note when that cannot be had.
+    pub fn open_or(chosen: Option<&Path>, usual: &Path, limit: u64) -> Result<(Arc<Cache>, Option<String>)> {
+        let Some(folder) = chosen else { return Ok((Cache::open(usual, limit)?, None)) };
+        match Cache::open(&folder.join(FOLDER), limit) {
+            Ok(c) => Ok((c, None)),
+            Err(e) => {
+                log::line(&format!("cache folder not opened: {e}"));
+                let note = "Your cache folder cannot be opened, so the usual one is used until the next start.";
+                Ok((Cache::open(usual, limit)?, Some(note.into())))
+            }
+        }
     }
 
     fn save(&self, index: &Index) {
@@ -509,7 +530,8 @@ impl Cache {
 /// Fills a file. Holds it weakly between chunks, so that it ends once nobody wants the track.
 fn download(file: Weak<TrackFile>, cache: Weak<Cache>, r: Arc<Resolver>, mut stream: Stream) {
     let id = stream.video_id.clone();
-    let mut last_byte = Instant::now();
+    // Spent on trying since the last byte. The clock alone would count the time asleep, too.
+    let mut tried = Duration::ZERO;
     let mut wait = Duration::from_millis(500);
     let mut refusals = 0;
     let give_up = |why: String| {
@@ -530,6 +552,7 @@ fn download(file: Weak<TrackFile>, cache: Weak<Cache>, r: Arc<Resolver>, mut str
         drop(f);
         let start = chunk * CHUNK;
         let end = (start + CHUNK).min(stream.size) - 1;
+        let asked = Instant::now();
         let mut got = r.range(&stream, start, end).map(Some);
         if matches!(got, Err(Error::Refused(_))) {
             // The URL ran out: another one for the same file, and the same bytes again.
@@ -571,11 +594,12 @@ fn download(file: Weak<TrackFile>, cache: Weak<Cache>, r: Arc<Resolver>, mut str
                     }
                     return;
                 }
-                last_byte = Instant::now();
+                tried = Duration::ZERO;
                 wait = Duration::from_millis(500);
                 refusals = 0;
             }
-            Err(e) if e.retryable() && last_byte.elapsed() < PATIENCE => {
+            Err(e) if e.retryable() && tried < PATIENCE => {
+                tried += wait + asked.elapsed().min(LONGEST_TRY);
                 if let Some(f) = file.upgrade() {
                     f.update(|s| s.stalled = true);
                 }
@@ -841,7 +865,7 @@ mod tests {
         v["aaaaaaaaaaa"] = "nonsense".into();
         std::fs::write(&p, v.to_string()).unwrap();
         std::fs::remove_file(x.d.path().join("bbbbbbbbbbb.webm")).unwrap();
-        std::fs::write(x.d.path().join("old.1.part"), "x").unwrap();
+        std::fs::write(x.d.path().join("aaaaaaaaaaa.1.part"), "x").unwrap();
         std::fs::write(x.d.path().join("notes.txt"), "mine").unwrap();
         let c = Cache::open(x.d.path(), 1 << 40).unwrap();
         let mut e: Vec<_> = c.entries().into_iter().map(|e| (e.track.title, e.pinned)).collect();
@@ -871,5 +895,35 @@ mod tests {
         assert!(x.c.track(&t("../../evil"), &x.r).is_err());
         assert!(x.c.remove("../index").is_err());
         assert_eq!(x.s.count("/"), 0);
+    }
+
+    #[test]
+    fn a_chosen_folder_keeps_its_own_files() {
+        let d = tempfile::tempdir().unwrap();
+        let theirs = ["movie.part", "holiday.webm", "01-Intro.m4a", "index.json", "aaaaaaaaaaa.webm"];
+        for f in theirs {
+            std::fs::write(d.path().join(f), "[1]").unwrap();
+        }
+        let (c, note) = Cache::open_or(Some(d.path()), Path::new("unused"), 1 << 30).unwrap();
+        assert_eq!((c.entries().len(), note), (0, None));
+        for f in theirs {
+            assert_eq!(std::fs::read(d.path().join(f)).unwrap(), b"[1]", "{f}");
+        }
+        // Within its own folder, too, only what it made itself goes.
+        let own = d.path().join(FOLDER);
+        std::fs::write(own.join("movie.part"), "x").unwrap();
+        std::fs::write(own.join("aaaaaaaaaaa.17.part"), "x").unwrap();
+        Cache::open_or(Some(d.path()), Path::new("unused"), 1 << 30).unwrap();
+        assert!(own.join("movie.part").exists() && !own.join("aaaaaaaaaaa.17.part").exists());
+    }
+
+    #[test]
+    fn a_chosen_folder_that_is_gone_gives_way_to_the_usual_one() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("file"), "x").unwrap();
+        let usual = d.path().join("usual");
+        let (_, note) = Cache::open_or(Some(&d.path().join("file")), &usual, 1 << 30).unwrap();
+        assert!(note.unwrap().contains("cache folder"));
+        assert!(usual.join("index.json").exists());
     }
 }

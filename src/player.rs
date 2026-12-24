@@ -22,6 +22,8 @@ use crate::{
 const MAX_FAILURES: u32 = 3;
 /// A live stream heard this long is joined again when it breaks off: its address lasts 6 hours.
 const REJOIN_AFTER: f64 = 60.0;
+/// Seconds heard after which a track that broke off may be started anew once more.
+const AGAIN_AFTER: f64 = 10.0;
 /// Skips faster than this are one: only the last is looked up.
 const SKIP_PAUSE: Duration = Duration::from_millis(250);
 
@@ -67,6 +69,8 @@ struct Inner {
     stage: Stage,
     playing: bool,
     live: bool,
+    /// Started anew after it broke off, and not yet heard for a while.
+    again: bool,
     /// The engine waits for bytes.
     waiting: bool,
     position: f64,
@@ -139,6 +143,7 @@ impl Player {
                 stage: Stage::Idle,
                 playing: false,
                 live: false,
+                again: false,
                 waiting: false,
                 position: saved.position_s.max(0.0),
                 duration,
@@ -320,11 +325,19 @@ impl Player {
     pub fn set_shuffle(&self, on: bool) {
         let mut seed = [0; 8];
         let _ = getrandom::fill(&mut seed);
-        self.with_queue(|q| q.set_shuffle(on, u64::from_le_bytes(seed)));
+        self.reorder(|q| q.set_shuffle(on, u64::from_le_bytes(seed)));
     }
 
     pub fn set_repeat(&self, r: Repeat) {
-        self.with_queue(|q| q.repeat = r);
+        self.reorder(|q| q.repeat = r);
+    }
+
+    /// Changes what follows, and neither the tracks nor the current one.
+    fn reorder(&self, f: impl FnOnce(&mut Queue)) {
+        self.act(|i| {
+            f(&mut i.queue);
+            self.plan(i);
+        });
     }
 
     fn stop(&self, i: &mut Inner) {
@@ -346,7 +359,7 @@ impl Player {
         let generation = Self::number(i);
         i.generation = generation;
         (i.stage, i.playing) = (Stage::Loading, true);
-        i.live = false;
+        (i.live, i.again) = (false, false);
         (i.position, i.duration, i.heard, i.reported) = (at, track.duration_s as f64, 0.0, false);
         let hurried = i.loaded_at.replace(Instant::now()).is_some_and(|t| t.elapsed() < SKIP_PAUSE);
         let Some(me) = self.me.upgrade() else { return };
@@ -464,7 +477,7 @@ impl Player {
             return false;
         }
         i.generation = generation;
-        (i.position, i.heard, i.reported) = (0.0, 0.0, false);
+        (i.position, i.heard, i.reported, i.again) = (0.0, 0.0, false, false);
         i.duration = i.queue.current().map_or(0.0, |t| t.duration_s as f64);
         true
     }
@@ -495,6 +508,7 @@ impl Player {
                     i.heard += step;
                 }
                 i.position = at;
+                i.again &= i.heard < AGAIN_AFTER;
                 if !i.reported && i.heard >= counts_after(i.duration) {
                     i.reported = true;
                     self.report(&i);
@@ -520,6 +534,12 @@ impl Player {
                 if i.live && i.heard > REJOIN_AFTER {
                     log::line(&format!("live stream joined again: {why}"));
                     self.start(&mut i, 0.0);
+                } else if !i.live && !for_good && !i.again {
+                    // The network may be back since the download gave up.
+                    log::line(&format!("started anew: {why}"));
+                    let (at, reported) = (i.position, i.reported);
+                    self.start(&mut i, at);
+                    (i.again, i.reported) = (true, reported);
                 } else {
                     self.failed(&mut i, &why, for_good);
                 }
@@ -879,5 +899,40 @@ mod tests {
         r.p.lock().heard = 100.0;
         wait_for("a second look-up", || r.asked(A) == 2);
         wait_for("sound again", || r.playing(A));
+    }
+
+    #[test]
+    fn a_long_outage_is_gone_over_once_the_network_is_back() {
+        let since = Arc::new(Mutex::new(None::<Instant>));
+        let r = rig(SavedState::default(), false, move |r| {
+            let media = r.path.contains("/videoplayback") && r.range().is_some_and(|(a, b)| b > a);
+            // Longer than a download waits.
+            let out = media && since.lock().unwrap().get_or_insert_with(Instant::now).elapsed().as_secs_f64() < 4.5;
+            out.then(Resp::hang_up)
+        });
+        r.p.play_all(many("ab"), 0);
+        wait_for("sound", || r.playing(A));
+        assert_eq!(r.p.snapshot().message, "");
+    }
+
+    #[test]
+    fn a_track_youtube_has_no_audio_for_is_skipped() {
+        let r = rig(SavedState::default(), false, |r| {
+            let a = r.path.contains("/player") && r.json()["videoId"] == A;
+            a.then(|| Resp::json(&serde_json::json!({"playabilityStatus": {"status": "OK"}})))
+        });
+        r.p.play_all(many("ab"), 0);
+        wait_for("the second", || r.playing(B));
+    }
+
+    #[test]
+    fn only_other_tracks_make_another_queue() {
+        let r = rig(SavedState::default(), false, |_| None);
+        let v = r.p.snapshot().queue_version;
+        r.p.set_repeat(Repeat::All);
+        r.p.set_shuffle(true);
+        assert_eq!(r.p.snapshot().queue_version, v);
+        r.p.with_queue(|q| q.append(many("a")));
+        assert_ne!(r.p.snapshot().queue_version, v);
     }
 }

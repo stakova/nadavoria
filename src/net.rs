@@ -53,6 +53,16 @@ pub struct RangeReply {
     pub used: usize,
 }
 
+/// The proxy to use, and what to tell the user. One that is not valid lets nothing through: going
+/// around it would show the address that it is there to hide.
+pub fn usable_proxy(typed: &str) -> (Option<&str>, Option<&'static str>) {
+    const NOWHERE: &str = "http://127.0.0.1:9";
+    match Http::new(Some(typed)) {
+        Ok(_) => (Some(typed).filter(|p| !p.trim().is_empty()), None),
+        Err(_) => (Some(NOWHERE), Some("The proxy in Settings is not valid. Nothing loads until you change it.")),
+    }
+}
+
 pub struct Http {
     agent: Agent,
     down: Mutex<HashMap<String, Instant>>,
@@ -273,5 +283,13 @@ mod tests {
     fn a_bad_proxy_is_an_error() {
         assert!(Http::new(Some("nonsense://x y")).is_err());
         assert!(Http::new(Some("socks5://127.0.0.1:1080")).is_ok());
+    }
+
+    #[test]
+    fn a_broken_proxy_is_told_and_not_gone_around() {
+        assert_eq!(usable_proxy(""), (None, None));
+        assert_eq!(usable_proxy("http://127.0.0.1:8080"), (Some("http://127.0.0.1:8080"), None));
+        let (instead, note) = usable_proxy("not a proxy ://");
+        assert!(Http::new(instead).is_ok() && instead.is_some() && note.is_some());
     }
 }
