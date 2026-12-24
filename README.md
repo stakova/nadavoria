@@ -7,6 +7,7 @@ background service, no open port.
 - Queue with shuffle and repeat, tracks that follow each other without a gap, 24/7 live streams
 - Synced lyrics, downloads that play offline
 - Media keys, the Windows media flyout, a tray icon, keyboard shortcuts
+- The window takes on the colour of the cover that plays, and its look can be changed with a theme file
 - Optional sign-in for your library and history; audio is always asked for without your account
 
 ## What it costs
@@ -55,6 +56,26 @@ YouTube's player API refuses; keep it up to date, an old one finds less.
 
 Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
 can change that.
+
+**Your own look.** Settings → Appearance → New theme writes a file with every setting and opens it in
+Notepad. Save it, and the window changes at once; what the file gets wrong is named in Settings. A
+theme may also say only what it changes, such as `{"accent": "#ffb454", "corner_radius": 4}`. Themes
+are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, put it there.
+
+| Setting | |
+|---|---|
+| `background`, `background_end` | the ground, from the top left to the bottom right |
+| `surface`, `raised`, `line` | the player and fields, messages and missing covers, borders |
+| `text`, `dim`, `accent`, `on_accent`, `error` | words, quieter words, what is on, words on it, problems |
+| `cover_tint` | how much of the cover's colour the window takes on, 0 to 1; 0 keeps the colours above |
+| `font`, `title_font`, `icon_font` | names of installed fonts; the last one needs the symbols of Segoe Fluent Icons |
+| `text_size`, `title_size`, `title_weight` | |
+| `corner_radius`, `cover_radius` | 0 for square corners |
+| `row_height`, `card_size`, `sidebar_width` | from a `sidebar_width` of 150, names stand beside the icons |
+| `motion` | 0 stops all movement, 2 takes twice as long |
+
+Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade
+but do not travel.
 
 **Signing in** is optional: Settings takes the `Cookie` header copied from a signed-in music.youtube.com
 tab in your browser. Whoever has that text has your account, so do not share it. It is kept in

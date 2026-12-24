@@ -1,12 +1,30 @@
 import { Theme } from "theme.slint";
+import { Backend } from "state.slint";
 
 export component Icon inherits Text {
-    font-family: Theme.icons;
+    font-family: Theme.icon-font;
     font-size: 16px;
     color: Theme.text;
     horizontal-alignment: center;
     vertical-alignment: center;
     accessible-role: none;
+}
+
+// Shows who has the keyboard, around its parent.
+export component Ring inherits Rectangle {
+    in property <bool> on;
+    in property <length> radius;
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: root.radius + 3px;
+        border-width: 2px;
+        border-color: Theme.text;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
 }
 
 export component IconButton inherits Rectangle {
@@ -15,14 +33,33 @@ export component IconButton inherits Rectangle {
     in property <bool> on;
     in property <bool> enabled: true;
     in property <length> size: 16px;
+    // A disc in the colour of the text: the one button that matters most.
+    in property <bool> filled;
+    in property <float> icon-opacity: 1;
+    out property <bool> has-focus: scope.has-focus;
     callback clicked;
+    private property <string> last;
+    private property <string> now;
+    private property <bool> cut;
+    private property <float> mix: 1;
+    animate mix { duration: root.cut ? 0ms : Theme.quick; }
+    init => { root.now = root.icon; }
+    changed icon => {
+        root.last = root.now;
+        root.now = root.icon;
+        root.cut = true;
+        root.mix = 0;
+        root.cut = false;
+        root.mix = 1;
+    }
     width: 36px;
     height: 36px;
-    border-radius: 18px;
-    border-width: scope.has-focus ? 1px : 0px;
-    border-color: Theme.accent;
-    background: root.enabled && touch.has-hover ? Theme.line : transparent;
+    border-radius: min(self.height / 2, Theme.corner-radius * 2);
+    background: root.filled ? (touch.has-hover ? Theme.text.mix(Theme.accent, 0.6) : Theme.text)
+        : touch.pressed ? Theme.pressed : root.enabled && touch.has-hover ? Theme.hover : Theme.hover.with-alpha(0);
+    animate background { duration: Theme.quick; }
     opacity: root.enabled ? 1 : 0.35;
+    animate opacity { duration: Theme.quick; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
@@ -39,11 +76,19 @@ export component IconButton inherits Rectangle {
             clicked => { root.clicked(); }
         }
         Icon {
-            text: root.icon;
+            text: root.last;
             font-size: root.size;
-            color: root.on ? Theme.accent : Theme.text;
+            color: root.filled ? Theme.background-end : Theme.text;
+            opacity: (1 - root.mix) * root.icon-opacity;
+        }
+        Icon {
+            text: root.now;
+            font-size: root.size;
+            color: root.filled ? Theme.background-end : root.on ? Theme.accent : Theme.text;
+            opacity: root.mix * root.icon-opacity;
         }
     }
+    Ring { on: scope.has-focus; radius: root.border-radius; }
 }
 
 export component Button inherits Rectangle {
@@ -51,13 +96,14 @@ export component Button inherits Rectangle {
     in property <bool> primary;
     in property <bool> enabled: true;
     callback clicked;
-    height: 34px;
-    min-width: label.preferred-width + 32px;
-    border-radius: 17px;
-    border-width: 1px;
-    border-color: scope.has-focus ? Theme.text : root.primary ? Theme.accent : Theme.line;
-    background: root.primary ? Theme.accent : touch.has-hover ? Theme.hover : transparent;
+    height: max(36px, Theme.text-size + 22px);
+    min-width: label.preferred-width + 36px;
+    border-radius: min(self.height / 2, Theme.corner-radius);
+    background: root.primary ? (touch.has-hover ? Theme.accent.mix(Theme.text, 0.6) : Theme.accent)
+        : touch.pressed ? Theme.text.with-alpha(0.2) : touch.has-hover ? Theme.text.with-alpha(0.16) : Theme.text.with-alpha(0.1);
+    animate background { duration: Theme.quick; }
     opacity: root.enabled ? 1 : 0.4;
+    animate opacity { duration: Theme.quick; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -75,25 +121,25 @@ export component Button inherits Rectangle {
         }
         label := Text {
             text: root.text;
-            font-size: 13px;
+            font-size: Theme.text-size;
             font-weight: 600;
             color: root.primary ? Theme.on-accent : Theme.text;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
+    Ring { on: scope.has-focus; radius: root.border-radius; }
 }
 
 export component Chip inherits Rectangle {
     in property <string> text;
     in property <bool> on;
     callback clicked;
-    height: 28px;
-    min-width: label.preferred-width + 24px;
-    border-radius: 14px;
-    border-width: scope.has-focus ? 1px : 0px;
-    border-color: Theme.accent;
-    background: root.on ? Theme.text : touch.has-hover ? Theme.line : Theme.panel;
+    height: max(30px, Theme.small-size + 18px);
+    min-width: label.preferred-width + 26px;
+    border-radius: min(self.height / 2, Theme.corner-radius);
+    background: root.on ? Theme.text : touch.has-hover ? Theme.text.with-alpha(0.16) : Theme.text.with-alpha(0.08);
+    animate background { duration: Theme.quick; }
     accessible-role: radio-button;
     accessible-label: root.text;
     accessible-checkable: true;
@@ -108,12 +154,15 @@ export component Chip inherits Rectangle {
         touch := TouchArea { clicked => { root.clicked(); } }
         label := Text {
             text: root.text;
-            font-size: 12px;
-            color: root.on ? Theme.bg : Theme.text;
+            font-size: Theme.small-size;
+            font-weight: 600;
+            color: root.on ? Theme.background-end : Theme.text;
+            animate color { duration: Theme.quick; }
             horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
+    Ring { on: scope.has-focus; radius: root.border-radius; }
 }
 
 export component Field inherits Rectangle {
@@ -121,17 +170,21 @@ export component Field inherits Rectangle {
     in property <string> placeholder;
     in property <string> label: root.placeholder;
     in property <bool> multi-line;
+    in property <string> icon;
+    property <length> left: root.icon != "" ? 44px : 16px;
     callback accepted(string);
-    height: root.multi-line ? 88px : 36px;
-    border-radius: 8px;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.accent : Theme.line;
-    background: Theme.panel;
+    height: root.multi-line ? 92px : max(42px, Theme.text-size + 28px);
+    border-radius: min(root.multi-line ? 14px : self.height / 2, Theme.corner-radius * 1.2);
+    border-width: 2px;
+    border-color: input.has-focus ? Theme.accent : Theme.accent.with-alpha(0);
+    animate border-color { duration: Theme.quick; }
+    background: Theme.surface;
     clip: true;
     public function take-focus() {
         input.focus();
         input.select-all();
     }
+    if root.icon != "": Icon { x: 16px; width: 18px; text: root.icon; color: Theme.dim; }
     FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: false;
@@ -141,9 +194,9 @@ export component Field inherits Rectangle {
             accept
         }
         input := TextInput {
-            x: 12px;
-            y: root.multi-line ? 8px : 0px;
-            width: root.width - 24px;
+            x: root.left;
+            y: root.multi-line ? 10px : 0px;
+            width: root.width - root.left - 16px;
             height: root.height - 2 * self.y;
             single-line: !root.multi-line;
             wrap: root.multi-line ? char-wrap : no-wrap;
@@ -151,7 +204,7 @@ export component Field inherits Rectangle {
             color: Theme.text;
             selection-background-color: Theme.accent;
             selection-foreground-color: Theme.on-accent;
-            font-size: 13px;
+            font-size: Theme.text-size;
             accessible-role: text-input;
             accessible-label: root.label;
             accessible-placeholder-text: root.placeholder;
@@ -159,12 +212,14 @@ export component Field inherits Rectangle {
         }
     }
     if input.text == "" && input.preedit-text == "": Text {
-        x: 12px;
-        y: root.multi-line ? 8px : 0px;
+        x: root.left;
+        y: root.multi-line ? 10px : 0px;
+        width: root.width - root.left - 16px;
         height: root.multi-line ? 20px : root.height;
         text: root.placeholder;
         color: Theme.dim;
-        font-size: 13px;
+        font-size: Theme.text-size;
+        overflow: elide;
         vertical-alignment: center;
         accessible-role: none;
     }
@@ -181,9 +236,18 @@ export component Slider inherits Rectangle {
     in property <float> step: 0.05;
     callback changed-to(float);
     private property <float> held;
+    // Glides on a jump only: a song that plays moves too little to be worth drawing in between.
+    private property <float> rested: root.value;
+    private property <bool> jumps;
+    animate rested { duration: root.jumps ? Theme.travel : 0ms; easing: ease-out; }
+    changed value => {
+        root.jumps = !root.live && !root.holding && abs(root.value - root.rested) > root.step / 2;
+        root.rested = root.value;
+    }
     out property <bool> holding: touch.pressed;
-    out property <float> shown: root.holding ? root.held : root.value;
-    height: 20px;
+    out property <float> shown: root.holding ? root.held : root.rested;
+    property <bool> near: root.enabled && (touch.has-hover || root.holding);
+    height: 24px;
     accessible-role: slider;
     accessible-label: root.label;
     accessible-value: root.value-text;
@@ -201,6 +265,8 @@ export component Slider inherits Rectangle {
                     root.held = self.at();
                     if (root.live) { root.changed-to(root.held); }
                 } else if (e.kind == PointerEventKind.up && !root.live) {
+                    root.jumps = false;
+                    root.rested = root.held;
                     root.changed-to(root.held);
                 }
             }
@@ -213,21 +279,229 @@ export component Slider inherits Rectangle {
     Rectangle {
         x: 6px;
         width: root.width - 12px;
-        height: 4px;
-        border-radius: 2px;
-        background: Theme.line;
+        height: root.near ? 6px : 4px;
+        animate height { duration: Theme.quick; }
+        border-radius: self.height / 2;
+        background: Theme.text.with-alpha(0.18);
         Rectangle {
             x: 0;
             width: parent.width * root.shown;
-            border-radius: 2px;
-            background: touch.has-hover || root.holding ? Theme.accent : Theme.text;
+            border-radius: parent.border-radius;
+            background: Theme.accent;
         }
     }
-    if root.enabled && (touch.has-hover || root.holding): Rectangle {
+    Rectangle {
         x: (root.width - 12px) * root.shown;
         width: 12px;
         height: 12px;
         border-radius: 6px;
         background: Theme.text;
+        opacity: root.near ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+}
+
+// A picture of an address. It fades in when it arrives, and a changed one replaces the last softly.
+export component Cover inherits Rectangle {
+    in property <string> url;
+    in property <bool> round;
+    // The size to ask for, where the drawn one is on the move.
+    in property <length> ask: root.width;
+    property <image> want: Backend.cover(root.url, root.ask, Backend.version);
+    property <image> last;
+    property <image> now;
+    property <bool> cut;
+    property <float> mix: 1;
+    animate mix { duration: root.cut ? 0ms : Theme.place; }
+    function take() {
+        if (root.want.width > 0) {
+            root.last = root.now;
+            root.now = root.want;
+            root.cut = true;
+            root.mix = 0;
+            root.cut = false;
+            root.mix = 1;
+        }
+    }
+    changed want => { root.take(); }
+    init => {
+        if (root.want.width > 0) { root.now = root.want; }
+    }
+    background: Theme.raised;
+    border-radius: root.round ? root.width / 2 : min(Theme.cover-radius, root.width * 0.14);
+    clip: true;
+    Icon {
+        text: "\u{EC4F}";
+        color: Theme.text.with-alpha(0.3);
+        font-size: root.width / (root.width > 100px ? 5 : 2.6);
+    }
+    Rectangle {
+        // The old picture waits a little for the new one.
+        opacity: root.want.width > 0 ? 1 : 0;
+        animate opacity { duration: Theme.place; delay: root.want.width > 0 ? 0ms : 600ms; }
+        if root.mix < 1: Image { width: 100%; height: 100%; source: root.last; }
+        Image { width: 100%; height: 100%; source: root.now; opacity: root.mix; }
+    }
+    @children
+}
+
+// A line of text that changes softly.
+export component Swap inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.text;
+    in property <length> size: Theme.text-size;
+    in property <int> weight: 400;
+    in property <string> family: Theme.font;
+    in property <length> spacing;
+    // Up to how many lines it may take.
+    in property <int> lines: 1;
+    property <string> last;
+    property <string> now;
+    property <bool> cut;
+    property <float> mix: 1;
+    animate mix { duration: root.cut ? 0ms : Theme.place; }
+    init => { root.now = root.text; }
+    changed text => {
+        root.last = root.now;
+        root.now = root.text;
+        root.cut = true;
+        root.mix = 0;
+        root.cut = false;
+        root.mix = 1;
+    }
+    height: min(label.preferred-height, root.lines * root.size * 1.36);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    if root.mix < 1: Text {
+        y: 0;
+        width: 100%;
+        height: 100%;
+        text: root.last;
+        color: root.ink;
+        opacity: 1 - root.mix;
+        font-size: root.size;
+        font-weight: root.weight;
+        font-family: root.family;
+        letter-spacing: root.spacing;
+        wrap: root.lines > 1 ? word-wrap : no-wrap;
+        overflow: elide;
+        accessible-role: none;
+    }
+    label := Text {
+        y: 0;
+        width: 100%;
+        height: 100%;
+        text: root.now;
+        color: root.ink;
+        opacity: root.mix;
+        font-size: root.size;
+        font-weight: root.weight;
+        font-family: root.family;
+        letter-spacing: root.spacing;
+        wrap: root.lines > 1 ? word-wrap : no-wrap;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// Large words in the voice of the app.
+export component Title inherits Text {
+    color: Theme.text;
+    font-family: Theme.title-font;
+    font-size: Theme.title-size;
+    font-weight: Theme.title-weight;
+    letter-spacing: Theme.title-size * -0.022;
+    overflow: elide;
+    accessible-role: text;
+}
+
+// The name of somebody to go to.
+export component Link inherits Rectangle {
+    in property <string> text;
+    in property <length> size: Theme.text-size;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: words.height;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    scope := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled && root.text != "";
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+        words := Swap {
+            y: 0;
+            width: 100%;
+            text: root.text;
+            size: root.size;
+            ink: touch.has-hover ? Theme.text : Theme.dim;
+            animate ink { duration: Theme.quick; }
+        }
+    }
+    Ring { on: scope.has-focus; radius: 4px; }
+}
+
+// Scrolls what is in it, with a bar of our own.
+export component Scroll inherits Rectangle {
+    in-out property <length> content-y <=> flick.content-y;
+    in property <length> content-height;
+    out property <length> visible-height: root.height;
+    callback scrolled;
+    public function to(y: length, soft: bool) {
+        flick.scroll-to({ x: 0px, y: clamp(y, 0px, max(0px, root.content-height - root.height)) },
+            soft && !Theme.still ? ScrollBehavior.smooth : ScrollBehavior.instant);
+    }
+    // Brings a piece above what the player covers.
+    public function reveal(y: length, height: length) {
+        if (y + height > root.height - Theme.covered - root.content-y) {
+            root.to(y + height - root.height + Theme.covered + 12px, true);
+        }
+    }
+    flick := Flickable {
+        mouse-drag-pan-enabled: false;
+        width: 100%;
+        height: 100%;
+        content-width: self.width;
+        content-height: max(root.height, root.content-height);
+        flicked => { root.scrolled(); }
+        @children
+    }
+    property <length> beyond: max(0px, root.content-height - root.height);
+    if root.beyond > 0: Rectangle {
+        x: root.width - 14px;
+        y: 10px;
+        width: 14px;
+        height: root.height - Theme.covered - 10px;
+        bar := TouchArea {
+            property <length> from;
+            property <length> free: self.height - thumb.height;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { self.from = self.mouse-y - thumb.y; }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.content-y = -clamp((self.mouse-y - self.from) / self.free, 0, 1) * root.beyond;
+                    root.scrolled();
+                }
+            }
+            thumb := Rectangle {
+                x: parent.width - self.width - 4px;
+                y: bar.free * clamp(-root.content-y / root.beyond, 0, 1);
+                width: bar.has-hover || bar.pressed ? 6px : 3px;
+                height: max(36px, parent.height * root.height / root.content-height);
+                border-radius: self.width / 2;
+                background: Theme.text.with-alpha(bar.has-hover || bar.pressed ? 0.5 : 0.2);
+                animate width, background { duration: Theme.quick; }
+            }
+        }
     }
 }

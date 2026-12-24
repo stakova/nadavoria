@@ -18,10 +18,11 @@ pub mod queue;
 pub mod resolver;
 pub mod selftest;
 pub mod store;
-pub mod theme;
 #[cfg(test)]
 #[allow(dead_code)]
 mod testserver;
+pub mod theme;
+pub mod tone;
 pub mod ui;
 
 slint::include_modules!();

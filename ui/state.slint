@@ -1,6 +1,6 @@
 export enum Nav { home, search, library, queue, now-playing, settings, page }
 export enum Phase { blank, loading, ready, failed }
-export enum RowKind { header, heading, track, cards }
+export enum RowKind { heading, track, cards }
 export enum Saved { no, coming, yes, failed }
 export enum Do { play, play-next, append, download, forget, artist, album, remove }
 
@@ -8,6 +8,7 @@ export struct CardData { title: string, subtitle: string, thumb: string, round: 
 export struct Row {
     kind: RowKind,
     y: length,
+    height: length,
     block: int,
     index: int,
     // Of a track; a heading has a title only.
@@ -28,6 +29,10 @@ export struct Row {
 // The page that shows.
 export global Page {
     in property <Nav> nav: home;
+    // Rises with every page that opens, and the side it comes from.
+    in property <int> visit;
+    in property <float> from-x;
+    in property <float> from-y;
     in property <Phase> phase;
     in property <string> title;
     in property <string> subtitle;
@@ -58,6 +63,11 @@ export global Prefs {
     in property <string> account-note;
     // Emptied as soon as it is handed over.
     in-out property <string> pasted;
+    in property <string> theme;
+    in property <[string]> themes;
+    in property <string> built-in-theme;
+    // What in the theme's file could not be used.
+    in property <string> theme-note;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
     in property <int> limit-mb;
@@ -78,6 +88,7 @@ export global Now {
     in property <int> index: -1;
     in property <string> title;
     in property <string> artist;
+    in property <bool> has-artist;
     in property <string> thumb;
     in property <bool> playing;
     in property <bool> buffering;
@@ -113,7 +124,8 @@ export global Backend {
     callback filter(int);
     callback retry();
     callback scrolled(length, length);
-    callback resized(length);
+    // How wide the rows are, and how far down they begin.
+    callback resized(length, length);
     callback act(Do, int, int);
     callback open(int, int);
     callback play-all(bool);
@@ -124,6 +136,10 @@ export global Backend {
     callback sign-in(string);
     callback sign-out();
     callback switch-account(int);
+    callback set-theme(string);
+    callback new-theme();
+    callback edit-theme();
+    callback open-themes();
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
     callback set-limit(int);

@@ -42,6 +42,10 @@ impl Paths {
         self.data.join("settings.json")
     }
 
+    pub fn themes(&self) -> PathBuf {
+        self.data.join("themes")
+    }
+
     pub fn state(&self) -> PathBuf {
         self.data.join("state.json")
     }
@@ -85,6 +89,8 @@ pub struct Settings {
     pub cache_limit_mb: u32,
     pub proxy: String,
     pub close_to_tray: bool,
+    /// The name of a file in `themes`; empty for the look that is built in.
+    pub theme: String,
 }
 
 impl Default for Settings {
@@ -95,6 +101,7 @@ impl Default for Settings {
             cache_limit_mb: 2048,
             proxy: String::new(),
             close_to_tray: true,
+            theme: String::new(),
         }
     }
 }

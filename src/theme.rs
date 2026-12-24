@@ -69,30 +69,50 @@ macro_rules! theme {
 
 // Numbers: the value, the least and the most.
 theme! {
-    background: color = "#0f1f1b";
-    surface: color = "#17302a";
-    raised: color = "#21423a";
-    line: color = "#2c5a4c";
-    text: color = "#f1eee4";
-    dim: color = "#9dbbb0";
-    accent: color = "#f2b155";
-    on_accent: color = "#1d1405";
-    error: color = "#ff9d8a";
+    background: color = "#34203c";
+    /// The ground runs from `background` at the top left to this.
+    background_end: color = "#170d1c";
+    surface: color = "#432b4c";
+    raised: color = "#553a5f";
+    line: color = "#664a70";
+    text: color = "#f8f0f5";
+    dim: color = "#c9b2cc";
+    accent: color = "#f0b3c4";
+    on_accent: color = "#2b0f1c";
+    error: color = "#ffb3a1";
     /// How much of the cover's colour the window takes on; 0 keeps the colours above.
-    cover_tint: number = (0.0, 0.0, 1.0);
+    cover_tint: number = (1.0, 0.0, 1.0);
     font: text = "Segoe UI Variable Text";
     title_font: text = "Segoe UI Variable Display";
     icon_font: text = "Segoe Fluent Icons";
     text_size: number = (14.0, 11.0, 20.0);
     title_size: number = (34.0, 18.0, 56.0);
     title_weight: number = (700.0, 100.0, 900.0);
-    corner_radius: number = (10.0, 0.0, 30.0);
-    cover_radius: number = (6.0, 0.0, 30.0);
+    corner_radius: number = (18.0, 0.0, 30.0);
+    cover_radius: number = (16.0, 0.0, 30.0);
     row_height: number = (58.0, 44.0, 96.0);
     card_size: number = (168.0, 120.0, 260.0);
     sidebar_width: number = (76.0, 60.0, 260.0);
     /// 0 stops all motion, 2 takes twice as long.
     motion: number = (1.0, 0.0, 3.0);
+}
+
+impl Theme {
+    pub fn colors(&mut self) -> [&mut Rgba; 10] {
+        let t = self;
+        [
+            &mut t.background,
+            &mut t.background_end,
+            &mut t.surface,
+            &mut t.raised,
+            &mut t.line,
+            &mut t.text,
+            &mut t.dim,
+            &mut t.accent,
+            &mut t.on_accent,
+            &mut t.error,
+        ]
+    }
 }
 
 /// `#rgb`, `#rrggbb` or `#rrggbbaa`.
@@ -128,7 +148,7 @@ pub fn parse(json: &str) -> (Theme, Vec<String>) {
     (t, notes)
 }
 
-fn file(folder: &Path, name: &str) -> PathBuf {
+pub fn file(folder: &Path, name: &str) -> PathBuf {
     folder.join(format!("{name}.json"))
 }
 

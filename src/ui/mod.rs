@@ -12,13 +12,14 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use slint::{CloseRequestResponse, ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Tray, Who, WordLine, Words,
+    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray, Who,
+    WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -33,11 +34,14 @@ use crate::{
     queue::Repeat,
     resolver::Resolver,
     store::{Paths, Settings, usable_folder, write_json},
+    theme::{self, Theme},
+    tone::{self, Tone},
 };
 use images::Images;
 use shell::{Action, Media};
 use views::{
-    Block, Items, Layout, Loaded, Place, RowRef, State, Views, blocks, format_size, format_time, library_sections,
+    Block, Items, Layout, Loaded, Place, RowRef, Sizes, State, Views, blocks, format_size, format_time,
+    library_sections,
 };
 
 /// Home changes over the day.
@@ -48,6 +52,12 @@ const MAX_MORE: usize = 50;
 const THEIRS: std::ops::Range<usize> = 1..4;
 /// Rows built beyond both edges, so that a quick scroll shows no gap.
 const SPARE: f32 = 300.0;
+/// Between cards; `card-gap` in `ui/theme.slint`.
+const GAP: f32 = 20.0;
+/// How long the window takes from one cover's colour to the next.
+const GLIDE_S: f32 = 0.9;
+/// How often a user's theme file is looked at for changes.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
 /// Tracks whose lyrics are remembered.
 const MAX_WORDS: usize = 20;
 
@@ -74,6 +84,20 @@ struct Coming {
     failed: bool,
 }
 
+/// The look of the window, and its way from one colour to the next.
+#[derive(Default)]
+struct Dress {
+    /// As the theme's file says.
+    own: Theme,
+    changed: Option<std::time::SystemTime>,
+    /// Of the last cover that had one to tell.
+    tone: Option<Tone>,
+    shown: Theme,
+    from: Theme,
+    to: Theme,
+    began: Option<Instant>,
+}
+
 struct Ui {
     app: Arc<App>,
     window: AppWindow,
@@ -89,7 +113,11 @@ struct Ui {
     rows: Rc<VecModel<Row>>,
     shown: Cell<(usize, usize)>,
     height: Cell<f32>,
-    columns: Cell<usize>,
+    /// How wide the rows are, and where the first begins.
+    room: Cell<(f32, f32)>,
+    dress: RefCell<Dress>,
+    glide: Timer,
+    watch: Timer,
     images: RefCell<Images>,
     queue_version: Cell<u64>,
     downloads: RefCell<Vec<Coming>>,
@@ -184,6 +212,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
             ui.images.borrow_mut().arrived(key, pixels);
             let b = Backend::get(&ui.window);
             b.set_version(b.get_version().wrapping_add(1));
+            ui.recolor(false);
         })
     });
     let rows = Rc::new(VecModel::default());
@@ -201,7 +230,10 @@ pub fn run(app: Arc<App>) -> Result<()> {
         rows,
         shown: Cell::new((0, 0)),
         height: Cell::new(0.0),
-        columns: Cell::new(4),
+        room: Cell::default(),
+        dress: RefCell::default(),
+        glide: Timer::default(),
+        watch: Timer::default(),
         images: RefCell::new(images),
         queue_version: Cell::new(u64::MAX),
         downloads: RefCell::default(),
@@ -213,11 +245,15 @@ pub fn run(app: Arc<App>) -> Result<()> {
     });
     UI.set(Some(ui.clone()));
     ui.connect();
+    ui.dress();
     ui.go(Place::Home);
     ui.show_player();
     let r = ui.window.show().and_then(|()| {
         // The window gets its handle once the loop runs.
-        later(|ui| ui.show_player());
+        later(|ui| {
+            ui.show_player();
+            ui.recolor(true);
+        });
         slint::run_event_loop_until_quit()
     });
     let r = r.map_err(broken);
@@ -266,9 +302,9 @@ impl Ui {
             ui.views.borrow_mut().now_mut().scroll = -y;
             ui.show_rows(false);
         });
-        on!(on_resized, |ui, width| {
-            let columns = (((width + 16.0) / 176.0) as usize).max(1);
-            if ui.columns.replace(columns) != columns {
+        on!(on_resized, |ui, width, top| {
+            let before = (ui.sizes(), ui.room.replace((width, top)).1);
+            if (ui.sizes(), top) != before {
                 ui.lay_out();
             }
         });
@@ -280,6 +316,14 @@ impl Ui {
             };
             if let Some(c) = card {
                 ui.go(Place::Page(c.kind, c.id));
+                // What the card told already need not wait for the page.
+                let mut views = ui.views.borrow_mut();
+                let v = views.now_mut();
+                if v.state == State::Loading {
+                    (v.title, v.subtitle, v.thumb) = (c.title, c.subtitle, c.thumb);
+                    drop(views);
+                    ui.show_page();
+                }
             }
         });
         on!(on_play_all, |ui, shuffled| ui.play_all(shuffled));
@@ -303,6 +347,22 @@ impl Ui {
         on!(on_sign_in, |ui, pasted| ui.account(move |a| a.sign_in(&pasted).map(drop)));
         on!(on_switch_account, |ui, i| ui.account(move |a| a.switch(i as u32).map(drop)));
         on!(on_sign_out, |ui| ui.account(|a| a.sign_out()));
+        on!(on_set_theme, |ui, name| ui.wear(name.into()));
+        on!(on_new_theme, |ui| {
+            let own = ui.dress.borrow().own.clone();
+            match theme::create(&ui.app.paths.themes(), &own) {
+                Ok(name) => {
+                    ui.wear(name);
+                    ui.edit_theme();
+                }
+                Err(e) => ui.app.player.say(&format!("The theme was not made: {e}")),
+            }
+        });
+        on!(on_edit_theme, |ui| ui.edit_theme());
+        on!(on_open_themes, |ui| {
+            let folder = ui.app.paths.themes();
+            ui.start("explorer.exe", std::fs::create_dir_all(&folder).map(|()| folder));
+        });
         on!(on_set_data_saver, |ui, on| {
             let quality = if on { Quality::DataSaver } else { Quality::Best };
             ui.app.resolver.set_quality(quality);
@@ -378,9 +438,139 @@ impl Ui {
         }
         shell::raise(self.window.window());
         self.show_player();
+        self.recolor(true);
+    }
+
+    /// Puts on the theme that the settings name, from its file.
+    fn dress(self: &Rc<Self>) {
+        let name = self.app.settings.lock().unwrap().theme.clone();
+        let folder = self.app.paths.themes();
+        let (own, notes) = theme::load(&folder, &name);
+        {
+            let mut d = self.dress.borrow_mut();
+            d.changed = theme::changed(&folder, &name);
+            d.own = own.clone();
+        }
+        let l = Look::get(&self.window);
+        l.set_font(own.font.as_str().into());
+        l.set_title_font(own.title_font.as_str().into());
+        l.set_icon_font(own.icon_font.as_str().into());
+        l.set_text_size(own.text_size);
+        l.set_title_size(own.title_size);
+        l.set_title_weight(own.title_weight as i32);
+        l.set_corner_radius(own.corner_radius);
+        l.set_cover_radius(own.cover_radius);
+        l.set_row_height(own.row_height);
+        l.set_card_size(own.card_size);
+        l.set_sidebar_width(own.sidebar_width);
+        l.set_motion(own.motion);
+        l.set_still(own.motion == 0.0 || shell::still());
+        Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
+        self.recolor(true);
+        self.lay_out();
+        if name.is_empty() {
+            return self.watch.stop();
+        }
+        let me = Rc::downgrade(self);
+        self.watch.start(TimerMode::Repeated, LOOK_AGAIN, move || {
+            let Some(ui) = me.upgrade().filter(|ui| !ui.hidden.get()) else { return };
+            let changed = theme::changed(&ui.app.paths.themes(), &name);
+            if changed != ui.dress.borrow().changed {
+                ui.dress();
+            }
+        });
+    }
+
+    fn wear(self: &Rc<Self>, name: String) {
+        self.change(|s| s.theme = name);
+        self.dress();
+    }
+
+    fn edit_theme(&self) {
+        let name = self.app.settings.lock().unwrap().theme.clone();
+        self.start("notepad.exe", Ok(theme::file(&self.app.paths.themes(), &name)));
+    }
+
+    fn start(&self, program: &str, with: std::io::Result<std::path::PathBuf>) {
+        if let Err(e) = with.and_then(|w| std::process::Command::new(program).arg(w).spawn()) {
+            self.app.player.say(&format!("{program} did not start: {e}"));
+        }
+    }
+
+    /// Lets the window take on the colour of the cover that plays, at once or gliding.
+    fn recolor(self: &Rc<Self>, at_once: bool) {
+        let url = Now::get(&self.window).get_thumb();
+        let mut d = self.dress.borrow_mut();
+        // Until a new cover is there the colour of the last one stays.
+        d.tone = self.images.borrow().tone(&url).unwrap_or(d.tone);
+        let to = d.tone.map_or_else(|| d.own.clone(), |t| tone::tinted(&d.own, t));
+        if to == d.to && !at_once {
+            return;
+        }
+        let glides = !at_once && d.own.motion > 0.0;
+        d.from = d.shown.clone();
+        d.to = to;
+        d.began = glides.then(Instant::now);
+        drop(d);
+        self.color();
+        if glides {
+            let me = Rc::downgrade(self);
+            self.glide.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+                me.upgrade().into_iter().for_each(|ui| ui.color())
+            });
+        }
+    }
+
+    /// Paints the window as far as the glide has come.
+    fn color(&self) {
+        let mut d = self.dress.borrow_mut();
+        let way = d.began.map_or(1.0, |t| (t.elapsed().as_secs_f32() / GLIDE_S / d.own.motion).min(1.0));
+        if way == 1.0 {
+            d.began = None;
+            self.glide.stop();
+        }
+        d.shown = tone::between(&d.from, &d.to, way * way * (3.0 - 2.0 * way));
+        let t = &d.shown;
+        let l = Look::get(&self.window);
+        let c = |[r, g, b, a]: theme::Rgba| slint::Color::from_argb_u8(a, r, g, b);
+        l.set_background(c(t.background));
+        l.set_background_end(c(t.background_end));
+        l.set_surface(c(t.surface));
+        l.set_raised(c(t.raised));
+        l.set_line(c(t.line));
+        l.set_text(c(t.text));
+        l.set_dim(c(t.dim));
+        l.set_accent(c(t.accent));
+        l.set_on_accent(c(t.on_accent));
+        l.set_error(c(t.error));
+        shell::title_bar(self.window.window(), t.background, t.text);
+    }
+
+    fn sizes(&self) -> Sizes {
+        let d = self.dress.borrow();
+        let t = &d.own;
+        Sizes {
+            track: t.row_height,
+            heading: t.title_size * 0.85 + 40.0,
+            // Title and subtitle under the cover, and room to the next row.
+            cards: t.card_size + t.text_size * 2.7 + 36.0,
+            columns: (((self.room.get().0 + GAP) / (t.card_size + GAP)) as usize).max(1),
+        }
+    }
+
+    /// Tells the window that another page opened, and where it comes from.
+    fn turn(&self, from: Option<Place>, back: bool) {
+        let to = self.views.borrow().now().place.clone();
+        let Some(from) = from.filter(|f| *f != to) else { return };
+        let p = Page::get(&self.window);
+        let (x, y) = Place::side(&from, &to, back);
+        p.set_from_x(x);
+        p.set_from_y(y);
+        p.set_visit(p.get_visit().wrapping_add(1));
     }
 
     fn go(self: &Rc<Self>, place: Place) {
+        let from = self.views.borrow().get().map(|v| v.place.clone());
         let new = self.views.borrow_mut().go(place.clone());
         let old = self.views.borrow().now().loaded_at.is_none_or(|t| t.elapsed() > HOME_KEEPS);
         let failed = matches!(self.views.borrow().now().state, State::Failed { .. });
@@ -389,6 +579,7 @@ impl Ui {
         } else {
             self.show_page();
         }
+        self.turn(from, false);
         self.show_query();
         if place == Place::Search { self.window.invoke_focus_search() } else { self.window.invoke_take_keys() }
     }
@@ -399,6 +590,7 @@ impl Ui {
     }
 
     fn back(self: &Rc<Self>) {
+        let from = self.views.borrow().now().place.clone();
         if self.views.borrow_mut().back() {
             let ours = self.views.borrow().now().place.is_ours();
             if ours {
@@ -406,6 +598,7 @@ impl Ui {
             } else {
                 self.show_page()
             }
+            self.turn(Some(from), true);
             self.show_query();
             self.window.invoke_take_keys();
         }
@@ -613,8 +806,7 @@ impl Ui {
         let (layout, scroll) = {
             let views = self.views.borrow();
             let Some(v) = views.get() else { return };
-            let header = matches!(v.place, Place::Page(..));
-            (Layout::new(&v.blocks, header, self.columns.get()), v.scroll)
+            (Layout::new(&v.blocks, self.room.get().1, &self.sizes()), v.scroll)
         };
         let p = Page::get(&self.window);
         p.set_height(layout.height);
@@ -633,7 +825,11 @@ impl Ui {
         if !all && want.start == from && want.end == to {
             return;
         }
-        let row = |i: usize| self.row(v, layout.rows[i].0, &layout.rows[i].1);
+        let sizes = self.sizes();
+        let row = |i: usize| {
+            let (y, r) = &layout.rows[i];
+            Row { y: *y, height: sizes.of(r), ..self.row(v, r) }
+        };
         if all || want.start >= to || want.end <= from {
             self.rows.set_vec(want.clone().map(row).collect::<Vec<_>>());
         } else {
@@ -652,11 +848,10 @@ impl Ui {
         }
     }
 
-    fn row(&self, v: &views::View, y: f32, r: &RowRef) -> Row {
+    fn row(&self, v: &views::View, r: &RowRef) -> Row {
         match r {
-            RowRef::Header => Row { kind: RowKind::Header, y, ..Row::default() },
             RowRef::Heading(b) => {
-                Row { kind: RowKind::Heading, y, title: v.blocks[*b].title.as_str().into(), ..Row::default() }
+                Row { kind: RowKind::Heading, title: v.blocks[*b].title.as_str().into(), ..Row::default() }
             }
             RowRef::Track(b, i) => {
                 let t = &v.blocks[*b].tracks()[*i];
@@ -664,7 +859,6 @@ impl Ui {
                 let time = if t.duration_s > 0 { format_time(t.duration_s as f64) } else { String::new() };
                 Row {
                     kind: RowKind::Track,
-                    y,
                     block: *b as i32,
                     index: *i as i32,
                     id: t.video_id.as_str().into(),
@@ -691,7 +885,6 @@ impl Ui {
                 };
                 Row {
                     kind: RowKind::Cards,
-                    y,
                     block: *b as i32,
                     index: range.start as i32,
                     cards: ModelRc::new(VecModel::from_iter(c[range.clone()].iter().map(card))),
@@ -843,6 +1036,10 @@ impl Ui {
     fn show_choices(&self) {
         let p = Prefs::get(&self.window);
         let s = self.app.settings.lock().unwrap();
+        p.set_built_in_theme(theme::BUILT_IN.into());
+        p.set_theme(s.theme.as_str().into());
+        let names = theme::names(&self.app.paths.themes());
+        p.set_themes(ModelRc::new(VecModel::from_iter(names.iter().map(SharedString::from))));
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
         p.set_limit_mb(s.cache_limit_mb as i32);
@@ -1030,7 +1227,9 @@ impl Ui {
         n.set_id(t.video_id.as_str().into());
         n.set_title(t.title.as_str().into());
         n.set_artist(t.artist.as_str().into());
+        n.set_has_artist(t.artist_id.is_some());
         n.set_thumb(t.thumb.as_str().into());
+        self.recolor(false);
 
         if self.queue_version.replace(s.queue_version) != s.queue_version
             && self.views.borrow().now().place == Place::Queue

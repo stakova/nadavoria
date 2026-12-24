@@ -1,16 +1,15 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, Chip, Field, Icon, IconButton } from "controls.slint";
-import { Backend, Nav, Page, Phase } from "state.slint";
+import { Button, Chip, Cover, Field, Icon, Link, Scroll, Swap, Title } from "controls.slint";
+import { Backend, Nav, Now, Page, Phase } from "state.slint";
 import { RowView } from "tracklist.slint";
 import { SettingsView } from "settings.slint";
-import { NowPlayingView } from "nowplaying.slint";
+import { LyricsView } from "nowplaying.slint";
 
 component SearchBar inherits VerticalLayout {
-    spacing: 10px;
-    padding-bottom: 8px;
+    spacing: 12px;
     public function take-focus() { field.take-focus(); }
     field := Field {
+        icon: "\u{E721}";
         placeholder: "Search YouTube Music";
         text <=> Page.query;
         accepted(q) => { Backend.search(q); }
@@ -26,37 +25,55 @@ component SearchBar inherits VerticalLayout {
     }
 }
 
-// Rust knows how high every row is, and only gives the ones in sight.
-component Rows inherits ScrollView {
-    content-width: self.visible-width;
-    content-height: max(self.visible-height, Page.height);
-    content-y <=> Page.scroll;
-    changed content-y => { Backend.scrolled(self.content-y, self.visible-height); }
-    changed visible-height => { Backend.scrolled(self.content-y, self.visible-height); }
-    changed visible-width => { Backend.resized(self.visible-width - 12px); }
-    init => {
-        Backend.resized(self.visible-width - 12px);
-        Backend.scrolled(self.content-y, self.visible-height);
-    }
-    for row in Page.rows: RowView {
+component PlayButtons inherits HorizontalLayout {
+    alignment: start;
+    spacing: 8px;
+    Button { text: "Play all"; primary: true; clicked => { Backend.play-all(false); } }
+    Button { text: "Shuffle"; clicked => { Backend.play-all(true); } }
+}
+
+// Stands where a track will be.
+component Ghost inherits Rectangle {
+    in property <float> wide;
+    height: Theme.row-height;
+    Rectangle {
         x: 0;
-        width: root.visible-width - 12px;
-        data: row;
+        width: min(root.height - 14px, 64px);
+        height: self.width;
+        border-radius: min(Theme.cover-radius, self.width * 0.14);
+        background: Theme.text.with-alpha(0.12);
+    }
+    Rectangle {
+        x: root.height;
+        y: root.height / 2 - 15px;
+        width: (root.width - root.height) * root.wide;
+        height: 11px;
+        border-radius: 5px;
+        background: Theme.text.with-alpha(0.12);
+    }
+    Rectangle {
+        x: root.height;
+        y: root.height / 2 + 4px;
+        width: (root.width - root.height) * root.wide * 0.6;
+        height: 9px;
+        border-radius: 4px;
+        background: Theme.text.with-alpha(0.08);
     }
 }
 
 component Notice inherits VerticalLayout {
     in property <string> icon;
     in property <string> text;
-    alignment: center;
+    alignment: start;
     spacing: 14px;
     if root.icon != "": Icon { text: root.icon; font-size: 32px; color: Theme.dim; }
     Text {
         text: root.text;
         color: Theme.dim;
-        font-size: 14px;
+        font-size: Theme.text-size;
         horizontal-alignment: center;
         wrap: word-wrap;
+        accessible-role: AccessibleRole.text;
     }
     @children
 }
@@ -64,43 +81,224 @@ component Notice inherits VerticalLayout {
 export component Content inherits Rectangle {
     // Home, search and the like: rows, or why there are none.
     property <bool> listed: Page.nav != Nav.settings && Page.nav != Nav.now-playing;
+    // A large picture at the left, and what belongs to it at the right.
+    out property <bool> split: self.width >= 820px
+        && (Page.nav == Nav.now-playing || (Page.nav == Nav.queue && Now.any) || (Page.nav == Nav.page && Page.phase != Phase.failed));
+    // The picture of what plays belongs here now, not in the player.
+    out property <bool> open: Now.any && (Page.nav == Nav.now-playing || (Page.nav == Nav.queue && root.split));
+    // In steps, so that a window that is being resized does not ask for a picture of every size.
+    out property <length> side: self.width < 820px ? min(140px, self.height * 0.24)
+        : clamp(Math.floor(min(self.width * 0.4, self.height - Theme.covered - Theme.title-size * 3.2 - 92px) / 40px) * 40px, 160px, 480px);
+    out property <length> margin: 24px;
+    out property <length> top: 28px;
+    property <length> list-x: root.split ? root.margin + root.side + 48px : root.margin;
+
     public function focus-search() { bar.take-focus(); }
-    VerticalLayout {
-        padding-left: 20px;
-        padding-right: 8px;
-        padding-top: 14px;
-        spacing: 4px;
-        HorizontalLayout {
-            spacing: 8px;
-            padding-right: 12px;
-            if Page.can-go-back: IconButton { icon: "\u{E72B}"; label: "Back"; clicked => { Backend.back(); } }
-            Text {
-                height: 36px;
-                horizontal-stretch: 1;
-                text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.search ? "Search" : Page.nav == Nav.library ? "Library"
-                    : Page.nav == Nav.queue ? "Queue" : Page.nav == Nav.settings ? "Settings" : Page.nav == Nav.now-playing ? "Now playing" : "";
-                color: Theme.text;
-                font-size: 20px;
-                font-weight: 700;
-                vertical-alignment: center;
+
+    property <bool> cut;
+    property <float> enter: 1;
+    animate enter { duration: root.cut ? 0ms : Theme.place; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    property <int> visit: Page.visit;
+    changed visit => {
+        root.cut = true;
+        root.enter = 0;
+        root.cut = false;
+        root.enter = 1;
+    }
+    property <length> push: Theme.still ? 0px : 36px * (1 - root.enter);
+    property <length> off-x: root.push * Page.from-x;
+    property <length> off-y: root.push * Page.from-y;
+
+    // What was asked for has come.
+    property <bool> cut-rows;
+    property <float> arrive: 1;
+    animate arrive { duration: root.cut-rows ? 0ms : Theme.place; }
+    property <Phase> phase: Page.phase;
+    changed phase => {
+        root.cut-rows = true;
+        root.arrive = 0;
+        root.cut-rows = false;
+        root.arrive = 1;
+    }
+
+    // Under the picture of what plays. The picture itself belongs to the window: it travels.
+    about := Rectangle {
+        property <bool> below: root.split;
+        property <bool> shows: root.open || (Page.nav == Nav.now-playing);
+        x: root.margin + (self.below ? 0px : root.side + 20px);
+        y: root.top + (self.below ? root.side + 20px : 0px);
+        width: self.below ? root.side : root.width - self.x - root.margin;
+        height: self.below ? words.preferred-height : root.side;
+        opacity: self.shows ? 1 : 0;
+        animate opacity { duration: self.shows ? Theme.place : Theme.quick; }
+        visible: self.opacity > 0;
+        words := VerticalLayout {
+            alignment: about.below ? start : center;
+            spacing: 6px;
+            Swap {
+                text: Now.any ? Now.title : "Nothing playing";
+                size: Theme.title-size * (about.below ? 1 : 0.8);
+                weight: Theme.title-weight;
+                family: Theme.title-font;
+                spacing: self.size * -0.022;
+                lines: 2;
+            }
+            Link {
+                text: Now.artist;
+                size: Theme.text-size + 2px;
+                enabled: Now.has-artist && about.shows;
+                clicked => { Backend.open-artist(); }
             }
         }
-        bar := SearchBar {
-            visible: Page.nav == Nav.search;
-            height: self.visible ? self.preferred-height : 0px;
-            padding-right: 12px;
+    }
+    if Page.nav == Nav.now-playing && !Now.any && root.split: Cover {
+        x: root.margin;
+        y: root.top;
+        width: root.side;
+        height: root.side;
+    }
+
+    if Page.nav == Nav.now-playing: LyricsView {
+        x: root.list-x + root.off-x;
+        y: (root.split ? 0px : root.top + root.side + 12px) + root.off-y;
+        width: root.width - root.list-x;
+        height: root.height - (root.split ? 0px : root.top + root.side + 12px);
+        opacity: root.enter;
+    }
+
+    if Page.nav == Nav.settings: SettingsView {
+        x: root.margin - 4px + root.off-x;
+        y: root.off-y;
+        width: root.width - root.margin + 4px;
+        height: root.height;
+        opacity: root.enter;
+    }
+
+    if Page.nav == Nav.page && root.split: Rectangle {
+        x: root.margin + root.off-x;
+        y: root.top + root.off-y;
+        width: root.side;
+        height: root.height - self.y;
+        opacity: root.enter;
+        Cover {
+            x: 0;
+            y: 0;
+            width: root.side;
+            height: root.side;
+            url: Page.thumb;
+        }
+        VerticalLayout {
+            y: root.side + 20px;
+            alignment: start;
+            spacing: 6px;
+            Title { text: Page.title; wrap: word-wrap; max-height: Theme.title-size * 2.72; }
+            Text {
+                text: Page.subtitle;
+                color: Theme.dim;
+                font-size: Theme.text-size;
+                overflow: elide;
+                accessible-role: AccessibleRole.text;
+            }
+            if Page.has-tracks: PlayButtons { padding-top: 12px; }
+        }
+    }
+
+    // Rust knows how high every row is, and only gives the ones in sight.
+    list := Scroll {
+        property <length> wide: root.width - root.list-x - root.margin;
+        property <length> begins: root.split ? root.top - 8px
+            : Page.nav == Nav.search ? root.top + bar.preferred-height + 16px
+            : Page.nav == Nav.page ? root.top + 184px
+            : root.top + Theme.title-size * 1.36 + (Page.nav == Nav.queue ? 14px : -4px);
+        x: root.list-x + root.off-x - 12px;
+        y: root.off-y;
+        width: root.width - root.list-x + 12px;
+        height: root.height;
+        visible: root.listed;
+        opacity: root.enter;
+        content-height: Page.phase == Phase.ready && Page.nothing == "" ? Page.height + Theme.covered : self.height;
+        content-y <=> Page.scroll;
+        changed content-y => { if (root.listed) { Backend.scrolled(self.content-y, self.height); } }
+        changed height => { if (root.listed) { Backend.scrolled(self.content-y, self.height); } }
+        changed wide => { Backend.resized(self.wide, self.begins); }
+        changed begins => { Backend.resized(self.wide, self.begins); }
+        init => {
+            Backend.resized(self.wide, self.begins);
+            Backend.scrolled(self.content-y, self.height);
         }
         Rectangle {
-            vertical-stretch: 1;
-            if Page.nav == Nav.now-playing: NowPlayingView { x: 0; y: 0; width: parent.width; height: parent.height; }
-            if Page.nav == Nav.settings: SettingsView { x: 0; y: 0; width: parent.width; height: parent.height; }
-            if root.listed && Page.phase == Phase.ready && Page.nothing == "": Rows { x: 0; y: 0; width: parent.width; height: parent.height; }
-            if root.listed && Page.phase == Phase.ready && Page.nothing != "": Notice { x: 0; width: parent.width; text: Page.nothing; }
-            if root.listed && Page.phase == Phase.blank: Notice { x: 0; width: parent.width; icon: "\u{E721}"; text: "Songs, videos, albums, artists, playlists and podcasts"; }
-            if root.listed && Page.phase == Phase.loading: Notice { x: 0; width: parent.width; text: Page.nav == Nav.search ? "Searching…" : "Loading…"; }
-            if root.listed && Page.phase == Phase.failed: Notice {
+            x: 12px;
+            y: 0;
+            width: list.wide;
+            height: list.content-height;
+
+            bar := SearchBar {
                 x: 0;
+                y: root.top;
                 width: parent.width;
+                visible: Page.nav == Nav.search;
+            }
+            if !root.split && Page.nav != Nav.search && Page.nav != Nav.page: Title {
+                x: 0;
+                y: root.top;
+                width: parent.width;
+                text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.library ? "Library" : "Queue";
+            }
+            if !root.split && Page.nav == Nav.page: HorizontalLayout {
+                x: 0;
+                y: root.top;
+                width: parent.width;
+                height: 160px;
+                spacing: 20px;
+                Cover { width: 160px; height: 160px; url: Page.thumb; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    Title { text: Page.title; font-size: Theme.title-size * 0.85; wrap: word-wrap; max-height: self.font-size * 2.72; }
+                    Text { text: Page.subtitle; color: Theme.dim; font-size: Theme.text-size; overflow: elide; accessible-role: AccessibleRole.text; }
+                    if Page.has-tracks: PlayButtons { padding-top: 8px; }
+                }
+            }
+
+            if Page.phase == Phase.ready && Page.nothing == "": Rectangle {
+                opacity: root.arrive;
+                for row in Page.rows: RowView {
+                    x: 0;
+                    width: list.wide;
+                    data: row;
+                    seen => { list.reveal(row.y, row.height); }
+                }
+            }
+            if Page.phase == Phase.loading: Rectangle {
+                y: list.begins;
+                height: 8 * Theme.row-height;
+                accessible-role: AccessibleRole.text;
+                accessible-label: Page.nav == Nav.search ? "Searching…" : "Loading…";
+                opacity: Theme.still ? 0.8 : 0.7 + 0.3 * Math.sin(360deg * (animation-tick() / 1.6s));
+                for wide[i] in [0.42, 0.55, 0.36, 0.5, 0.3, 0.46, 0.38]: Ghost {
+                    x: 0;
+                    y: i * Theme.row-height;
+                    width: list.wide;
+                    wide: wide;
+                    opacity: 1 - i / 7;
+                }
+            }
+            if Page.phase == Phase.ready && Page.nothing != "": Notice {
+                y: max(list.begins + 20px, (list.height - Theme.covered) * 0.42);
+                width: list.wide;
+                opacity: root.arrive;
+                text: Page.nothing;
+            }
+            if Page.phase == Phase.blank: Notice {
+                y: max(list.begins + 20px, (list.height - Theme.covered) * 0.42);
+                width: list.wide;
+                text: "Songs, videos, albums, artists, playlists and podcasts";
+            }
+            if Page.phase == Phase.failed: Notice {
+                y: max(list.begins + 20px, (list.height - Theme.covered) * 0.36);
+                width: list.wide;
+                opacity: root.arrive;
                 icon: "\u{E7BA}";
                 text: Page.problem;
                 if Page.can-retry: HorizontalLayout {

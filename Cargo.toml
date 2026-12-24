@@ -33,3 +33,6 @@ panic = "abort"
 strip = true
 [profile.dev.package."*"]
 opt-level = 2
+# Draws every frame, so speed counts there for more than size.
+[profile.release.package.i-slint-renderer-software]
+opt-level = 3

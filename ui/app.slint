@@ -1,24 +1,23 @@
 import { Theme } from "theme.slint";
-import { Icon, IconButton } from "controls.slint";
+import { Cover, Icon, IconButton, Ring, Swap } from "controls.slint";
 import { Backend, Nav, Now, Page, Prefs, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
 export { Tray } from "tray.slint";
 
-export { Backend, Now, Page, Prefs, Words }
+export { Backend, Now, Page, Prefs, Theme, Words }
 
 component NavItem inherits Rectangle {
     in property <Nav> to;
     in property <string> icon;
     in property <string> text;
+    in property <bool> beside;
     property <bool> on: Page.nav == root.to;
-    height: 38px;
-    border-radius: 8px;
-    border-width: scope.has-focus ? 1px : 0px;
-    border-color: Theme.accent;
-    background: root.on ? Theme.line : touch.has-hover ? Theme.hover : transparent;
+    property <color> ink: root.on ? Theme.accent : touch.has-hover ? Theme.text : Theme.dim;
+    animate ink { duration: Theme.quick; }
     accessible-role: button;
     accessible-label: root.text;
+    accessible-item-selected: root.on;
     accessible-action-default => { Backend.go(root.to); }
     scope := FocusScope {
         focus-on-click: false;
@@ -27,19 +26,76 @@ component NavItem inherits Rectangle {
             reject
         }
         touch := TouchArea { clicked => { Backend.go(root.to); } }
-        HorizontalLayout {
-            padding-left: 12px;
-            spacing: 12px;
-            Icon { text: root.icon; color: root.on ? Theme.accent : Theme.dim; }
-            Text {
-                horizontal-stretch: 1;
-                text: root.text;
-                color: root.on ? Theme.text : Theme.dim;
-                font-size: 13px;
-                font-weight: root.on ? 600 : 400;
-                vertical-alignment: center;
-            }
+        Icon {
+            x: root.beside ? 16px : 0px;
+            y: root.beside ? 0px : 8px;
+            width: root.beside ? 22px : root.width;
+            height: root.beside ? root.height : 24px;
+            text: root.icon;
+            font-size: 18px;
+            color: root.ink;
         }
+        Text {
+            x: root.beside ? 52px : 0px;
+            y: root.beside ? 0px : 33px;
+            width: root.width - self.x;
+            height: root.beside ? root.height : 16px;
+            text: root.text;
+            color: root.ink;
+            font-size: root.beside ? Theme.text-size : 11px;
+            font-weight: 600;
+            horizontal-alignment: root.beside ? left : center;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    Ring { x: 0; y: 0; width: root.width; height: root.height; on: scope.has-focus; radius: min(12px, Theme.corner-radius); }
+}
+
+component Rail inherits Rectangle {
+    property <bool> beside: self.width >= 150px;
+    property <length> item: root.beside ? 44px : 56px;
+    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.queue ? 2
+        : Page.nav == Nav.library ? 3 : Page.nav == Nav.settings ? 4 : -1;
+    // Where the mark was last, when the page is none of these.
+    property <int> last;
+    changed at => { if (root.at >= 0) { root.last = root.at; } }
+    property <length> begins: 60px;
+    Rectangle {
+        x: 8px;
+        y: root.begins + root.last * root.item;
+        animate y { duration: Theme.travel; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        width: root.width - 16px;
+        height: root.item - 4px;
+        border-radius: min(12px, Theme.corner-radius);
+        background: Theme.text.with-alpha(0.1);
+        opacity: root.at >= 0 ? 1 : 0;
+        animate opacity { duration: Theme.place; }
+    }
+    IconButton {
+        x: root.beside ? 14px : (root.width - self.width) / 2;
+        y: 16px;
+        icon: "\u{E72B}";
+        label: "Back";
+        enabled: Page.can-go-back;
+        clicked => { Backend.back(); }
+    }
+    for it[i] in [
+        { to: Nav.home, icon: "\u{E80F}", text: "Home" },
+        { to: Nav.search, icon: "\u{E721}", text: "Search" },
+        { to: Nav.queue, icon: "\u{E90B}", text: "Queue" },
+        { to: Nav.library, icon: "\u{E8F1}", text: "Library" },
+        { to: Nav.settings, icon: "\u{E713}", text: "Settings" },
+    ]: NavItem {
+        x: 8px;
+        y: root.begins + i * root.item;
+        width: root.width - 16px;
+        height: root.item - 4px;
+        beside: root.beside;
+        to: it.to;
+        icon: it.icon;
+        text: it.text;
     }
 }
 
@@ -47,12 +103,13 @@ export component AppWindow inherits Window {
     in property <image> app-icon;
     icon: root.app-icon;
     title: Now.any && Now.playing ? Now.title + " – Nadavoria" : "Nadavoria";
-    preferred-width: 1000px;
-    preferred-height: 680px;
+    preferred-width: 1080px;
+    preferred-height: 720px;
     min-width: 720px;
     min-height: 480px;
-    background: Theme.bg;
-    default-font-family: "Segoe UI";
+    background: @linear-gradient(160deg, Theme.background, Theme.background-end);
+    default-font-family: Theme.font;
+    default-font-size: Theme.text-size;
 
     public function focus-search() { content.focus-search(); }
     // Keys reach nobody once the element that had the focus is gone.
@@ -81,54 +138,110 @@ export component AppWindow inherits Window {
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
             reject
         }
-    VerticalLayout {
-        HorizontalLayout {
-            Rectangle {
-                width: 180px;
-                background: Theme.panel;
-                VerticalLayout {
-                    padding: 10px;
-                    spacing: 2px;
-                    alignment: start;
-                    NavItem { to: Nav.home; icon: "\u{E80F}"; text: "Home"; }
-                    NavItem { to: Nav.search; icon: "\u{E721}"; text: "Search"; }
-                    NavItem { to: Nav.queue; icon: "\u{E8FD}"; text: "Queue"; }
-                    NavItem { to: Nav.library; icon: "\u{E8F1}"; text: "Library"; }
-                    NavItem { to: Nav.settings; icon: "\u{E713}"; text: "Settings"; }
+        Rail { x: 0; y: 0; width: Theme.sidebar-width; height: root.height; }
+        content := Content {
+            x: Theme.sidebar-width;
+            y: 0;
+            width: root.width - self.x;
+            height: root.height;
+            clip: true;
+        }
+        player := PlayBar {
+            x: 12px;
+            y: root.height - self.height - 12px;
+            width: root.width - 24px;
+            away: art.way;
+        }
+        // The one picture of what plays. It lies in the player, or large on a page, and travels
+        // between the two.
+        art := Rectangle {
+            property <bool> open: content.open;
+            property <float> way: self.open ? 1 : 0;
+            animate way { duration: Theme.flight; easing: cubic-bezier(0.3, 0, 0.1, 1); }
+            property <length> slot-y: player.y + (player.height - player.slot-side) / 2;
+            function mix(a: length, b: length) -> length { a + (b - a) * self.way }
+            x: self.mix(player.x + player.slot, content.x + content.margin);
+            y: self.mix(self.slot-y, content.top);
+            width: self.mix(player.slot-side, content.side);
+            height: self.width;
+            visible: Now.any;
+            border-radius: min(Theme.cover-radius, self.width * 0.14);
+            background: Theme.raised;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 18px;
+            drop-shadow-color: black.with-alpha(self.way == 1 ? 0.42 : 0);
+            animate drop-shadow-color { duration: Theme.place; }
+            // Two sizes of it: a small one drawn from a large one looks torn.
+            Cover {
+                width: 100%;
+                height: 100%;
+                ask: content.side;
+                url: Now.thumb;
+                visible: art.way > 0;
+            }
+            Cover {
+                width: 100%;
+                height: 100%;
+                ask: player.slot-side;
+                url: Now.thumb;
+                visible: art.way == 0;
+            }
+            scope := FocusScope {
+                focus-on-click: false;
+                enabled: Now.any;
+                accessible-role: button;
+                accessible-label: Page.nav == Nav.now-playing ? "Close now playing" : "Now playing";
+                accessible-action-default => { art.turn(); }
+                key-pressed(e) => {
+                    if (e.text == Key.Return || e.text == Key.Space) { art.turn(); return accept; }
+                    reject
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { art.turn(); }
                 }
             }
-            Rectangle {
-                content := Content { x: 0; y: 0; width: parent.width; height: parent.height; }
-                if Now.message != "": Rectangle {
-                    y: parent.height - self.height - 14px;
-                    width: min(parent.width - 40px, note.preferred-width + 72px);
-                    height: max(44px, note.preferred-height + 20px);
-                    border-radius: 8px;
-                    border-width: 1px;
-                    border-color: Theme.accent;
-                    background: Theme.panel;
-                    HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 4px;
-                        spacing: 6px;
-                        note := Text {
-                            horizontal-stretch: 1;
-                            text: Now.message;
-                            color: Theme.text;
-                            font-size: 13px;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                            accessible-role: text;
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            IconButton { icon: "\u{E711}"; label: "Dismiss"; size: 11px; clicked => { Backend.dismiss(); } }
-                        }
-                    }
+            function turn() {
+                if (Page.nav == Nav.now-playing && Page.can-go-back) { Backend.back(); } else { Backend.go(Nav.now-playing); }
+            }
+            Ring { on: scope.has-focus; radius: art.border-radius; }
+        }
+        note := Rectangle {
+            property <bool> shows: Now.message != "";
+            property <string> last;
+            property <string> message: Now.message;
+            changed message => { if (self.message != "") { self.last = self.message; } }
+            property <float> out: self.shows ? 1 : 0;
+            animate out { duration: Theme.place; easing: ease-out; }
+            visible: self.out > 0;
+            opacity: self.out;
+            x: (root.width - self.width) / 2;
+            y: player.y - self.height - 12px + (Theme.still ? 0px : (1 - self.out) * 24px);
+            width: min(root.width - 48px, words.preferred-width + 76px);
+            height: max(48px, words.preferred-height + 22px);
+            border-radius: min(24px, Theme.corner-radius * 1.4);
+            background: Theme.raised;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #00000060;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 8px;
+                spacing: 8px;
+                words := Text {
+                    horizontal-stretch: 1;
+                    text: note.last;
+                    color: Theme.text;
+                    font-size: Theme.text-size;
+                    wrap: word-wrap;
+                    vertical-alignment: center;
+                    accessible-role: text;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton { icon: "\u{E711}"; label: "Dismiss"; size: 11px; enabled: note.shows; clicked => { Backend.dismiss(); } }
                 }
             }
         }
-        PlayBar { }
-    }
     }
 }

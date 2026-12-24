@@ -9,7 +9,7 @@ use souvlaki::{
 };
 
 use super::images;
-use crate::{log, player::Snapshot};
+use crate::{log, player::Snapshot, theme::Rgba};
 
 /// How far the flyout's clock may drift from the player's.
 const DRIFT_S: f64 = 2.0;
@@ -119,6 +119,31 @@ pub fn icon() -> slint::Image {
 unsafe extern "system" {
     fn SetForegroundWindow(window: *mut c_void) -> i32;
     fn AllowSetForegroundWindow(process: u32) -> i32;
+    fn SystemParametersInfoW(what: u32, n: u32, out: *mut c_void, change: u32) -> i32;
+}
+
+#[link(name = "dwmapi")]
+unsafe extern "system" {
+    fn DwmSetWindowAttribute(window: *mut c_void, what: u32, value: *const c_void, size: u32) -> i32;
+}
+
+/// Gives the title bar a colour. Windows 10 does not know how, and leaves it as it is.
+pub fn title_bar(window: &slint::Window, ground: Rgba, ink: Rgba) {
+    const CAPTION_COLOR: u32 = 35;
+    const TEXT_COLOR: u32 = 36;
+    let Some(h) = hwnd(window) else { return };
+    for (what, [r, g, b, _]) in [(CAPTION_COLOR, ground), (TEXT_COLOR, ink)] {
+        let color = u32::from_le_bytes([r, g, b, 0]);
+        unsafe { DwmSetWindowAttribute(h, what, (&raw const color).cast(), 4) };
+    }
+}
+
+/// Whether the user switched Windows' animation effects off.
+pub fn still() -> bool {
+    const GET_CLIENT_AREA_ANIMATION: u32 = 0x1042;
+    let mut on = 1i32;
+    let ok = unsafe { SystemParametersInfoW(GET_CLIENT_AREA_ANIMATION, 0, (&raw mut on).cast(), 0) };
+    ok != 0 && on == 0
 }
 
 #[link(name = "kernel32")]

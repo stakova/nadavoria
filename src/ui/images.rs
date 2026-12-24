@@ -10,7 +10,10 @@ use std::{
 use image::{ImageReader, imageops};
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 
-use crate::net::{Http, host};
+use crate::{
+    net::{Http, host},
+    tone::{self, Tone},
+};
 
 const MAX_IMAGES: usize = 120;
 const MAX_BYTES: usize = 8 << 20;
@@ -64,14 +67,14 @@ type Waiting = Arc<(Mutex<Vec<Key>>, Condvar)>;
 /// Lives on the window's thread.
 pub struct Images {
     /// `None` for what could not be had.
-    ready: Lru<Option<slint::Image>>,
+    ready: Lru<Option<(slint::Image, Tone)>>,
     asked: HashSet<Key>,
     waiting: Waiting,
 }
 
 impl Images {
     /// `done` is called on a worker's thread, and has to bring its arguments to `arrived`.
-    pub fn new(http: Arc<Http>, done: impl Fn(Key, Option<Pixels>) + Send + Sync + 'static) -> Images {
+    pub fn new(http: Arc<Http>, done: impl Fn(Key, Option<(Pixels, Tone)>) + Send + Sync + 'static) -> Images {
         let waiting: Waiting = Arc::default();
         let shared = Arc::new((http, done));
         for _ in 0..WORKERS {
@@ -88,6 +91,10 @@ impl Images {
                 drop(w);
                 let bytes = shared.0.get(&sized(&key.0, key.1), &[], 4 << 20);
                 let pixels = bytes.ok().filter(|(code, _)| *code == 200).and_then(|(_, b)| decode(&b, key.1));
+                let pixels = pixels.map(|p| {
+                    let tone = tone::of(p.as_bytes());
+                    (p, tone)
+                });
                 (shared.1)(key, pixels);
             };
             let _ = std::thread::Builder::new().name("covers".into()).stack_size(512 * 1024).spawn(work);
@@ -102,7 +109,7 @@ impl Images {
         }
         let key = (url.to_string(), px);
         if let Some(i) = self.ready.get(&key) {
-            return i.clone().unwrap_or_default();
+            return i.as_ref().map(|i| i.0.clone()).unwrap_or_default();
         }
         if self.asked.insert(key.clone()) {
             let mut w = self.waiting.0.lock().unwrap();
@@ -115,10 +122,20 @@ impl Images {
         slint::Image::default()
     }
 
-    pub fn arrived(&mut self, key: Key, pixels: Option<Pixels>) {
+    pub fn arrived(&mut self, key: Key, pixels: Option<(Pixels, Tone)>) {
         self.asked.remove(&key);
-        let bytes = pixels.as_ref().map_or(0, |p| p.as_bytes().len());
-        self.ready.put(key, pixels.map(slint::Image::from_rgb8), bytes);
+        let bytes = pixels.as_ref().map_or(0, |(p, _)| p.as_bytes().len());
+        self.ready.put(key, pixels.map(|(p, t)| (slint::Image::from_rgb8(p), t)), bytes);
+    }
+
+    /// The colour of a cover: `None` while no size of it has come, `Some(None)` when none will.
+    pub fn tone(&self, url: &str) -> Option<Option<Tone>> {
+        if !url.starts_with("https://") {
+            return Some(None);
+        }
+        let mut of = self.ready.map.iter().filter(|(k, _)| k.0 == url).map(|(_, e)| e.2.as_ref().map(|i| i.1));
+        let first = of.next()?;
+        Some(first.or_else(|| of.flatten().next()))
     }
 }
 
@@ -171,6 +188,19 @@ mod tests {
         let p = decode(&jpeg, 20).unwrap();
         assert_eq!((p.width(), p.height()), (20, 20));
         assert!(p.as_slice()[200].r < 60, "the sides are cut off");
+    }
+
+    #[test]
+    fn a_cover_tells_its_colour_once_it_is_there() {
+        let mut i = Images::new(Arc::new(Http::new(None).unwrap()), |_, _| {});
+        let red = Pixels::clone_from_slice(&[200, 20, 20].repeat(4), 2, 2);
+        let tone = tone::of(red.as_bytes());
+        assert_eq!(i.tone("https://a/x"), None);
+        i.arrived(("https://a/x".into(), 48), None);
+        assert_eq!(i.tone("https://a/x"), Some(None));
+        i.arrived(("https://a/x".into(), 2), Some((red, tone)));
+        assert_eq!(i.tone("https://a/x"), Some(Some(tone)));
+        assert_eq!(i.tone(""), Some(None), "a track without a cover");
     }
 
     #[test]

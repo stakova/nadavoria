@@ -1,25 +1,22 @@
-import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, Chip, Field } from "controls.slint";
+import { Button, Chip, Field, Scroll, Title } from "controls.slint";
 import { Backend, Prefs } from "state.slint";
 
-component Heading inherits Text {
-    color: Theme.text;
-    font-size: 16px;
-    font-weight: 700;
-    accessible-role: text;
+component Heading inherits Title {
+    font-size: Theme.title-size * 0.56;
 }
 
 component Label inherits Text {
     color: Theme.text;
-    font-size: 13px;
+    font-size: Theme.text-size;
     accessible-role: text;
 }
 
 component Hint inherits Text {
     in property <bool> bad;
-    color: root.bad ? Theme.accent : Theme.dim;
-    font-size: 12px;
+    color: root.bad ? Theme.error : Theme.dim;
+    font-size: Theme.small-size;
     wrap: word-wrap;
     accessible-role: text;
 }
@@ -66,17 +63,40 @@ component AccountPart inherits VerticalLayout {
     }
 }
 
-export component SettingsView inherits ScrollView {
-    content-width: self.visible-width;
-    content-height: max(self.visible-height, all.preferred-height);
+export component SettingsView inherits Scroll {
+    content-height: all.preferred-height;
     all := VerticalLayout {
+        // Room for the rings around buttons.
         x: 0;
         y: 0;
-        width: min(root.visible-width - 20px, 640px);
-        padding-top: 6px;
-        padding-bottom: 24px;
-        spacing: 26px;
+        width: min(root.width - 24px, 660px);
+        padding-left: 4px;
+        padding-right: 4px;
+        padding-top: 28px;
+        padding-bottom: Theme.covered + 24px;
+        spacing: 34px;
         alignment: start;
+
+        Title { text: "Settings"; }
+
+        VerticalLayout {
+            spacing: 10px;
+            Heading { text: "Appearance"; }
+            Label { text: "Theme"; }
+            Line {
+                Chip { text: Prefs.built-in-theme; on: Prefs.theme == ""; clicked => { Backend.set-theme(""); } }
+            }
+            for name in Prefs.themes: Line {
+                Chip { text: name; on: Prefs.theme == name; clicked => { Backend.set-theme(name); } }
+            }
+            if Prefs.theme-note != "": Hint { text: Prefs.theme-note; bad: true; }
+            Hint { text: "A theme is a text file with every colour, font, size and speed of the app. A new one begins as the theme you see now, and shows your changes as soon as you save them."; }
+            Line {
+                Button { text: "New theme"; primary: true; clicked => { Backend.new-theme(); } }
+                if Prefs.theme != "": Button { text: "Edit"; clicked => { Backend.edit-theme(); } }
+                Button { text: "Open folder"; clicked => { Backend.open-themes(); } }
+            }
+        }
 
         AccountPart { }
 

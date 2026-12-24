@@ -8,11 +8,24 @@ use crate::{
     model::{Card, CardKind, Filter, Item, Shelf, Track},
 };
 
-/// Row heights, in the window's logical pixels; `ui/pages.slint` draws them.
-pub const HEADER: f32 = 188.0;
-pub const HEADING: f32 = 52.0;
-pub const TRACK: f32 = 52.0;
-pub const CARDS: f32 = 222.0;
+/// How high rows are, in the window's logical pixels, and how many cards one holds.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Sizes {
+    pub track: f32,
+    pub heading: f32,
+    pub cards: f32,
+    pub columns: usize,
+}
+
+impl Sizes {
+    pub fn of(&self, r: &RowRef) -> f32 {
+        match r {
+            RowRef::Heading(_) => self.heading,
+            RowRef::Track(..) => self.track,
+            RowRef::Cards(..) => self.cards,
+        }
+    }
+}
 const MAX_PLAYED: usize = 100;
 /// Pages to go back through.
 const MAX_VIEWS: usize = 30;
@@ -45,6 +58,30 @@ impl Place {
     /// Shows what changes on this computer, so it is read anew every time.
     pub fn is_ours(&self) -> bool {
         matches!(self, Place::Queue | Place::Library | Place::NowPlaying | Place::Settings)
+    }
+
+    /// Where it stands in the sidebar.
+    fn rank(&self) -> Option<u8> {
+        match self {
+            Place::Home => Some(0),
+            Place::Search => Some(1),
+            Place::Queue => Some(2),
+            Place::Library => Some(3),
+            Place::Settings => Some(4),
+            Place::NowPlaying | Place::Page(..) => None,
+        }
+    }
+
+    /// The side a page comes in from, right and down: the sidebar's lie below each other, and
+    /// what they lead to lies to the right.
+    pub fn side(from: &Place, to: &Place, back: bool) -> (f32, f32) {
+        match (from.rank(), to.rank()) {
+            (Some(a), Some(b)) if a == b => (0.0, 0.0),
+            (Some(a), Some(b)) => (0.0, if b > a { 1.0 } else { -1.0 }),
+            (Some(_), None) => (1.0, 0.0),
+            (None, Some(_)) => (-1.0, 0.0),
+            (None, None) => (if back { -1.0 } else { 1.0 }, 0.0),
+        }
     }
 }
 
@@ -247,7 +284,6 @@ impl Views {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum RowRef {
-    Header,
     /// Numbers are of a block, and of an item in it.
     Heading(usize),
     Track(usize, usize),
@@ -262,24 +298,23 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(blocks: &[Block], header: bool, columns: usize) -> Layout {
-        let mut l = Layout::default();
-        let mut put = |r: RowRef, h: f32| {
+    /// `top` is where the first row begins.
+    pub fn new(blocks: &[Block], top: f32, sizes: &Sizes) -> Layout {
+        let mut l = Layout { rows: vec![], height: top };
+        let mut put = |r: RowRef| {
+            let h = sizes.of(&r);
             l.rows.push((l.height, r));
             l.height += h;
         };
-        if header {
-            put(RowRef::Header, HEADER);
-        }
         for (b, block) in blocks.iter().enumerate() {
             if !block.title.is_empty() && !block.is_empty() {
-                put(RowRef::Heading(b), HEADING);
+                put(RowRef::Heading(b));
             }
             match &block.items {
-                Items::Tracks(t) => (0..t.len()).for_each(|i| put(RowRef::Track(b, i), TRACK)),
+                Items::Tracks(t) => (0..t.len()).for_each(|i| put(RowRef::Track(b, i))),
                 Items::Cards(c) => {
-                    let step = columns.max(1);
-                    (0..c.len()).step_by(step).for_each(|i| put(RowRef::Cards(b, i..(i + step).min(c.len())), CARDS));
+                    let step = sizes.columns.max(1);
+                    (0..c.len()).step_by(step).for_each(|i| put(RowRef::Cards(b, i..(i + step).min(c.len()))));
                 }
             }
         }
@@ -390,31 +425,47 @@ mod tests {
         assert_eq!(v.stack.len(), MAX_VIEWS);
     }
 
+    const SIZES: Sizes = Sizes { track: 50.0, heading: 40.0, cards: 200.0, columns: 2 };
+
     #[test]
     fn rows_lie_below_each_other() {
         let mut b = tracks("t", 3);
         b.push(cards(5));
-        let l = Layout::new(&b, true, 2);
-        let rows: Vec<_> = l.rows.iter().map(|(y, r)| (*y, r.clone())).collect();
-        let t = HEADER + 3.0 * TRACK;
+        let l = Layout::new(&b, 100.0, &SIZES);
         assert_eq!(
-            rows,
+            l.rows,
             [
-                (0.0, RowRef::Header),
-                (HEADER, RowRef::Track(0, 0)),
-                (HEADER + TRACK, RowRef::Track(0, 1)),
-                (HEADER + 2.0 * TRACK, RowRef::Track(0, 2)),
-                (t, RowRef::Heading(1)),
-                (t + HEADING, RowRef::Cards(1, 0..2)),
-                (t + HEADING + CARDS, RowRef::Cards(1, 2..4)),
-                (t + HEADING + 2.0 * CARDS, RowRef::Cards(1, 4..5)),
+                (100.0, RowRef::Track(0, 0)),
+                (150.0, RowRef::Track(0, 1)),
+                (200.0, RowRef::Track(0, 2)),
+                (250.0, RowRef::Heading(1)),
+                (290.0, RowRef::Cards(1, 0..2)),
+                (490.0, RowRef::Cards(1, 2..4)),
+                (690.0, RowRef::Cards(1, 4..5)),
             ]
         );
-        assert_eq!(l.height, t + HEADING + 3.0 * CARDS);
-        assert_eq!(l.visible(0.0, 100.0), 0..1);
-        assert_eq!(l.visible(HEADER + 1.0, TRACK), 1..3);
-        assert_eq!(l.visible(9999.0, 100.0), 8..8);
-        assert_eq!(Layout::new(&[], false, 0).visible(0.0, 100.0), 0..0);
+        assert_eq!(l.height, 890.0);
+        assert_eq!(l.visible(0.0, 120.0), 0..1);
+        assert_eq!(l.visible(151.0, 50.0), 1..3);
+        assert_eq!(l.visible(9999.0, 100.0), 7..7);
+        assert_eq!(Layout::new(&[], 100.0, &SIZES).visible(0.0, 100.0), 0..0);
+    }
+
+    #[test]
+    fn pages_come_from_the_side_they_lie_on() {
+        let page = album("x");
+        for (from, to, back, side) in [
+            (&Place::Home, &Place::Library, false, (0.0, 1.0)),
+            (&Place::Settings, &Place::Queue, true, (0.0, -1.0)),
+            (&Place::Home, &page, false, (1.0, 0.0)),
+            (&page, &Place::Home, true, (-1.0, 0.0)),
+            (&page, &album("y"), false, (1.0, 0.0)),
+            (&page, &album("y"), true, (-1.0, 0.0)),
+            (&Place::Queue, &Place::NowPlaying, false, (1.0, 0.0)),
+            (&Place::Home, &Place::Home, false, (0.0, 0.0)),
+        ] {
+            assert_eq!(Place::side(from, to, back), side, "{from:?} to {to:?}");
+        }
     }
 
     #[test]
@@ -458,7 +509,7 @@ mod tests {
 
     #[test]
     fn a_block_without_items_takes_no_room() {
-        let l = Layout::new(&library_sections(false, &[], &[]), false, 3);
+        let l = Layout::new(&library_sections(false, &[], &[]), 0.0, &SIZES);
         assert_eq!((l.rows.len(), l.height), (0, 0.0));
     }
 
