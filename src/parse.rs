@@ -444,7 +444,10 @@ mod tests {
         let v = search(&load("search-songs"));
         assert_eq!(v.len(), 6);
         let t = track(&v[0]);
-        assert_eq!((&*t.video_id, &*t.title, &*t.artist, &*t.album), ("vid00000001", "Test Song One", "Artist One", "Album One"));
+        assert_eq!(
+            (&*t.video_id, &*t.title, &*t.artist, &*t.album),
+            ("vid00000001", "Test Song One", "Artist One", "Album One")
+        );
         assert_eq!((t.duration_s, &*t.plays), (208, "21K plays"));
         assert!(
             t.artist_id.as_deref().unwrap().starts_with("UC") && t.album_id.as_deref().unwrap().starts_with("MPRE")
