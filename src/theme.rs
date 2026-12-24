@@ -1,0 +1,238 @@
+//! The look of the app: a JSON file that says as much or as little as its author wants. What it
+//! leaves out, or gets wrong, stays as built in.
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use serde_json::Value;
+
+use crate::error::{Error, Result};
+
+pub const BUILT_IN: &str = "Nadavoria";
+const MAX_FILE: u64 = 64 << 10;
+
+/// Red, green, blue, opacity.
+pub type Rgba = [u8; 4];
+
+macro_rules! theme {
+    ($($(#[$doc:meta])* $field:ident: $kind:ident = $default:expr;)*) => {
+        #[derive(Clone, PartialEq, Debug)]
+        pub struct Theme { $($(#[$doc])* pub $field: theme!(@type $kind),)* }
+
+        impl Default for Theme {
+            fn default() -> Theme { Theme { $($field: theme!(@default $kind $default),)* } }
+        }
+
+        impl Theme {
+            /// Takes one value of the file; `Err` says what belongs there.
+            fn set(&mut self, key: &str, v: &Value) -> std::result::Result<(), String> {
+                match key {
+                    $(stringify!($field) => self.$field = theme!(@read $kind v $default),)*
+                    _ => return Err("is not a setting of themes".into()),
+                }
+                Ok(())
+            }
+
+            /// Every setting with its value, for people to change.
+            pub fn to_json(&self) -> String {
+                let lines: Vec<String> =
+                    vec![$(format!("  \"{}\": {}", stringify!($field), theme!(@write $kind self.$field)),)*];
+                format!("{{\n{}\n}}\n", lines.join(",\n"))
+            }
+        }
+    };
+    (@type color) => { Rgba };
+    (@type text) => { String };
+    (@type switch) => { bool };
+    (@type number) => { f32 };
+    (@default color $d:expr) => { color($d).expect("a built-in colour") };
+    (@default text $d:expr) => { $d.into() };
+    (@default switch $d:expr) => { $d };
+    (@default number $d:expr) => { $d.0 };
+    (@read color $v:ident $d:expr) => {
+        $v.as_str().and_then(color).ok_or("needs a colour such as \"#ffb454\"")?
+    };
+    (@read text $v:ident $d:expr) => { $v.as_str().ok_or("needs a text in quotes")?.trim().into() };
+    (@read switch $v:ident $d:expr) => { $v.as_bool().ok_or("needs true or false")? };
+    (@read number $v:ident $d:expr) => {{
+        let (_, from, to) = $d;
+        let n = $v.as_f64().map(|n| n as f32).filter(|n| (from..=to).contains(n));
+        n.ok_or_else(|| format!("needs a number from {from} to {to}"))?
+    }};
+    (@write color $v:expr) => { format!("\"{}\"", hex($v)) };
+    (@write text $v:expr) => { Value::from($v.as_str()) };
+    (@write switch $v:expr) => { $v };
+    (@write number $v:expr) => { $v };
+}
+
+// Numbers: the value, the least and the most.
+theme! {
+    background: color = "#0f1f1b";
+    surface: color = "#17302a";
+    raised: color = "#21423a";
+    line: color = "#2c5a4c";
+    text: color = "#f1eee4";
+    dim: color = "#9dbbb0";
+    accent: color = "#f2b155";
+    on_accent: color = "#1d1405";
+    error: color = "#ff9d8a";
+    /// How much of the cover's colour the window takes on; 0 keeps the colours above.
+    cover_tint: number = (0.0, 0.0, 1.0);
+    font: text = "Segoe UI Variable Text";
+    title_font: text = "Segoe UI Variable Display";
+    icon_font: text = "Segoe Fluent Icons";
+    text_size: number = (14.0, 11.0, 20.0);
+    title_size: number = (34.0, 18.0, 56.0);
+    title_weight: number = (700.0, 100.0, 900.0);
+    corner_radius: number = (10.0, 0.0, 30.0);
+    cover_radius: number = (6.0, 0.0, 30.0);
+    row_height: number = (58.0, 44.0, 96.0);
+    card_size: number = (168.0, 120.0, 260.0);
+    sidebar_width: number = (76.0, 60.0, 260.0);
+    /// 0 stops all motion, 2 takes twice as long.
+    motion: number = (1.0, 0.0, 3.0);
+}
+
+/// `#rgb`, `#rrggbb` or `#rrggbbaa`.
+pub fn color(s: &str) -> Option<Rgba> {
+    let h = s.trim().strip_prefix('#')?;
+    if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(h, 16).ok()?;
+    match h.len() {
+        3 => Some([(n >> 8) as u8 * 17, (n >> 4 & 15) as u8 * 17, (n & 15) as u8 * 17, 255]),
+        6 => Some([(n >> 16) as u8, (n >> 8) as u8, n as u8, 255]),
+        8 => Some(n.to_be_bytes()),
+        _ => None,
+    }
+}
+
+fn hex([r, g, b, a]: Rgba) -> String {
+    if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") }
+}
+
+/// Reads a theme, and says what in it could not be used.
+pub fn parse(json: &str) -> (Theme, Vec<String>) {
+    let mut t = Theme::default();
+    // Notepad may begin a file with a mark.
+    let all = match serde_json::from_str::<Value>(json.trim_start_matches('\u{feff}')) {
+        Ok(Value::Object(all)) => all,
+        Ok(_) => return (t, vec!["The file must begin with { and end with }.".into()]),
+        Err(e) => return (t, vec![format!("Line {}: {e}", e.line())]),
+    };
+    let notes = all.iter().filter_map(|(k, v)| t.set(k, v).err().map(|why| format!("“{k}” {why}.")));
+    let notes = notes.collect();
+    (t, notes)
+}
+
+fn file(folder: &Path, name: &str) -> PathBuf {
+    folder.join(format!("{name}.json"))
+}
+
+/// The themes in the folder, by file name.
+pub fn names(folder: &Path) -> Vec<String> {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
+    let themes = files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")));
+    let mut names: Vec<String> = themes.filter_map(|p| Some(p.file_stem()?.to_str()?.to_string())).collect();
+    names.retain(|n| n != BUILT_IN);
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+pub fn load(folder: &Path, name: &str) -> (Theme, Vec<String>) {
+    // A name is a file of this folder, not a way out of it.
+    if name.is_empty() || name == BUILT_IN || name.contains(['/', '\\', ':']) {
+        return (Theme::default(), vec![]);
+    }
+    let p = file(folder, name);
+    match fs::metadata(&p) {
+        Ok(m) if m.len() > MAX_FILE => (Theme::default(), vec!["The file is too big for a theme.".into()]),
+        _ => match fs::read_to_string(&p) {
+            Ok(json) => parse(&json),
+            Err(e) => (Theme::default(), vec![format!("The file does not open: {e}")]),
+        },
+    }
+}
+
+/// Writes a new theme that looks like `t`, and gives its name. No file is overwritten.
+pub fn create(folder: &Path, t: &Theme) -> Result<String> {
+    fs::create_dir_all(folder)?;
+    for i in 1..1000 {
+        let name = if i == 1 { "My theme".to_string() } else { format!("My theme {i}") };
+        match fs::File::create_new(file(folder, &name)) {
+            Ok(mut f) => {
+                std::io::Write::write_all(&mut f, t.to_json().as_bytes())?;
+                return Ok(name);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(Error::Refused("There are too many themes called “My theme”.".into()))
+}
+
+/// When the theme's file changed last.
+pub fn changed(folder: &Path, name: &str) -> Option<std::time::SystemTime> {
+    fs::metadata(file(folder, name)).and_then(|m| m.modified()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_theme_says_only_what_it_changes() {
+        let (t, notes) = parse("\u{feff}{\"accent\": \"#0af\", \"row_height\": 72, \"font\": \"Georgia\"}");
+        assert_eq!(notes, Vec::<String>::new());
+        assert_eq!((t.accent, t.row_height, &*t.font), ([0, 170, 255, 255], 72.0, "Georgia"));
+        assert_eq!(t.background, Theme::default().background);
+    }
+
+    #[test]
+    fn mistakes_are_named_and_the_rest_counts() {
+        let (t, notes) = parse(r##"{"accent":"red","row_height":9000,"motion":0,"acent":"#fff","text":"#12345678"}"##);
+        assert_eq!((t.accent, t.row_height), (Theme::default().accent, Theme::default().row_height));
+        assert_eq!((t.motion, t.text), (0.0, [0x12, 0x34, 0x56, 0x78]));
+        for key in ["accent", "row_height", "acent"] {
+            assert_eq!(notes.iter().filter(|n| n.contains(&format!("“{key}”"))).count(), 1, "{key}: {notes:?}");
+        }
+        assert_eq!(notes.len(), 3);
+        assert!(parse("{\n\"accent\": }").1[0].starts_with("Line 2"));
+        assert_eq!(parse("[]").1.len(), 1);
+    }
+
+    #[test]
+    fn colours_are_hexadecimal() {
+        assert_eq!(color("#ffb454"), Some([255, 180, 84, 255]));
+        for bad in ["ffb454", "#ffb45", "#+fb454", "", "#ééé"] {
+            assert_eq!(color(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_new_theme_holds_everything_and_overwrites_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("themes");
+        assert_eq!(names(&folder), Vec::<String>::new());
+        let look = Theme { accent: [1, 2, 3, 4], motion: 0.5, ..Theme::default() };
+        assert_eq!(create(&folder, &look).unwrap(), "My theme");
+        assert_eq!(create(&folder, &Theme::default()).unwrap(), "My theme 2");
+        assert_eq!(load(&folder, "My theme"), (look, vec![]));
+        assert_eq!(names(&folder), ["My theme", "My theme 2"]);
+        assert!(changed(&folder, "My theme").is_some());
+    }
+
+    #[test]
+    fn a_theme_is_a_file_of_its_folder() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("out.json"), r##"{"accent":"#fff"}"##).unwrap();
+        let folder = d.path().join("themes");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(load(&folder, "../out").0, Theme::default());
+        assert_eq!(load(&folder, "gone").1.len(), 1, "a missing file is told");
+        assert_eq!(load(&folder, BUILT_IN), (Theme::default(), vec![]));
+    }
+}
