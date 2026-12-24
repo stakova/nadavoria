@@ -6,8 +6,10 @@ pub mod log;
 pub mod model;
 pub mod net;
 pub mod parse;
+pub mod queue;
 pub mod resolver;
 pub mod selftest;
+pub mod store;
 #[cfg(test)]
 #[allow(dead_code)]
 mod testserver;

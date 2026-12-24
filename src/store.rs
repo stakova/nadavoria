@@ -1,0 +1,165 @@
+//! Where things are kept, and JSON files that survive a crash.
+
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use crate::{error::Result, formats::Quality, log, queue::Queue};
+
+#[derive(Clone)]
+pub struct Paths {
+    pub data: PathBuf,
+    pub cache: PathBuf,
+    pub session: PathBuf,
+}
+
+impl Paths {
+    pub fn from_env() -> Paths {
+        Paths::from(|k| std::env::var_os(k))
+    }
+
+    fn from(env: impl Fn(&str) -> Option<OsString>) -> Paths {
+        let dir = |k: &str| PathBuf::from(env(k).unwrap_or_else(|| ".".into())).join("Nadavoria");
+        let (data, cache) = match env("NADA_DATA") {
+            Some(d) => (PathBuf::from(&d), PathBuf::from(&d).join("cache")),
+            None => (dir("APPDATA"), dir("LOCALAPPDATA").join("cache")),
+        };
+        let session = env("NADA_SESSION").map_or_else(|| data.join("session.json"), PathBuf::from);
+        Paths { data, cache, session }
+    }
+
+    pub fn settings(&self) -> PathBuf {
+        self.data.join("settings.json")
+    }
+
+    pub fn state(&self) -> PathBuf {
+        self.data.join("state.json")
+    }
+}
+
+fn beside(p: &Path, suffix: &str) -> PathBuf {
+    let mut name = p.file_name().unwrap_or_default().to_os_string();
+    name.push(suffix);
+    p.with_file_name(name)
+}
+
+/// Reads a file; one that does not read is put aside as `*.bad`, and the defaults are used.
+pub fn read_json<T: DeserializeOwned + Default>(p: &Path) -> T {
+    let Ok(bytes) = fs::read(p) else { return T::default() };
+    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        log::line(&format!("{} did not read; kept as .bad", p.display()));
+        let _ = fs::rename(p, beside(p, ".bad"));
+        T::default()
+    })
+}
+
+/// Writes beside the file, then swaps it in: a crash leaves the old or the new one, whole.
+pub fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<()> {
+    if let Some(dir) = p.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let tmp = beside(p, ".tmp");
+    let mut f = File::create(&tmp)?;
+    f.write_all(&serde_json::to_vec(v).map_err(std::io::Error::other)?)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(&tmp, p)?;
+    Ok(())
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub quality: Quality,
+    pub cache_dir: Option<PathBuf>,
+    pub cache_limit_mb: u32,
+    pub proxy: String,
+    pub close_to_tray: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            quality: Quality::Best,
+            cache_dir: None,
+            cache_limit_mb: 2048,
+            proxy: String::new(),
+            close_to_tray: true,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedState {
+    pub queue: Queue,
+    pub position_s: f64,
+    pub volume: f32,
+}
+
+impl Default for SavedState {
+    fn default() -> SavedState {
+        SavedState { queue: Queue::default(), position_s: 0.0, volume: 0.8 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corrupt_file_gives_default_and_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("state.json");
+        std::fs::write(&p, r#"{"volume":"#).unwrap();
+        let s: SavedState = read_json(&p);
+        assert_eq!(s.volume, 0.8);
+        assert_eq!(std::fs::read_to_string(d.path().join("state.json.bad")).unwrap(), r#"{"volume":"#);
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn unknown_and_missing_fields_are_fine() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("s.json");
+        std::fs::write(&p, r#"{"later":1,"proxy":"x"}"#).unwrap();
+        let s: Settings = read_json(&p);
+        assert_eq!((&*s.proxy, s.cache_limit_mb, s.close_to_tray), ("x", 2048, true));
+        let s: Settings = read_json(&d.path().join("absent.json"));
+        assert!(s.close_to_tray);
+        assert!(!d.path().join("absent.json.bad").exists());
+    }
+
+    #[test]
+    fn write_replaces_atomically() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("sub").join("s.json");
+        write_json(&p, &1).unwrap();
+        write_json(&p, &2).unwrap();
+        assert_eq!(read_json::<i32>(&p), 2);
+        assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn paths_follow_the_environment() {
+        let env = |k: &str| match k {
+            "APPDATA" => Some("R".into()),
+            "LOCALAPPDATA" => Some("L".into()),
+            _ => None,
+        };
+        let p = Paths::from(env);
+        assert_eq!((p.data, p.cache), (PathBuf::from("R/Nadavoria"), PathBuf::from("L/Nadavoria/cache")));
+        assert_eq!(p.session, PathBuf::from("R/Nadavoria/session.json"));
+        let p = Paths::from(|k| match k {
+            "NADA_DATA" => Some("P".into()),
+            "NADA_SESSION" => Some("S/x.json".into()),
+            _ => None,
+        });
+        assert_eq!((p.data, p.cache, p.session), ("P".into(), "P/cache".into(), "S/x.json".into()));
+    }
+}
