@@ -22,7 +22,7 @@ pub enum Error {
 
 impl Error {
     pub fn net(e: impl fmt::Display) -> Error {
-        Error::Net(redact(&e.to_string()))
+        Error::Net(redact(e.to_string().trim_start_matches("io: ")))
     }
 
     pub fn retryable(&self) -> bool {

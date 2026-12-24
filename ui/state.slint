@@ -1,7 +1,7 @@
 export enum Nav { home, search, library, queue, now-playing, settings, page }
 export enum Phase { blank, loading, ready, failed }
 export enum RowKind { header, heading, track, cards }
-export enum Saved { no, coming, yes }
+export enum Saved { no, coming, yes, failed }
 export enum Do { play, play-next, append, download, forget, artist, album, remove }
 
 export struct CardData { title: string, subtitle: string, thumb: string, round: bool }
@@ -44,6 +44,34 @@ export global Page {
     in property <int> filter;
 }
 
+export struct Who { index: int, name: string }
+
+export global Prefs {
+    in property <bool> signed-in;
+    in property <string> name;
+    in property <string> handle;
+    in property <[Who]> accounts;
+    in property <int> account;
+    in property <bool> busy;
+    // YouTube does not take the stored sign-in any more.
+    in property <bool> refused;
+    in property <string> account-note;
+    // Emptied as soon as it is handed over.
+    in-out property <string> pasted;
+    in property <bool> data-saver;
+    in property <bool> close-to-tray;
+    in property <int> limit-mb;
+    in property <string> used;
+    in-out property <string> folder;
+    in property <string> usual-folder;
+    in property <string> folder-note;
+    in property <bool> folder-bad;
+    in-out property <string> proxy;
+    in property <string> proxy-note;
+    in property <bool> proxy-bad;
+    in property <string> version;
+}
+
 export global Now {
     in property <bool> any;
     in property <string> id;
@@ -77,6 +105,16 @@ export global Backend {
     callback open(int, int);
     callback play-all(bool);
     callback open-artist();
+
+    callback sign-in(string);
+    callback sign-out();
+    callback switch-account(int);
+    callback set-data-saver(bool);
+    callback set-close-to-tray(bool);
+    callback set-limit(int);
+    callback clear-cache();
+    callback set-folder(string);
+    callback set-proxy(string);
 
     callback toggle();
     callback next();

@@ -1,0 +1,147 @@
+import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Chip, Field } from "controls.slint";
+import { Backend, Prefs } from "state.slint";
+
+component Heading inherits Text {
+    color: Theme.text;
+    font-size: 16px;
+    font-weight: 700;
+    accessible-role: text;
+}
+
+component Label inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    accessible-role: text;
+}
+
+component Hint inherits Text {
+    in property <bool> bad;
+    color: root.bad ? Theme.accent : Theme.dim;
+    font-size: 12px;
+    wrap: word-wrap;
+    accessible-role: text;
+}
+
+component Line inherits HorizontalLayout {
+    alignment: start;
+    spacing: 8px;
+}
+
+component AccountPart inherits VerticalLayout {
+    property <bool> asks: !Prefs.signed-in || Prefs.refused;
+    spacing: 10px;
+    Heading { text: "Account"; }
+    if !Prefs.signed-in: Hint {
+        text: "Nadavoria plays without an account. Signed in, it also shows your library and keeps your watch history."
+            + "\n\n1. Open music.youtube.com in your browser, signed in.\n2. Press F12, choose Network, and reload the page."
+            + "\n3. Click any request to music.youtube.com and copy the value of its “Cookie” request header.\n4. Paste it here. It stays on this computer.";
+    }
+    if Prefs.signed-in: Label { text: Prefs.name + (Prefs.handle != "" ? "  " + Prefs.handle : ""); font-weight: 600; }
+    if Prefs.account-note != "": Hint { text: Prefs.account-note; bad: true; }
+    if root.asks: Field {
+        text <=> Prefs.pasted;
+        multi-line: true;
+        placeholder: "Paste the Cookie header";
+        label: "Cookie header";
+    }
+    if root.asks: Line {
+        Button {
+            text: Prefs.busy ? "Signing in…" : "Sign in";
+            primary: true;
+            enabled: !Prefs.busy && Prefs.pasted != "";
+            clicked => { Backend.sign-in(Prefs.pasted); Prefs.pasted = ""; }
+        }
+    }
+    if Prefs.signed-in && Prefs.accounts.length > 1: Line {
+        for who in Prefs.accounts: Chip {
+            text: who.name;
+            on: who.index == Prefs.account;
+            clicked => { if (!Prefs.busy) { Backend.switch-account(who.index); } }
+        }
+    }
+    if Prefs.signed-in: Line {
+        Button { text: "Sign out"; enabled: !Prefs.busy; clicked => { Backend.sign-out(); } }
+    }
+}
+
+export component SettingsView inherits ScrollView {
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, all.preferred-height);
+    all := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: min(root.visible-width - 20px, 640px);
+        padding-top: 6px;
+        padding-bottom: 24px;
+        spacing: 26px;
+        alignment: start;
+
+        AccountPart { }
+
+        VerticalLayout {
+            spacing: 10px;
+            Heading { text: "Playback"; }
+            Label { text: "Sound quality"; }
+            Line {
+                Chip { text: "Best"; on: !Prefs.data-saver; clicked => { Backend.set-data-saver(false); } }
+                Chip { text: "Data saver"; on: Prefs.data-saver; clicked => { Backend.set-data-saver(true); } }
+            }
+            Hint { text: "Applies to the tracks loaded from now on."; }
+            Label { text: "When the window is closed"; }
+            Line {
+                Chip { text: "Keep playing in the tray"; on: Prefs.close-to-tray; clicked => { Backend.set-close-to-tray(true); } }
+                Chip { text: "Quit"; on: !Prefs.close-to-tray; clicked => { Backend.set-close-to-tray(false); } }
+            }
+        }
+
+        VerticalLayout {
+            spacing: 10px;
+            Heading { text: "Storage"; }
+            Label { text: "Played tracks are kept, up to"; }
+            Line {
+                for mb in [256, 1024, 2048, 5120, 10240, 51200]: Chip {
+                    text: mb < 1024 ? mb + " MB" : mb / 1024 + " GB";
+                    on: Prefs.limit-mb == mb;
+                    clicked => { Backend.set-limit(mb); }
+                }
+            }
+            Hint { text: Prefs.used + " in use, downloads included. Clearing the cache keeps your downloads."; }
+            Line {
+                Button { text: "Clear cache"; clicked => { Backend.clear-cache(); } }
+            }
+            Label { text: "Folder"; }
+            Field {
+                label: "Cache folder";
+                placeholder: Prefs.usual-folder;
+                text <=> Prefs.folder;
+                accepted(t) => { Backend.set-folder(t); }
+            }
+            Hint {
+                text: Prefs.folder-note != "" ? Prefs.folder-note : "Press Enter to apply. Files already stored stay in the old folder.";
+                bad: Prefs.folder-bad;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 10px;
+            Heading { text: "Network"; }
+            Label { text: "Proxy"; }
+            Field {
+                label: "Proxy address";
+                placeholder: "None. For example http://127.0.0.1:8080 or socks5://127.0.0.1:1080";
+                text <=> Prefs.proxy;
+                accepted(t) => { Backend.set-proxy(t); }
+            }
+            Hint { text: Prefs.proxy-note != "" ? Prefs.proxy-note : "Press Enter to apply."; bad: Prefs.proxy-bad; }
+        }
+
+        VerticalLayout {
+            spacing: 10px;
+            Heading { text: "About"; }
+            Label { text: "Nadavoria " + Prefs.version; }
+            Line { AboutSlint { } }
+        }
+    }
+}

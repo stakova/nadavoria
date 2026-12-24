@@ -299,6 +299,16 @@ pub fn shelves(v: &Value) -> (Vec<Shelf>, Option<String>) {
 }
 
 /// The cards of a library list's page. Its token is the grid's or shelf's, not the page's.
+/// Whether YouTube took the request as signed in; `None` when it does not say.
+pub fn logged_in(v: &Value) -> Option<bool> {
+    v.pointer("/responseContext/serviceTrackingParams")?
+        .as_array()?
+        .iter()
+        .flat_map(|s| s["params"].as_array().into_iter().flatten())
+        .find(|p| p["key"] == "logged_in")
+        .map(|p| p["value"] == "1")
+}
+
 pub fn library(v: &Value) -> (Vec<Card>, Option<String>) {
     let next = &v["continuationContents"];
     let grid = &next["gridContinuation"];

@@ -3,6 +3,7 @@
 use std::{ops::Range, time::Instant};
 
 use crate::{
+    cache::Entry,
     error::Error,
     model::{Card, CardKind, Filter, Item, Shelf, Track},
 };
@@ -12,6 +13,7 @@ pub const HEADER: f32 = 188.0;
 pub const HEADING: f32 = 52.0;
 pub const TRACK: f32 = 52.0;
 pub const CARDS: f32 = 222.0;
+const MAX_PLAYED: usize = 100;
 /// Pages to go back through.
 const MAX_VIEWS: usize = 30;
 
@@ -39,7 +41,21 @@ pub struct Block {
     pub items: Items,
 }
 
+impl Place {
+    /// Shows what changes on this computer, so it is read anew every time.
+    pub fn is_ours(&self) -> bool {
+        matches!(self, Place::Queue | Place::Library | Place::Settings)
+    }
+}
+
 impl Block {
+    pub fn is_empty(&self) -> bool {
+        match &self.items {
+            Items::Tracks(t) => t.is_empty(),
+            Items::Cards(c) => c.is_empty(),
+        }
+    }
+
     pub fn tracks(&self) -> &[Track] {
         match &self.items {
             Items::Tracks(t) => t,
@@ -66,6 +82,29 @@ pub fn blocks(shelves: Vec<Shelf>) -> Vec<Block> {
             out.push(Block { title, items: Items::Cards(cards) });
         }
     }
+    out
+}
+
+/// The library as far as this computer knows it; `Ui::load_library` asks YouTube for the rest.
+pub fn library_sections(signed_in: bool, entries: &[Entry], coming: &[Track]) -> Vec<Block> {
+    let kept = entries.iter().filter(|e| e.pinned && !coming.iter().any(|c| c.video_id == e.track.video_id));
+    let downloads = coming.iter().cloned().chain(kept.map(|e| e.track.clone())).collect();
+    let played = entries.iter().filter(|e| !e.pinned).take(MAX_PLAYED).map(|e| e.track.clone()).collect();
+    let block = |title: &str, items| Block { title: title.into(), items };
+    let mut out = vec![block("Downloads", Items::Tracks(downloads))];
+    if signed_in {
+        let liked = Card {
+            kind: CardKind::Playlist,
+            id: "LM".into(),
+            title: "Liked songs".into(),
+            subtitle: String::new(),
+            thumb: String::new(),
+        };
+        out.push(block("Playlists", Items::Cards(vec![liked])));
+        out.push(block("Albums", Items::Cards(vec![])));
+        out.push(block("Artists", Items::Cards(vec![])));
+    }
+    out.push(block("Recently played", Items::Tracks(played)));
     out
 }
 
@@ -175,6 +214,15 @@ impl Views {
         ticket
     }
 
+    /// After signing in, out or over: what was loaded belongs to somebody else.
+    pub fn forget(&mut self) {
+        self.stack.drain(..self.stack.len().saturating_sub(1));
+    }
+
+    pub fn find(&mut self, place: &Place) -> Option<&mut View> {
+        self.stack.iter_mut().find(|v| v.place == *place)
+    }
+
     pub fn holder(&mut self, ticket: u64) -> Option<&mut View> {
         self.stack.iter_mut().find(|v| v.ticket == ticket)
     }
@@ -224,7 +272,7 @@ impl Layout {
             put(RowRef::Header, HEADER);
         }
         for (b, block) in blocks.iter().enumerate() {
-            if !block.title.is_empty() {
+            if !block.title.is_empty() && !block.is_empty() {
                 put(RowRef::Heading(b), HEADING);
             }
             match &block.items {
@@ -246,6 +294,11 @@ impl Layout {
         let first = self.rows.partition_point(|(y, _)| *y <= from).saturating_sub(1);
         first..self.rows.partition_point(|(y, _)| *y < from + height).max(first)
     }
+}
+
+pub fn format_size(bytes: u64) -> String {
+    let mb = bytes as f64 / f64::from(1 << 20);
+    if mb < 1000.0 { format!("{mb:.0} MB") } else { format!("{:.1} GB", mb / 1024.0) }
 }
 
 pub fn format_time(s: f64) -> String {
@@ -375,6 +428,57 @@ mod tests {
         let b = blocks(vec![s]);
         assert_eq!((b.len(), &*b[0].title, &*b[1].title), (2, "Mix", ""));
         assert_eq!((b[0].tracks().len(), b[1].tracks().len()), (2, 0));
+    }
+
+    fn entry(id: &str, pinned: bool) -> Entry {
+        let track = Track { video_id: id.into(), ..Track::default() };
+        let container = crate::formats::Container::WebM;
+        Entry { track, size: 1, pinned, last_played: 0, container, duration_ms: 0 }
+    }
+
+    #[test]
+    fn library_sections_fit_who_is_signed_in() {
+        let entries = [entry("new", false), entry("kept", true), entry("old", false)];
+        let coming = [entry("coming", true).track, entry("kept", true).track];
+        let show = |b: &[Block]| -> Vec<(String, Vec<String>)> {
+            let ids = |b: &Block| match &b.items {
+                Items::Tracks(t) => t.iter().map(|t| t.video_id.clone()).collect(),
+                Items::Cards(c) => c.iter().map(|c| c.id.clone()).collect(),
+            };
+            b.iter().map(|b| (b.title.clone(), ids(b))).collect()
+        };
+        let row = |title: &str, ids: &[&str]| (title.to_string(), ids.iter().map(|s| s.to_string()).collect());
+        let out = library_sections(false, &entries, &coming);
+        let ours = [row("Downloads", &["coming", "kept"]), row("Recently played", &["new", "old"])];
+        assert_eq!(show(&out), ours);
+        let mut all = ours.to_vec();
+        all.splice(1..1, [row("Playlists", &["LM"]), row("Albums", &[]), row("Artists", &[])]);
+        assert_eq!(show(&library_sections(true, &entries, &coming)), all);
+    }
+
+    #[test]
+    fn a_block_without_items_takes_no_room() {
+        let l = Layout::new(&library_sections(false, &[], &[]), false, 3);
+        assert_eq!((l.rows.len(), l.height), (0, 0.0));
+    }
+
+    #[test]
+    fn another_account_makes_every_page_old() {
+        let mut v = Views::default();
+        v.go(Place::Home);
+        let t = v.begin();
+        v.finish(t, Ok(loaded(tracks("h", 2))));
+        v.go(Place::Settings);
+        v.forget();
+        assert_eq!(v.now().place, Place::Settings);
+        assert!(!v.can_go_back(), "pages of the other account are gone");
+        assert!(!v.finish(t, Ok(loaded(tracks("h", 2)))));
+        assert!(v.go(Place::Home));
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!([0, 300 << 20, 1000 << 20, 5 << 30].map(format_size), ["0 MB", "300 MB", "1.0 GB", "5.0 GB"]);
     }
 
     #[test]

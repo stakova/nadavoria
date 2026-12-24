@@ -23,8 +23,8 @@ component TrackRow inherits Rectangle {
             MenuItem { title: "Play next"; activated => { root.do(Do.play-next); } }
             MenuItem { title: "Add to queue"; activated => { root.do(Do.append); } }
             if root.in-queue: MenuItem { title: "Remove from queue"; activated => { root.do(Do.remove); } }
-            if root.data.saved == Saved.no: MenuItem { title: "Download"; activated => { root.do(Do.download); } }
-            if root.data.saved != Saved.no: MenuItem { title: "Remove download"; activated => { root.do(Do.forget); } }
+            if root.data.saved == Saved.no || root.data.saved == Saved.failed: MenuItem { title: "Download"; activated => { root.do(Do.download); } }
+            if root.data.saved == Saved.yes || root.data.saved == Saved.coming: MenuItem { title: "Remove download"; activated => { root.do(Do.forget); } }
             if root.data.has-artist: MenuItem { title: "Go to artist"; activated => { root.do(Do.artist); } }
             if root.data.has-album: MenuItem { title: "Go to album"; activated => { root.do(Do.album); } }
         }
@@ -71,7 +71,7 @@ component TrackRow inherits Rectangle {
                         overflow: elide;
                     }
                     Text {
-                        text: (root.data.explicit ? "Explicit · " : "") + root.data.artist;
+                        text: root.data.saved == Saved.failed ? "Not downloaded" : (root.data.explicit ? "Explicit · " : "") + root.data.artist;
                         color: Theme.dim;
                         font-size: 12px;
                         overflow: elide;
@@ -85,7 +85,17 @@ component TrackRow inherits Rectangle {
                     overflow: elide;
                     vertical-alignment: center;
                 }
-                Text {
+                if root.data.saved == Saved.failed: VerticalLayout {
+                    width: 40px;
+                    alignment: center;
+                    IconButton {
+                        icon: "\u{E72C}";
+                        label: "Retry the download of " + root.data.title;
+                        on: true;
+                        clicked => { root.do(Do.download); }
+                    }
+                }
+                if root.data.saved != Saved.failed: Text {
                     width: 40px;
                     text: root.data.saved == Saved.coming ? Math.round(root.data.progress * 100) + " %" : root.data.saved == Saved.yes ? "\u{E896}" : "";
                     font-family: root.data.saved == Saved.yes ? Theme.icons : "Segoe UI";

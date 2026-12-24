@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Button, Chip, Field, Icon, IconButton } from "controls.slint";
 import { Backend, Nav, Page, Phase } from "state.slint";
 import { RowView } from "tracklist.slint";
+import { SettingsView } from "settings.slint";
 
 component SearchBar inherits VerticalLayout {
     spacing: 10px;
@@ -60,6 +61,8 @@ component Notice inherits VerticalLayout {
 }
 
 export component Content inherits Rectangle {
+    // Home, search and the like: rows, or why there are none.
+    property <bool> listed: Page.nav != Nav.settings;
     public function focus-search() { bar.take-focus(); }
     VerticalLayout {
         padding-left: 20px;
@@ -74,7 +77,7 @@ export component Content inherits Rectangle {
                 height: 36px;
                 horizontal-stretch: 1;
                 text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.search ? "Search" : Page.nav == Nav.library ? "Library"
-                    : Page.nav == Nav.queue ? "Queue" : "";
+                    : Page.nav == Nav.queue ? "Queue" : Page.nav == Nav.settings ? "Settings" : "";
                 color: Theme.text;
                 font-size: 20px;
                 font-weight: 700;
@@ -88,11 +91,12 @@ export component Content inherits Rectangle {
         }
         Rectangle {
             vertical-stretch: 1;
-            if Page.phase == Phase.ready && Page.nothing == "": Rows { x: 0; y: 0; width: parent.width; height: parent.height; }
-            if Page.phase == Phase.ready && Page.nothing != "": Notice { x: 0; width: parent.width; text: Page.nothing; }
-            if Page.phase == Phase.blank: Notice { x: 0; width: parent.width; icon: "\u{E721}"; text: "Songs, videos, albums, artists, playlists and podcasts"; }
-            if Page.phase == Phase.loading: Notice { x: 0; width: parent.width; text: Page.nav == Nav.search ? "Searching…" : "Loading…"; }
-            if Page.phase == Phase.failed: Notice {
+            if Page.nav == Nav.settings: SettingsView { x: 0; y: 0; width: parent.width; height: parent.height; }
+            if root.listed && Page.phase == Phase.ready && Page.nothing == "": Rows { x: 0; y: 0; width: parent.width; height: parent.height; }
+            if root.listed && Page.phase == Phase.ready && Page.nothing != "": Notice { x: 0; width: parent.width; text: Page.nothing; }
+            if root.listed && Page.phase == Phase.blank: Notice { x: 0; width: parent.width; icon: "\u{E721}"; text: "Songs, videos, albums, artists, playlists and podcasts"; }
+            if root.listed && Page.phase == Phase.loading: Notice { x: 0; width: parent.width; text: Page.nav == Nav.search ? "Searching…" : "Loading…"; }
+            if root.listed && Page.phase == Phase.failed: Notice {
                 x: 0;
                 width: parent.width;
                 icon: "\u{E7BA}";

@@ -1,10 +1,10 @@
 import { Theme } from "theme.slint";
 import { Icon, IconButton } from "controls.slint";
-import { Backend, Nav, Now, Page } from "state.slint";
+import { Backend, Nav, Now, Page, Prefs } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
 
-export { Backend, Now, Page }
+export { Backend, Now, Page, Prefs }
 
 component NavItem inherits Rectangle {
     in property <Nav> to;
@@ -65,6 +65,8 @@ export component AppWindow inherits Window {
                     NavItem { to: Nav.home; icon: "\u{E80F}"; text: "Home"; }
                     NavItem { to: Nav.search; icon: "\u{E721}"; text: "Search"; }
                     NavItem { to: Nav.queue; icon: "\u{E8FD}"; text: "Queue"; }
+                    NavItem { to: Nav.library; icon: "\u{E8F1}"; text: "Library"; }
+                    NavItem { to: Nav.settings; icon: "\u{E713}"; text: "Settings"; }
                 }
             }
             Rectangle {

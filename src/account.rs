@@ -15,7 +15,7 @@ use crate::{
     error::{Error, Result},
     innertube::{InnerTube, WEB_AGENT, web_remix_version},
     net::host,
-    parse::text,
+    parse::{logged_in, text},
     store::{read_json, write_json},
 };
 
@@ -115,16 +115,6 @@ pub fn authorization(cookies: &BTreeMap<String, String>, unix_now: u64) -> Strin
 fn is_youtube(url: &str) -> bool {
     let h = host(url);
     url.starts_with("https://") && !h.contains('@') && (h == "youtube.com" || h.ends_with(".youtube.com"))
-}
-
-/// Whether YouTube took the request as signed in; `None` when it does not say.
-fn logged_in(v: &Value) -> Option<bool> {
-    v.pointer("/responseContext/serviceTrackingParams")?
-        .as_array()?
-        .iter()
-        .flat_map(|s| s["params"].as_array().into_iter().flatten())
-        .find(|p| p["key"] == "logged_in")
-        .map(|p| p["value"] == "1")
 }
 
 /// A client playback nonce: 16 URL-safe characters.

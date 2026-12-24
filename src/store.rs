@@ -9,7 +9,7 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{error::Result, formats::Quality, log, queue::Queue};
+use crate::{error::{Error, Result}, formats::Quality, log, queue::Queue};
 
 #[derive(Clone)]
 pub struct Paths {
@@ -108,9 +108,36 @@ impl Default for SavedState {
     }
 }
 
+/// The folder typed for the cache; nothing typed means the usual one.
+pub fn usable_folder(typed: &str) -> Result<Option<PathBuf>> {
+    let typed = typed.trim().trim_matches('"');
+    if typed.is_empty() {
+        return Ok(None);
+    }
+    let folder = PathBuf::from(typed);
+    if !folder.is_absolute() {
+        return Err(Error::Refused("Type the whole path, such as D:\\Music\\Nadavoria".into()));
+    }
+    fs::create_dir_all(&folder)?;
+    Ok(Some(folder))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_folders_are_made_or_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("a").join("b");
+        assert_eq!(usable_folder("  ").unwrap(), None);
+        assert_eq!(usable_folder(&format!(" \"{}\" ", new.display())).unwrap(), Some(new.clone()));
+        assert!(new.is_dir());
+        assert!(usable_folder("music").is_err(), "not relative to who knows what");
+        let file = dir.path().join("f");
+        fs::write(&file, "x").unwrap();
+        assert!(usable_folder(file.to_str().unwrap()).is_err());
+    }
 
     #[test]
     fn corrupt_file_gives_default_and_is_kept() {

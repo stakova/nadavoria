@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::{
-    error::Result,
+    error::{Error, Result},
     innertube::{InnerTube, WEB_AGENT, web_remix_version},
     model::*,
     parse,
@@ -99,7 +99,15 @@ impl Catalog {
             LibraryList::Albums => "FEmusic_liked_albums",
             LibraryList::Artists => "FEmusic_library_corpus_artists",
         };
-        let (mut cards, mut more) = parse::library(&self.browse(json!({"browseId": id}))?);
+        let first = match self.browse(json!({"browseId": id})) {
+            Err(Error::Http(401 | 403)) => return Err(Error::SessionRejected),
+            r => r?,
+        };
+        // An old session gets an empty library instead of an error.
+        if parse::logged_in(&first) == Some(false) {
+            return Err(Error::SessionRejected);
+        }
+        let (mut cards, mut more) = parse::library(&first);
         for _ in 0..LIBRARY_PAGES {
             let Some(token) = more else { break };
             let Ok(next) = self.browse(json!({"continuation": token})) else { break };
@@ -217,5 +225,17 @@ mod tests {
         let v = catalog(&s, Arc::new(Signed)).library(LibraryList::Playlists).unwrap();
         assert_eq!(v.iter().map(|c| &*c.id).collect::<Vec<_>>(), ["PL1", "PL2"]);
         assert_eq!(s.requests("/browse")[0].json()["browseId"], "FEmusic_liked_playlists");
+    }
+
+    #[test]
+    fn a_library_seen_as_a_stranger_is_a_refused_session() {
+        let stranger = json!({"responseContext": {"serviceTrackingParams": [
+            {"service": "GUIDED_HELP", "params": [{"key": "logged_in", "value": "0"}]}]}, "contents": {}});
+        let s = TestServer::start(move |_| Resp::json(&stranger));
+        let r = catalog(&s, Arc::new(Signed)).library(LibraryList::Albums);
+        assert!(matches!(r, Err(Error::SessionRejected)));
+        let s = TestServer::start(|_| Resp { status: 401, ..Resp::json(&json!({})) });
+        let r = catalog(&s, Arc::new(Signed)).library(LibraryList::Albums);
+        assert!(matches!(r, Err(Error::SessionRejected)));
     }
 }

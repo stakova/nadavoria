@@ -17,28 +17,33 @@ use std::{
 use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Row, RowKind, Saved,
-    account::Account,
+    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Who,
+    account::{Account, Profile},
     cache::Cache,
-    catalog::Catalog,
+    catalog::{Catalog, LibraryList},
     error::{Error, Result},
+    formats::Quality,
     log,
     model::{CardKind, Filter, Track},
     net::Http,
     player::Player,
     queue::Repeat,
     resolver::Resolver,
-    store::{Paths, Settings, write_json},
+    store::{Paths, Settings, usable_folder, write_json},
 };
 use images::Images;
-use views::{Block, Items, Layout, Loaded, Place, RowRef, State, Views, blocks, format_time};
+use views::{Block, Items, Layout, Loaded, Place, RowRef, State, Views, blocks, format_size, format_time, library_sections};
 
 /// Home changes over the day.
 const HOME_KEEPS: Duration = Duration::from_secs(30 * 60);
 /// Answers of a long playlist's tracks, some 100 each.
 const MAX_MORE: usize = 50;
+/// Of the library's sections, those that YouTube fills when signed in.
+const THEIRS: std::ops::Range<usize> = 1..4;
 /// Rows built beyond both edges, so that a quick scroll shows no gap.
 const SPARE: f32 = 300.0;
+
+const HISTORY_OFF: &str = "Watch history is off for this account, so plays are not kept. Turn it on at myactivity.google.com/product/youtube.";
 
 pub struct App {
     pub player: Arc<Player>,
@@ -49,6 +54,13 @@ pub struct App {
     pub http: Arc<Http>,
     pub settings: Mutex<Settings>,
     pub paths: Paths,
+}
+
+/// A download on its way, or one that failed.
+struct Coming {
+    track: Track,
+    progress: f32,
+    failed: bool,
 }
 
 struct Ui {
@@ -63,6 +75,8 @@ struct Ui {
     columns: Cell<usize>,
     images: RefCell<Images>,
     queue_version: Cell<u64>,
+    downloads: RefCell<Vec<Coming>>,
+    accounts: RefCell<Vec<Profile>>,
     save: Timer,
     /// What the timer will save is due then.
     saved: Cell<(u64, f32)>,
@@ -110,6 +124,29 @@ pub fn player_changed() {
     }
 }
 
+/// Downloads a track, and tells the window how far it is until it is there.
+fn follow(app: &Arc<App>, t: &Track) -> Result<()> {
+    let file = app.cache.download(t, &app.resolver)?;
+    let mut told = 0.0;
+    while !file.is_complete() {
+        if let Some(why) = file.failure() {
+            app.cache.remove(&t.video_id)?;
+            return Err(Error::Unplayable(why));
+        }
+        if !app.cache.is_pinned(&t.video_id) {
+            return Err(Error::Cancelled);
+        }
+        let progress = file.progress();
+        if progress != told {
+            told = progress;
+            let id = t.video_id.clone();
+            later(move |ui| ui.progressed(&id, progress));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    Ok(())
+}
+
 /// Shows the window until the user quits.
 pub fn run(app: Arc<App>) -> Result<()> {
     let broken = |e: slint::PlatformError| Error::Refused(format!("The window did not open: {e}"));
@@ -135,6 +172,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
         columns: Cell::new(4),
         images: RefCell::new(images),
         queue_version: Cell::new(u64::MAX),
+        downloads: RefCell::default(),
+        accounts: RefCell::default(),
         save: Timer::default(),
         saved: Cell::new((0, first.volume)),
     });
@@ -221,6 +260,47 @@ impl Ui {
             Repeat::One => Repeat::Off,
         }));
         on!(on_dismiss, |ui| ui.app.player.dismiss());
+        on!(on_sign_in, |ui, pasted| ui.account(move |a| a.sign_in(&pasted).map(drop)));
+        on!(on_switch_account, |ui, i| ui.account(move |a| a.switch(i as u32).map(drop)));
+        on!(on_sign_out, |ui| ui.account(|a| a.sign_out()));
+        on!(on_set_data_saver, |ui, on| {
+            let quality = if on { Quality::DataSaver } else { Quality::Best };
+            ui.app.resolver.set_quality(quality);
+            ui.change(|s| s.quality = quality);
+        });
+        on!(on_set_close_to_tray, |ui, on| ui.change(|s| s.close_to_tray = on));
+        on!(on_set_limit, |ui, mb| {
+            ui.change(|s| s.cache_limit_mb = mb as u32);
+            ui.tidy(move |c| {
+                c.set_limit((mb as u64) << 20);
+                Ok(())
+            });
+        });
+        on!(on_clear_cache, |ui| ui.tidy(|c| c.clear()));
+        on!(on_set_folder, |ui, typed| {
+            let (note, bad) = match usable_folder(&typed) {
+                Ok(folder) => {
+                    ui.change(|s| s.cache_dir = folder);
+                    ("Applies after restart. Files already stored stay in the old folder.".to_string(), false)
+                }
+                Err(e) => (e.to_string(), true),
+            };
+            let p = Prefs::get(&ui.window);
+            p.set_folder_note(note.into());
+            p.set_folder_bad(bad);
+        });
+        on!(on_set_proxy, |ui, typed| {
+            let (note, bad) = match Http::new(Some(&typed)) {
+                Ok(_) => {
+                    ui.change(|s| s.proxy = typed.trim().into());
+                    ("Applies after restart.".to_string(), false)
+                }
+                Err(e) => (e.to_string(), true),
+            };
+            let p = Prefs::get(&ui.window);
+            p.set_proxy_note(note.into());
+            p.set_proxy_bad(bad);
+        });
         b.on_time(|s| format_time(s as f64).into());
         let me = Rc::downgrade(self);
         b.on_cover(move |url, side, _| {
@@ -234,7 +314,7 @@ impl Ui {
         let new = self.views.borrow_mut().go(place.clone());
         let old = self.views.borrow().now().loaded_at.is_none_or(|t| t.elapsed() > HOME_KEEPS);
         let failed = matches!(self.views.borrow().now().state, State::Failed { .. });
-        if new || failed || (place == Place::Home && old) || place == Place::Queue {
+        if new || failed || (place == Place::Home && old) || place.is_ours() {
             self.load();
         } else {
             self.show_page();
@@ -246,8 +326,8 @@ impl Ui {
 
     fn back(self: &Rc<Self>) {
         if self.views.borrow_mut().back() {
-            // The queue may have changed since.
-            if self.views.borrow().now().place == Place::Queue { self.load() } else { self.show_page() }
+            let ours = self.views.borrow().now().place.is_ours();
+            if ours { self.load() } else { self.show_page() }
         }
     }
 
@@ -298,7 +378,12 @@ impl Ui {
                 drop(v);
                 return self.show_page();
             }
-            Place::Library | Place::NowPlaying | Place::Settings => return self.show_page(),
+            Place::Library => return self.load_library(),
+            Place::Settings => {
+                self.show_page();
+                return self.show_settings(true);
+            }
+            Place::NowPlaying => return self.show_page(),
         };
         let ticket = self.views.borrow_mut().begin();
         self.show_page();
@@ -311,6 +396,62 @@ impl Ui {
             }
             ui.load_more(ticket, MAX_MORE);
         });
+    }
+
+    /// What is on this computer shows at once; what YouTube keeps comes after.
+    fn load_library(self: &Rc<Self>) {
+        let who = self.app.account.profile();
+        let coming: Vec<Track> = self.downloads.borrow().iter().map(|d| d.track.clone()).collect();
+        let mut blocks = library_sections(who.is_some(), &self.app.cache.entries(), &coming);
+        let ask = {
+            let mut views = self.views.borrow_mut();
+            let v = views.now_mut();
+            let since = v.loaded_at.filter(|t| t.elapsed() < HOME_KEEPS);
+            if who.is_some() && v.blocks.len() == blocks.len() {
+                blocks.splice(THEIRS, v.blocks.drain(THEIRS));
+            }
+            let scroll = v.scroll;
+            let ticket = views.begin();
+            views.finish(ticket, Ok(Loaded { blocks, ..Loaded::default() }));
+            let v = views.now_mut();
+            v.scroll = scroll;
+            if since.is_some() {
+                v.loaded_at = since;
+            }
+            who.is_some() && since.is_none()
+        };
+        self.show_page();
+        if !ask {
+            return;
+        }
+        for (i, list) in [LibraryList::Playlists, LibraryList::Albums, LibraryList::Artists].into_iter().enumerate() {
+            let (app, who) = (self.app.clone(), who.clone());
+            spawn(
+                move || app.catalog.library(list),
+                move |ui, r| {
+                    let mut views = ui.views.borrow_mut();
+                    // Not another account's.
+                    let Some(v) = views.find(&Place::Library).filter(|_| ui.app.account.profile() == who) else { return };
+                    match (r, v.blocks.get_mut(THEIRS.start + i)) {
+                        (Ok(cards), Some(Block { items: Items::Cards(c), .. })) => {
+                            // Liked songs stay in front of the playlists.
+                            c.retain(|c| c.id == "LM");
+                            c.extend(cards);
+                        }
+                        (Err(e), _) => {
+                            v.loaded_at = None;
+                            ui.app.player.say(&format!("Your library is not complete: {e}"));
+                        }
+                        _ => {}
+                    }
+                    let shows = views.now().place == Place::Library;
+                    drop(views);
+                    if shows {
+                        ui.show_page();
+                    }
+                },
+            );
+        }
     }
 
     /// Brings the rest of a long playlist, answer by answer.
@@ -362,10 +503,11 @@ impl Ui {
             p.set_filter(Filter::ALL.iter().position(|f| *f == v.filter).unwrap_or(0) as i32);
         }
         p.set_has_tracks(v.blocks.iter().any(|b| !b.tracks().is_empty()));
-        p.set_nothing(match (&v.place, v.blocks.is_empty()) {
+        p.set_nothing(match (&v.place, v.blocks.iter().all(Block::is_empty)) {
             (_, false) => SharedString::new(),
             (Place::Search, _) => format!("No results for “{}”.", v.query).into(),
             (Place::Queue, _) => "The queue is empty. Play something, or add tracks from their menu.".into(),
+            (Place::Library, _) => "Tracks you download or play show up here.".into(),
             _ => "There is nothing here.".into(),
         });
         let (phase, why, retry) = match &v.state {
@@ -428,6 +570,7 @@ impl Ui {
             }
             RowRef::Track(b, i) => {
                 let t = &v.blocks[*b].tracks()[*i];
+                let (saved, progress) = self.saved(&t.video_id);
                 let time = if t.duration_s > 0 { format_time(t.duration_s as f64) } else { String::new() };
                 Row {
                     kind: RowKind::Track,
@@ -441,7 +584,8 @@ impl Ui {
                     time: time.into(),
                     thumb: t.thumb.as_str().into(),
                     explicit: t.explicit,
-                    saved: if self.app.cache.is_pinned(&t.video_id) { Saved::Yes } else { Saved::No },
+                    saved,
+                    progress,
                     has_artist: t.artist_id.is_some(),
                     has_album: t.album_id.is_some(),
                     ..Row::default()
@@ -488,10 +632,11 @@ impl Ui {
             Do::Album => track.album_id.into_iter().for_each(|id| self.go(Place::Page(CardKind::Album, id))),
             Do::Download => self.download(track),
             Do::Forget => {
+                self.downloads.borrow_mut().retain(|d| d.track.video_id != track.video_id);
                 if let Err(e) = self.app.cache.remove(&track.video_id) {
                     player.say(&e.to_string());
                 }
-                self.show_rows(true);
+                self.files_changed();
             }
         }
     }
@@ -523,16 +668,178 @@ impl Ui {
         v.queued = v.more.is_some().then_some(version);
     }
 
+    fn saved(&self, id: &str) -> (Saved, f32) {
+        match self.downloads.borrow().iter().find(|d| d.track.video_id == id) {
+            Some(d) if d.failed => (Saved::Failed, 0.0),
+            Some(d) => (Saved::Coming, d.progress),
+            None if self.app.cache.is_pinned(id) => (Saved::Yes, 1.0),
+            None => (Saved::No, 0.0),
+        }
+    }
+
+    // shortcut: a download that is not finished when the app quits is not taken up again, until
+    // the index also keeps unfinished ones.
     fn download(self: &Rc<Self>, t: Track) {
+        {
+            let mut all = self.downloads.borrow_mut();
+            if all.iter().any(|d| d.track.video_id == t.video_id && !d.failed) {
+                return;
+            }
+            all.retain(|d| d.track.video_id != t.video_id);
+            all.push(Coming { track: t.clone(), progress: 0.0, failed: false });
+        }
+        self.files_changed();
         let app = self.app.clone();
-        let id = t.title.clone();
+        let track = t.clone();
         spawn(
-            move || app.cache.download(&t, &app.resolver),
+            move || follow(&app, &track),
             move |ui, r| {
-                if let Err(e) = r {
-                    ui.app.player.say(&format!("“{id}” was not downloaded: {e}"));
+                {
+                    let mut all = ui.downloads.borrow_mut();
+                    match all.iter_mut().find(|d| d.track.video_id == t.video_id) {
+                        Some(d) if r.is_err() => d.failed = true,
+                        _ => all.retain(|d| d.track.video_id != t.video_id),
+                    }
                 }
-                ui.show_rows(true);
+                match r {
+                    Err(Error::Cancelled) | Ok(()) => {}
+                    Err(e) => ui.app.player.say(&format!("“{}” was not downloaded: {e}", t.title)),
+                }
+                ui.files_changed();
+            },
+        );
+    }
+
+    fn progressed(&self, id: &str, progress: f32) {
+        use slint::Model;
+        let mut all = self.downloads.borrow_mut();
+        let Some(d) = all.iter_mut().find(|d| d.track.video_id == id) else { return };
+        d.progress = progress;
+        for (i, mut row) in self.rows.iter().enumerate().filter(|(_, r)| r.id == id) {
+            row.progress = progress;
+            self.rows.set_row_data(i, row);
+        }
+    }
+
+    /// Downloads began, ended or went.
+    fn files_changed(self: &Rc<Self>) {
+        let library = self.views.borrow().now().place == Place::Library;
+        if library { self.load_library() } else { self.show_rows(true) }
+    }
+
+    fn change(&self, f: impl FnOnce(&mut Settings)) {
+        let mut s = self.app.settings.lock().unwrap();
+        f(&mut s);
+        if let Err(e) = write_json(&self.app.paths.settings(), &*s) {
+            self.app.player.say(&format!("The settings were not saved: {e}"));
+        }
+        drop(s);
+        self.show_choices();
+    }
+
+    fn tidy(self: &Rc<Self>, work: impl FnOnce(&Cache) -> Result<()> + Send + 'static) {
+        let app = self.app.clone();
+        spawn(
+            move || work(&app.cache),
+            |ui, r| {
+                if let Err(e) = r {
+                    ui.app.player.say(&e.to_string());
+                }
+                ui.show_choices();
+            },
+        );
+    }
+
+    fn show_choices(&self) {
+        let p = Prefs::get(&self.window);
+        let s = self.app.settings.lock().unwrap();
+        p.set_data_saver(s.quality == Quality::DataSaver);
+        p.set_close_to_tray(s.close_to_tray);
+        p.set_limit_mb(s.cache_limit_mb as i32);
+        p.set_used(format_size(self.app.cache.used()).into());
+    }
+
+    fn show_settings(self: &Rc<Self>, ask: bool) {
+        self.show_choices();
+        let p = Prefs::get(&self.window);
+        p.set_version(env!("CARGO_PKG_VERSION").into());
+        p.set_usual_folder(self.app.paths.cache.display().to_string().into());
+        {
+            let s = self.app.settings.lock().unwrap();
+            p.set_folder(s.cache_dir.as_ref().map(|f| f.display().to_string()).unwrap_or_default().into());
+            p.set_proxy(s.proxy.as_str().into());
+        }
+        let who = self.app.account.profile();
+        p.set_signed_in(who.is_some());
+        let who = who.unwrap_or_default();
+        p.set_name(if who.name.is_empty() { "Signed in".into() } else { who.name.as_str().into() });
+        p.set_handle(who.handle.as_str().into());
+        p.set_account(who.index as i32);
+        let all = self.accounts.borrow();
+        let row = |a: &Profile| Who { index: a.index as i32, name: a.name.as_str().into() };
+        p.set_accounts(ModelRc::new(VecModel::from_iter(all.iter().map(row))));
+        if !(ask && self.app.account.signed_in()) {
+            return;
+        }
+        let known = !all.is_empty();
+        let app = self.app.clone();
+        spawn(
+            move || (app.account.status(), if known { None } else { app.account.accounts().ok() }),
+            |ui, (status, accounts)| {
+                if !ui.app.account.signed_in() {
+                    return;
+                }
+                if let Some(a) = accounts {
+                    *ui.accounts.borrow_mut() = a;
+                }
+                let refused = matches!(&status, Ok(s) if !s.session_valid);
+                Prefs::get(&ui.window).set_refused(refused);
+                if refused {
+                    ui.accounts.borrow_mut().clear();
+                }
+                let note = match status {
+                    Ok(s) if !s.session_valid => Error::SessionRejected.to_string(),
+                    Ok(s) if !s.watch_history => HISTORY_OFF.into(),
+                    Ok(_) => String::new(),
+                    Err(e) => e.to_string(),
+                };
+                Prefs::get(&ui.window).set_account_note(note.into());
+                ui.show_settings(false);
+            },
+        );
+    }
+
+    /// Signs in, out or over.
+    fn account(self: &Rc<Self>, work: impl FnOnce(&Account) -> Result<()> + Send + 'static) {
+        let p = Prefs::get(&self.window);
+        if p.get_busy() {
+            return;
+        }
+        p.set_busy(true);
+        p.set_account_note(SharedString::new());
+        let app = self.app.clone();
+        spawn(
+            move || work(&app.account),
+            |ui, r| {
+                let p = Prefs::get(&ui.window);
+                p.set_busy(false);
+                match r {
+                    Ok(()) => {
+                        p.set_refused(false);
+                        if !ui.app.account.signed_in() {
+                            ui.accounts.borrow_mut().clear();
+                        }
+                        let here = ui.views.borrow().now().place.clone();
+                        ui.views.borrow_mut().forget();
+                        if here == Place::Settings {
+                            ui.show_page();
+                        } else {
+                            ui.load();
+                        }
+                    }
+                    Err(e) => p.set_account_note(e.to_string().into()),
+                }
+                ui.show_settings(true);
             },
         );
     }
