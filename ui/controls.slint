@@ -59,6 +59,8 @@ export component IconButton inherits Rectangle {
     in property <length> size: 16px;
     // A disc in the colour of the text: the one button that matters most.
     in property <bool> filled;
+    // Switches something: quiet while off, with a dot under it while on.
+    in property <bool> choice;
     in property <float> icon-opacity: 1;
     out property <bool> has-focus: scope.has-focus;
     callback clicked;
@@ -108,8 +110,17 @@ export component IconButton inherits Rectangle {
         Icon {
             text: root.now;
             font-size: root.size;
-            color: root.filled ? Theme.background-end : root.on ? Theme.accent : Theme.text;
+            color: root.filled ? Theme.background-end : root.on ? Theme.accent : root.choice ? Theme.dim : Theme.text;
             opacity: root.mix * root.icon-opacity;
+        }
+        if root.choice: Rectangle {
+            y: root.height - 7px;
+            width: 4px;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.accent;
+            opacity: root.on ? 1 : 0;
+            animate opacity { duration: Theme.quick; }
         }
     }
     Hint { on: touch.has-hover && !touch.pressed; text: root.key == "" ? root.label : root.label + "  (" + root.key + ")"; }
@@ -332,6 +343,7 @@ export component Slider inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> live;
     in property <float> step: 0.05;
+    in property <color> ink: Theme.accent;
     callback changed-to(float);
     private property <float> held;
     // Glides on a jump only: a song that plays moves too little to be worth drawing in between.
@@ -390,7 +402,7 @@ export component Slider inherits Rectangle {
             x: 0;
             width: parent.width * root.shown;
             border-radius: parent.border-radius;
-            background: Theme.accent;
+            background: root.ink;
         }
     }
     Rectangle {

@@ -55,7 +55,7 @@ rounded:
   cover: "16px"
   control: "18px"
   message: "24px"
-  player: "36px"
+  player: "24px"
 spacing:
   button-gap: "8px"
   player-inset: "12px"
@@ -89,8 +89,8 @@ components:
   play-button:
     backgroundColor: "{colors.text}"
     textColor: "{colors.background_end}"
-    rounded: "24px"
-    size: "48px"
+    rounded: "22px"
+    size: "44px"
   play-button-hover:
     backgroundColor: "#f5d8e1"
   icon-button:
@@ -144,7 +144,7 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.text}"
     rounded: "{rounded.player}"
-    height: "72px"
+    height: "88px"
   message:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.text}"
@@ -159,9 +159,9 @@ components:
 
 You are inside the gatefold sleeve of the record that plays. The whole window, title bar included, is one diagonal ground in the hue of the playing cover, and it glides to the next hue when the track changes. While nothing plays, or a track has no picture, that ground is plum.
 
-The interface lies directly on the ground: pale ink, large rounded covers, big tight titles, and lists without boxes. One solid object floats above it, the player pill along the bottom. Colour comes from the music; the interface itself only adds light and dark steps of the same hue.
+The interface lies directly on the ground: pale ink, large rounded covers, big tight titles, and lists without boxes. One solid object floats above it, the player bar along the bottom. Colour comes from the music; the interface itself only adds light and dark steps of the same hue.
 
-This is a native Windows 11 application drawn by Slint's software renderer, so everything here is built from flat fills, one linear gradient, rounded rectangles, opacity, movement and drop shadows. Elements do not scale, rotate or blur. All sizes are logical pixels.
+This is a native Windows 11 application drawn by Slint's software renderer, so everything here is built from flat fills, a linear gradient in the ground and one in the player, rounded rectangles, opacity, movement and drop shadows. Elements do not scale, rotate or blur. All sizes are logical pixels.
 
 Every value in the frontmatter is the built-in default, not a constant. A user's theme file can replace the ten colours, the three fonts, text and title size, title weight, both radii, row height, card size, sidebar width, the strength of the cover's colour, and the speed of motion. New work reads the `Theme` tokens (`ui/theme.slint`, defaults in `src/theme.rs`) and never repeats a default as a literal.
 
@@ -239,14 +239,14 @@ Sizes derive from `text_size` (14px) and `title_size` (34px), so they follow a t
 
 ## Layout
 
-A rail at the left (76px), the page beside it, and the player pill across the bottom, 12px from the window's edges. The window opens at 1080 × 720 and goes down to 720 × 480.
+A rail at the left (76px), the page beside it, and the player bar across the bottom, 12px from the window's edges. The window opens at 1080 × 720 and goes down to 720 × 480.
 
-- **Page:** 24px margin at the sides, 28px at the top. Pages run on behind the upper half of the pill, and end 48px early inside so that their last row can be scrolled clear of it.
+- **Page:** 24px margin at the sides, 28px at the top. Pages run on behind the upper half of the bar, and end 56px early inside so that their last row can be scrolled clear of it.
 - **Split page:** From 820px of page width, Now playing, albums and playlists, and the queue while something plays put a large cover at the left, its name 20px below, and the list or lyrics 48px to the right. The cover's side moves in steps of 40px between 160 and 480px.
 - **Narrow page:** Below that the cover is small at the top with its name beside it: 160px for albums and playlists, at most 140px on Now playing. The queue shows a plain list.
 - **Track rows:** 58px high, no lines or gaps between them, cover 44px (row height less 14px, at most 64px). The album column shows only in rows wider than 640px.
 - **Cards:** 168px wide with 20px between, as many whole ones as fit.
-- **Player:** Three parts, with the play button exactly in the centre. From a pill of 1100px the volume has its own slider; below, the volume button swaps the position for it, for 4 seconds after the last change.
+- **Player:** `raised` where the cover lies, fading to `surface` at the edge of the middle part. Three parts: at the left what plays; in the middle the five buttons with the position under them, 40 % of the bar and 300 to 560px wide; at the right lyrics and volume. Below a bar of 1000px the Lyrics button loses its word and the volume slider gets shorter.
 - **Rail:** From a `sidebar_width` of 150px names stand beside the icons instead of under them.
 - **Settings:** One column of at most 660px, 34px between sections and 10px within.
 
@@ -259,7 +259,7 @@ Depth is mostly tonal: ground, `surface`, `raised`, each a lighter step of the s
 
 ### Shadow Vocabulary
 - **Large cover** (offset 18px, blur 40px, `shadow`): The travelling picture, and only once it lies on the page; it fades in at the end of the flight.
-- **Player** (offset 8px, blur 24px, `shadow` at three quarters of its opacity): Under the pill, always.
+- **Player** (offset 8px, blur 24px, `shadow` at three quarters of its opacity): Under the bar, always.
 - **Message** (offset 8px, blur 24px, `shadow`): Under the message above the player.
 
 ### Named Rules
@@ -269,8 +269,8 @@ Depth is mostly tonal: ground, `surface`, `raised`, each a lighter step of the s
 
 Rounded throughout, from one radius for controls and one for covers. No separators and no resting outlines: a border appears only as a focus mark.
 
-- **Controls** follow `corner_radius` (18px), limited to half their height, so default buttons and chips are pills. The player doubles it (36px) and is a full pill; icon buttons are discs.
-- **Covers** follow `cover_radius` (16px), limited to 14 % of their width, so a 44px cover has about 6px and keeps its proportions on the way to the page. Artists' pictures are round.
+- **Controls** follow `corner_radius` (18px), limited to half their height, so default buttons and chips are pills. The player takes four thirds of it (24px), so that the cover, 12px inside, runs parallel to its corner; icon buttons are discs.
+- **Covers** follow `cover_radius` (16px), limited to 14 % of their width, so a 44px cover has about 6px. The one in the player has 19 % (12px) and loses the difference on the way to the page. Artists' pictures are round.
 - **Marks** behind rail items and rows take 12px, or `corner_radius` if that is less.
 - **Focus** is a 2px ring in `text`, 3px outside the element with a radius 3px larger. Rows carry the same line on their own edge, and only for the keyboard.
 
@@ -318,7 +318,7 @@ Cover, title over artist, album, time. No separators, no numbers. One click anyw
 A 4px line, `text` at 18 %, filled with `accent`. Pointed at, it grows to 6px and shows a 12px knob in `text`. It glides on jumps only, not with the running song.
 
 ### The Travelling Cover (signature)
-The picture of what plays exists once and belongs to the window. It lies in the player at 48px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again; in the player it shows an arrow up when pointed at.
+The picture of what plays exists once and belongs to the window. It lies in the player at 64px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again; in the player it shows an arrow up when pointed at.
 
 ### Lyrics
 Opened by the Lyrics button in the player: a labelled pill, or its microphone alone where the player is narrow; filled with `text` while the lyrics are open. The sung line is `text`, 1.1 times as large, and a little above the middle. The others are `text` at 50 % down to 28 % by their distance, and softly blurred. The renderer has no blur: five faint copies of the words, 1 to 2px from the middle, give the same picture. Pointing at a line clears it, scrolling clears all for 4 seconds, a click goes there. Lines move up like a wave, the lower ones later, and fade out at the top. One clock moves them all, 40 times a second and only while something is on its way; `animate` would repaint at the rate of the screen. In breaks of 3 seconds or more three dots fill up. Every line breaks where its larger self does, so nothing jumps when it grows. Lyrics without times are a plain text.

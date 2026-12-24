@@ -7,12 +7,11 @@ export component PlayBar inherits Rectangle {
     // How far the picture is on its way to the page: 0 it lies here, 1 it is gone.
     in property <float> away;
     out property <length> slot: 12px;
-    out property <length> slot-side: 48px;
+    out property <length> slot-side: self.height - 2 * self.slot;
     property <bool> roomy: self.width >= 1000px;
-    // The volume shows in place of the position, for a moment.
-    property <bool> loud;
-    property <float> volume: Now.volume;
-    changed volume => { quiet.restart(); }
+    // What plays, how it plays, and what else there is: the middle part, and one on each side.
+    property <length> centre: clamp(self.width * 0.4, 300px, 560px);
+    property <length> wing: (self.width - self.centre) / 2;
     // The volume to come back to.
     property <float> before: 0.5;
     public function mute() {
@@ -23,14 +22,8 @@ export component PlayBar inherits Rectangle {
             Backend.volume(root.before);
         }
     }
-    quiet := Timer {
-        interval: 4s;
-        running: root.loud;
-        triggered => { root.loud = false; }
-    }
-    property <length> wing: (self.width - keys.preferred-width) / 2;
     height: Theme.player-height;
-    border-radius: min(self.height / 2, Theme.corner-radius * 2);
+    border-radius: min(self.height / 2, Theme.corner-radius * 4 / 3);
     background: Theme.surface;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
@@ -38,12 +31,22 @@ export component PlayBar inherits Rectangle {
     // Clicks on it are not for what lies behind.
     TouchArea { }
 
+    // The cover lights the end that it lies at. It stops short of the position, which is drawn
+    // often: a gradient costs more than a plain colour.
+    Rectangle {
+        x: 0;
+        width: root.wing;
+        border-top-left-radius: root.border-radius;
+        border-bottom-left-radius: root.border-radius;
+        background: @linear-gradient(90deg, Theme.raised, Theme.surface);
+    }
+
     VerticalLayout {
         property <float> closed: Now.any ? root.away : 1;
         x: root.slot + (root.slot-side + 14px) * (1 - self.closed) + 12px * self.closed;
-        width: words.x - self.x - 12px;
+        width: root.wing - self.x - 12px;
         alignment: center;
-        spacing: 1px;
+        spacing: 2px;
         Swap {
             text: Now.any ? Now.title : "Nothing playing";
             ink: Now.any ? Theme.text : Theme.dim;
@@ -57,39 +60,24 @@ export component PlayBar inherits Rectangle {
         }
     }
 
-    words := Toggle {
-        x: root.wing - self.width - 14px;
-        icon: "\u{E720}";
-        text: "Lyrics";
-        tip: self.on ? "Close the lyrics" : "Show the lyrics";
-        key: "L";
-        short: !root.roomy;
-        on: Page.nav == Nav.now-playing;
-        enabled: Now.any || self.on;
-        clicked => { root.lyrics(); }
-    }
-
-    keys := HorizontalLayout {
-        x: root.wing;
+    HorizontalLayout {
+        x: (root.width - self.width) / 2;
+        y: 9px;
         width: self.preferred-width;
-        spacing: 6px;
-        VerticalLayout { alignment: center; IconButton { icon: "\u{E8B1}"; label: Now.shuffle ? "Shuffle is on" : "Shuffle is off"; key: "S"; on: Now.shuffle; size: 14px; clicked => { Backend.shuffle(); } } }
+        height: 44px;
+        spacing: 8px;
+        VerticalLayout { alignment: center; IconButton { icon: "\u{E8B1}"; label: Now.shuffle ? "Shuffle is on" : "Shuffle is off"; key: "S"; choice: true; on: Now.shuffle; size: 14px; clicked => { Backend.shuffle(); } } }
         VerticalLayout { alignment: center; IconButton { icon: "\u{E892}"; label: "Previous"; key: "Ctrl+Left"; enabled: Now.any; clicked => { Backend.previous(); } } }
-        VerticalLayout {
-            alignment: center;
-            padding-left: 4px;
-            padding-right: 4px;
-            IconButton {
-                width: 48px;
-                height: 48px;
-                filled: true;
-                icon: Now.playing ? "\u{F8AE}" : "\u{F5B0}";
-                icon-opacity: Now.buffering && !Theme.still ? 0.65 + 0.35 * Math.sin(360deg * (animation-tick() / 1.2s)) : 1;
-                label: Now.playing ? "Pause" : "Play";
-                key: "Space";
-                size: 20px;
-                clicked => { Backend.toggle(); }
-            }
+        IconButton {
+            width: 44px;
+            height: 44px;
+            filled: true;
+            icon: Now.playing ? "\u{F8AE}" : "\u{F5B0}";
+            icon-opacity: Now.buffering && !Theme.still ? 0.65 + 0.35 * Math.sin(360deg * (animation-tick() / 1.2s)) : 1;
+            label: Now.playing ? "Pause" : "Play";
+            key: "Space";
+            size: 18px;
+            clicked => { Backend.toggle(); }
         }
         VerticalLayout { alignment: center; IconButton { icon: "\u{E893}"; label: "Next"; key: "Ctrl+Right"; enabled: Now.any; clicked => { Backend.next(); } } }
         VerticalLayout {
@@ -98,6 +86,7 @@ export component PlayBar inherits Rectangle {
                 icon: Now.repeat == 2 ? "\u{E8ED}" : "\u{E8EE}";
                 label: Now.repeat == 2 ? "Repeating one" : Now.repeat == 1 ? "Repeating all" : "Repeat is off";
                 key: "R";
+                choice: true;
                 on: Now.repeat != 0;
                 size: 14px;
                 clicked => { Backend.repeat(); }
@@ -105,80 +94,81 @@ export component PlayBar inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
-        x: root.width - root.wing + 16px;
-        width: root.wing - 32px;
-        spacing: 6px;
-        middle := Rectangle {
-            horizontal-stretch: 1;
-            property <float> volume: root.loud && !root.roomy ? 1 : 0;
-            animate volume { duration: Theme.place; }
-            if Now.live: Text {
-                text: "LIVE";
-                color: Theme.accent;
-                opacity: 1 - middle.volume;
+    Rectangle {
+        x: root.wing;
+        y: 56px;
+        width: root.centre;
+        height: 24px;
+        if Now.live: Text {
+            text: "LIVE";
+            color: Theme.accent;
+            font-size: Theme.small-size;
+            font-weight: 700;
+        }
+        if !Now.live: HorizontalLayout {
+            spacing: 4px;
+            Text {
+                min-width: 40px;
+                text: bar.holding ? Backend.time(bar.shown * Now.duration) : Now.any ? Now.position-text : "";
+                color: Theme.dim;
                 font-size: Theme.small-size;
-                font-weight: 700;
                 horizontal-alignment: right;
+                vertical-alignment: center;
             }
-            if !Now.live && middle.volume < 1: HorizontalLayout {
-                opacity: 1 - middle.volume;
-                spacing: 4px;
-                Text {
-                    min-width: 40px;
-                    text: bar.holding ? Backend.time(bar.shown * Now.duration) : Now.any ? Now.position-text : "";
-                    color: Theme.dim;
-                    font-size: Theme.small-size;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    bar := Slider {
-                        label: "Position";
-                        value: Now.duration > 0 ? clamp(Now.position / Now.duration, 0, 1) : 0;
-                        value-text: Now.position-text;
-                        enabled: Now.any && Now.duration > 0;
-                        step: Now.duration > 0 ? 5 / Now.duration : 0;
-                        changed-to(v) => { Backend.seek(v * Now.duration); }
-                    }
-                }
-                Text {
-                    min-width: 40px;
-                    text: Now.duration-text;
-                    color: Theme.dim;
-                    font-size: Theme.small-size;
-                    vertical-alignment: center;
-                }
+            bar := Slider {
+                horizontal-stretch: 1;
+                label: "Position";
+                value: Now.duration > 0 ? clamp(Now.position / Now.duration, 0, 1) : 0;
+                value-text: Now.position-text;
+                enabled: Now.any && Now.duration > 0;
+                step: Now.duration > 0 ? 5 / Now.duration : 0;
+                changed-to(v) => { Backend.seek(v * Now.duration); }
             }
-            if !root.roomy && middle.volume > 0: Slider {
-                opacity: middle.volume;
-                label: "Volume";
-                value: Now.volume;
-                value-text: Math.round(Now.volume * 100) + " %";
-                live: true;
-                changed-to(v) => { Backend.volume(v); }
+            Text {
+                min-width: 40px;
+                text: Now.duration-text;
+                color: Theme.dim;
+                font-size: Theme.small-size;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    HorizontalLayout {
+        x: root.width - self.width - 16px;
+        width: self.preferred-width;
+        VerticalLayout {
+            alignment: center;
+            padding-right: root.roomy ? 12px : 0px;
+            Toggle {
+                icon: "\u{E720}";
+                text: "Lyrics";
+                tip: self.on ? "Close the lyrics" : "Show the lyrics";
+                key: "L";
+                short: !root.roomy;
+                on: Page.nav == Nav.now-playing;
+                enabled: Now.any || self.on;
+                clicked => { root.lyrics(); }
             }
         }
         VerticalLayout {
             alignment: center;
             IconButton {
                 icon: Now.volume == 0 ? "\u{E74F}" : "\u{E767}";
-                label: !root.roomy ? "Volume" : Now.volume == 0 ? "Unmute" : "Mute";
-                key: root.roomy ? "M" : "";
-                on: root.loud && !root.roomy;
-                clicked => { if (root.roomy) { root.mute(); } else { root.loud = !root.loud; } }
+                label: Now.volume == 0 ? "Unmute" : "Mute";
+                key: "M";
+                clicked => { root.mute(); }
             }
         }
-        if root.roomy: VerticalLayout {
+        VerticalLayout {
             alignment: center;
             Slider {
-                width: 90px;
+                width: root.roomy ? 100px : 76px;
                 label: "Volume";
                 value: Now.volume;
                 value-text: Math.round(Now.volume * 100) + " %";
                 live: true;
+                ink: Theme.dim;
                 changed-to(v) => { Backend.volume(v); }
             }
         }

@@ -209,7 +209,7 @@ export component AppWindow inherits Window {
             width: self.mix(player.slot-side, content.side);
             height: self.width;
             visible: Now.any;
-            border-radius: min(Theme.cover-radius, self.width * 0.14);
+            border-radius: min(Theme.cover-radius, self.width * (0.19 - 0.05 * self.way));
             background: Theme.raised;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 18px;
