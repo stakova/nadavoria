@@ -522,15 +522,7 @@ fn download(file: Weak<TrackFile>, cache: Weak<Cache>, r: Arc<Resolver>, mut str
     };
     loop {
         let Some(f) = file.upgrade() else { return };
-        let Some(chunk) = f.next_chunk() else {
-            let Some(c) = cache.upgrade() else { return };
-            if let Err(e) = c.finish(&id, &f)
-                && !matches!(e, Error::Cancelled)
-            {
-                log::line(&format!("{id}: not kept: {e}"));
-            }
-            return;
-        };
+        let Some(chunk) = f.next_chunk() else { return };
         drop(f);
         let start = chunk * CHUNK;
         let end = (start + CHUNK).min(stream.size) - 1;
@@ -565,6 +557,16 @@ fn download(file: Weak<TrackFile>, cache: Weak<Cache>, r: Arc<Resolver>, mut str
                     s.missing -= 1;
                     s.stalled = false;
                 });
+                // While `f` is still held: a file that is all here is kept, wanted or not.
+                if f.next_chunk().is_none() {
+                    if let Some(c) = cache.upgrade()
+                        && let Err(e) = c.finish(&id, &f)
+                        && !matches!(e, Error::Cancelled)
+                    {
+                        log::line(&format!("{id}: not kept: {e}"));
+                    }
+                    return;
+                }
                 last_byte = Instant::now();
                 wait = Duration::from_millis(500);
                 refusals = 0;
