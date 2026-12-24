@@ -113,6 +113,8 @@ export global Now {
     // 0 off, 1 all, 2 one.
     in property <int> repeat;
     in property <string> message;
+    // The small window with the lyrics is open.
+    in property <bool> floating;
 }
 
 // A line, or a break when it has no text.
@@ -186,6 +188,8 @@ export global Backend {
     callback shuffle();
     callback repeat();
     callback dismiss();
+    // Opens or closes the small window with the lyrics.
+    callback float();
     // How large the background of the lyrics is.
     callback misty(length, length);
     pure callback time(float) -> string;

@@ -91,6 +91,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// The name of a file in `themes`; empty for the look that is built in.
     pub theme: String,
+    /// Where the floating lyrics lie on the desktop, and how large: left, top, width, height in pixels.
+    pub floating: Option<[i32; 4]>,
 }
 
 impl Default for Settings {
@@ -102,6 +104,7 @@ impl Default for Settings {
             proxy: String::new(),
             close_to_tray: true,
             theme: String::new(),
+            floating: None,
         }
     }
 }

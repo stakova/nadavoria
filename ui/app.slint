@@ -4,6 +4,7 @@ import { Backend, Nav, Now, Page, Prefs, Tip, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
 export { Tray, TrayMenu } from "tray.slint";
+export { Floating } from "floating.slint";
 
 export { Backend, Now, Page, Prefs, Theme, Words }
 
@@ -167,6 +168,7 @@ export component AppWindow inherits Window {
             if (e.text == Key.UpArrow) { Backend.volume(min(1, Now.volume + 0.05)); return accept; }
             if (e.text == Key.DownArrow) { Backend.volume(max(0, Now.volume - 0.05)); return accept; }
             if (e.text == "l" || e.text == "L") { if (Now.any) { art.turn(); } return accept; }
+            if (e.text == "f" || e.text == "F") { Backend.float(); return accept; }
             if (e.text == "m" || e.text == "M") { player.mute(); return accept; }
             if (e.text == "s" || e.text == "S") { Backend.shuffle(); return accept; }
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }

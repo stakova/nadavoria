@@ -53,11 +53,18 @@ YouTube's player API refuses; keep it up to date, an old one finds less.
 | Ctrl+← Ctrl+→ | previous or next track |
 | ↑ ↓ | volume |
 | S, R | shuffle, repeat |
+| F | floating lyrics |
 | Ctrl+F or / | search |
 | Esc | back |
 
 Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
 can change that.
+
+**Floating lyrics.** F, the button beside Lyrics, or the tray icon's menu opens a small window over
+everything else with the lyrics and the player's buttons. Drag it to move it and its edges to resize
+it; wider makes the words larger, higher shows more lines. It remembers its place, and clicks on it
+leave the keyboard with the game. A game in exclusive full screen covers it: set the game to
+borderless or windowed.
 
 **Your own look.** Settings → Theme → New theme writes a file with every setting below and opens it in
 Notepad. Save it, and the window changes at once; what the file gets wrong is named in Settings. A

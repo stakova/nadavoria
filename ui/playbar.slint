@@ -151,6 +151,18 @@ export component PlayBar inherits Rectangle {
                 clicked => { root.lyrics(); }
             }
         }
+        // The narrowest window has no room for it; the key and the tray's menu do the same.
+        if root.width >= 760px: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: "\u{EE49}";
+                label: Now.floating ? "Close floating lyrics" : "Floating lyrics, over games too";
+                key: "F";
+                choice: true;
+                on: Now.floating;
+                clicked => { Backend.float(); }
+            }
+        }
         VerticalLayout {
             alignment: center;
             IconButton {

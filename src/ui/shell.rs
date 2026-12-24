@@ -222,26 +222,113 @@ pub fn place_menu(window: &slint::Window, at: (i32, i32)) {
     use windows::Win32::{
         Foundation::{HWND, POINT},
         Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
-        UI::WindowsAndMessaging::{
-            GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-        },
     };
-    const CORNERS: u32 = 33;
     const GAP: i32 = 8;
     let Some(h) = hwnd(window) else { return };
-    let round = 2i32;
     let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
-        let style = GetWindowLongPtrW(HWND(h), GWL_EXSTYLE);
-        let style = style & !(WS_EX_APPWINDOW.0 as isize) | WS_EX_TOOLWINDOW.0 as isize;
-        SetWindowLongPtrW(HWND(h), GWL_EXSTYLE, style);
-        DwmSetWindowAttribute(h, CORNERS, (&raw const round).cast(), 4);
+        overlay(HWND(h), 0);
         let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: at.0, y: at.1 }, MONITOR_DEFAULTTONEAREST), &mut m);
     }
     let (size, a) = (window.size(), m.rcWork);
     let area = (a.left + GAP, a.top + GAP, a.right - GAP, a.bottom - GAP);
     let (x, y) = menu_corner(at, (size.width as i32, size.height as i32), area);
     window.set_position(slint::PhysicalPosition::new(x, y));
+}
+
+/// Left, top, width, height in pixels of the whole desktop.
+pub type Area = [i32; 4];
+
+/// Where a window lies after it was dragged by `(dx, dy)`: by its edges (-1 left or top, 1 right or
+/// bottom), or as a whole when that is `(0, 0)`. An edge stops at the `least` size.
+fn dragged([x, y, w, h]: Area, edge: (i32, i32), (dx, dy): (i32, i32), least: (i32, i32)) -> Area {
+    if edge == (0, 0) {
+        return [x + dx, y + dy, w, h];
+    }
+    let side = |at: i32, long: i32, edge: i32, by: i32, least: i32| match edge {
+        -1 => (at + long - (long - by).max(least), (long - by).max(least)),
+        1 => (at, (long + by).max(least)),
+        _ => (at, long),
+    };
+    let ((x, w), (y, h)) = (side(x, w, edge.0, dx, least.0), side(y, h, edge.1, dy, least.1));
+    [x, y, w, h]
+}
+
+/// The nearest place wholly on the screen; that may have become a smaller one.
+fn on_screen([x, y, w, h]: Area, [left, top, wide, high]: Area) -> Area {
+    let (w, h) = (w.min(wide), h.min(high));
+    [x.clamp(left, left + wide - w), y.clamp(top, top + high - h), w, h]
+}
+
+/// A window that is held with the mouse: where both were when that began.
+#[derive(Clone, Copy)]
+pub struct Held {
+    area: Area,
+    pointer: (i32, i32),
+    edge: (i32, i32),
+}
+
+pub fn hold(window: &slint::Window, edge: (i32, i32)) -> Held {
+    let (at, size) = (window.position(), window.size());
+    Held { area: [at.x, at.y, size.width as i32, size.height as i32], pointer: pointer(), edge }
+}
+
+/// Where a held window belongs now. `least` is its smallest size before scaling.
+pub fn pulled(held: Held, scale: f32, least: (f32, f32)) -> Area {
+    let (now, then) = (pointer(), held.pointer);
+    let least = ((least.0 * scale).ceil() as i32, (least.1 * scale).ceil() as i32);
+    dragged(held.area, held.edge, (now.0 - then.0, now.1 - then.1), least)
+}
+
+pub fn put(window: *mut c_void, [x, y, w, h]: Area) {
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos},
+    };
+    let _ = unsafe { SetWindowPos(HWND(window), None, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER) };
+}
+
+/// Makes a window one that clicks do not bring to the front, so that a game keeps the keyboard, and
+/// lays it where it was, or at the lower right when it is new.
+pub fn float(window: &slint::Window, was: Option<Area>) {
+    use windows::Win32::{
+        Foundation::{HWND, POINT},
+        Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
+        UI::WindowsAndMessaging::WS_EX_NOACTIVATE,
+    };
+    const GAP: i32 = 24;
+    let Some(h) = hwnd(window) else { return };
+    overlay(HWND(h), WS_EX_NOACTIVATE.0);
+    let near = was.map_or_else(pointer, |[x, y, w, h]| (x + w / 2, y + h / 2));
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: near.0, y: near.1 }, MONITOR_DEFAULTTONEAREST), &mut m);
+    }
+    let (all, free, size) = (m.rcMonitor, m.rcWork, window.size());
+    let (w, high) = (size.width as i32, size.height as i32);
+    let area = was.unwrap_or([free.right - w - GAP, free.bottom - high - GAP, w, high]);
+    put(h, on_screen(area, [all.left, all.top, all.right - all.left, all.bottom - all.top]));
+}
+
+/// No button in the taskbar, and round corners; `more` are other extended styles.
+fn overlay(window: windows::Win32::Foundation::HWND, more: u32) {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    const CORNERS: u32 = 33;
+    let round = 2i32;
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE) & !(WS_EX_APPWINDOW.0 as isize);
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style | (WS_EX_TOOLWINDOW.0 | more) as isize);
+        DwmSetWindowAttribute(window.0, CORNERS, (&raw const round).cast(), 4);
+    }
+}
+
+/// The window that has the keyboard, of any program.
+pub fn front() -> usize {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as usize
+}
+
+pub fn bring_front(window: usize) {
+    unsafe { SetForegroundWindow(window as *mut c_void) };
 }
 
 /// Whether a mouse button is down with the pointer outside this window.
@@ -254,8 +341,7 @@ pub fn clicked_beside(window: &slint::Window) -> bool {
 
 /// Whether the keyboard goes to this window.
 pub fn in_front(window: &slint::Window) -> bool {
-    let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
-    hwnd(window) == Some(front.0)
+    hwnd(window).is_some_and(|h| h as usize == front())
 }
 
 /// Whether the user switched Windows' animation effects off.
@@ -353,6 +439,27 @@ pub fn first_instance(show: impl Fn() + Send + 'static) -> bool {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_held_window_moves_or_grows() {
+        let at = [100, 100, 400, 200];
+        let pull = |edge| dragged(at, edge, (30, -20), (240, 56));
+        assert_eq!(pull((0, 0)), [130, 80, 400, 200], "as a whole");
+        assert_eq!(pull((1, 1)), [100, 100, 430, 180], "by its lower right corner");
+        assert_eq!(pull((-1, -1)), [130, 80, 370, 220], "by its upper left corner");
+        assert_eq!(pull((0, -1)), [100, 80, 400, 220], "by its top");
+        // The other edge stays where it is, however far the pointer goes.
+        assert_eq!(dragged(at, (-1, -1), (900, 900), (240, 56)), [260, 244, 240, 56]);
+        assert_eq!(dragged(at, (1, 1), (-900, -900), (240, 56)), [100, 100, 240, 56]);
+    }
+
+    #[test]
+    fn a_window_comes_back_onto_a_screen() {
+        let screen = [0, 0, 1920, 1080];
+        assert_eq!(on_screen([500, 1000, 400, 80], screen), [500, 1000, 400, 80], "over the taskbar is fine");
+        assert_eq!(on_screen([3000, -50, 400, 200], screen), [1520, 0, 400, 200]);
+        assert_eq!(on_screen([-10, 0, 4000, 200], screen), [0, 0, 1920, 200]);
+    }
 
     #[test]
     fn a_menu_stays_on_its_screen() {

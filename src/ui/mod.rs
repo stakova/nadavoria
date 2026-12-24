@@ -18,8 +18,8 @@ use std::{
 use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray, TrayMenu,
-    Who, WordLine, Words,
+    AppWindow, Backend, CardData, Do, Floating, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray,
+    TrayMenu, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -76,6 +76,11 @@ const BEAT: Duration = Duration::from_millis(100);
 /// The player tells its position 4 times a second; in between it is worked out, but not for longer.
 const TRUST_S: f64 = 0.5;
 
+/// The size of the cover that gives the floating window its colour.
+const FLOAT_COVER: u32 = 64;
+/// `min-width` and `min-height` in `ui/floating.slint`.
+const FLOAT_LEAST: (f32, f32) = (320.0, 56.0);
+
 const NO_WORDS: &str = "No lyrics for this track.";
 
 pub struct App {
@@ -122,6 +127,10 @@ struct Ui {
     /// The tray's menu while it is open.
     menu: RefCell<Option<TrayMenu>>,
     menu_watch: Timer,
+    /// The small window with the lyrics, while it is open.
+    floating: RefCell<Option<Floating>>,
+    float_soon: Timer,
+    held: Cell<Option<shell::Held>>,
     hidden: Cell<bool>,
     media: RefCell<Option<Media>>,
     /// Where the row lies that has the keyboard.
@@ -255,6 +264,9 @@ pub fn run(app: Arc<App>) -> Result<()> {
         tray,
         menu: RefCell::default(),
         menu_watch: Timer::default(),
+        floating: RefCell::default(),
+        float_soon: Timer::default(),
+        held: Cell::default(),
         hidden: Cell::new(false),
         media: RefCell::default(),
         focused: Cell::new(None),
@@ -351,6 +363,8 @@ macro_rules! answer {
     ($ui:expr, $menu:expr) => {
         let me = Rc::downgrade($ui);
         $menu.on_show_window(move || me.upgrade().into_iter().for_each(|ui| ui.show()));
+        let me = Rc::downgrade($ui);
+        $menu.on_float(move || me.upgrade().into_iter().for_each(|ui| ui.float()));
         $menu.on_quit(|| drop(slint::quit_event_loop()));
         let p = $ui.app.player.clone();
         $menu.on_toggle(move || p.toggle());
@@ -499,6 +513,7 @@ impl Ui {
             ui.misty.set((px(w), px(h)));
             ui.mist();
         });
+        on!(on_float, |ui| ui.float());
         on!(on_dismiss, |ui| ui.app.player.dismiss());
         on!(on_sign_in, |ui| {
             let data = ui.app.paths.data.clone();
@@ -623,6 +638,9 @@ impl Ui {
             d.own = own.clone();
         }
         put_shape(&Look::get(&self.window), &own);
+        if let Some(f) = &*self.floating.borrow() {
+            put_shape(&f.global::<Look>(), &own);
+        }
         self.mist();
         Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
         self.recolor(true);
@@ -692,6 +710,9 @@ impl Ui {
         d.shown = tone::between(&d.from, &d.to, way * way * (3.0 - 2.0 * way));
         let t = &d.shown;
         put_colors(&Look::get(&self.window), t);
+        if let Some(f) = &*self.floating.borrow() {
+            put_colors(&f.global::<Look>(), t);
+        }
         shell::title_bar(self.window.window(), t.background, t.text);
     }
 
@@ -1464,6 +1485,7 @@ impl Ui {
         w.set_source(l.map_or("", |l| l.source).into());
         w.set_note(if l.is_some() { "" } else { note }.into());
         w.set_can_retry(retry);
+        self.float_words();
         self.keep_beat(&self.app.player.snapshot());
     }
 
@@ -1476,7 +1498,11 @@ impl Ui {
         let length = (Now::get(&self.window).get_duration() * 1000.0) as u32;
         let rests = i.filter(|i| parts[*i].text.is_empty());
         w.set_passed(rests.map_or(0.0, |i| lyrics::passed(&parts, i, at, length)));
-        w.set_active(i.map_or(-1, |i| i as i32));
+        let i = i.map_or(-1, |i| i as i32);
+        w.set_active(i);
+        if let Some(f) = &*self.floating.borrow() {
+            f.set_active(i);
+        }
     }
 
     /// Keeps the lyrics moving between two reports of the player, as long as there is a point.
@@ -1484,7 +1510,7 @@ impl Ui {
         if self.told.get().0 != s.position_s {
             self.told.set((s.position_s, Instant::now()));
         }
-        let looks = !self.hidden.get() && self.views.borrow().now().place == Place::NowPlaying;
+        let looks = self.wants_words();
         if !(looks && s.playing && !s.buffering && !self.parts.borrow().is_empty()) {
             self.beat.stop();
             if looks {
@@ -1559,7 +1585,8 @@ impl Ui {
         } else if s.playing && !self.save.running() {
             self.save_in(Duration::from_secs(10));
         }
-        if self.hidden.get() {
+        // What floats takes its words from the window, and its colours.
+        if self.hidden.get() && self.floating.borrow().is_none() {
             return;
         }
         let n = Now::get(&self.window);
@@ -1586,6 +1613,14 @@ impl Ui {
         n.set_artist(t.artist.as_str().into());
         n.set_has_artist(t.artist_id.is_some());
         n.set_thumb(t.thumb.as_str().into());
+        if let Some(f) = &*self.floating.borrow() {
+            f.set_any(!t.video_id.is_empty());
+            f.set_name(t.title.as_str().into());
+            f.set_artist(t.artist.as_str().into());
+            f.set_playing(s.playing);
+            // A hidden window asks for no cover, and without one there is no colour.
+            self.images.borrow_mut().get(&t.thumb, FLOAT_COVER);
+        }
         self.recolor(false);
 
         if self.queue_version.replace(s.queue_version) != s.queue_version
@@ -1593,7 +1628,7 @@ impl Ui {
         {
             self.load();
         }
-        if self.views.borrow().now().place == Place::NowPlaying && *self.words_of.borrow() != t.video_id {
+        if self.wants_words() && *self.words_of.borrow() != t.video_id {
             self.load_words();
             self.mist();
         }
@@ -1657,6 +1692,132 @@ impl Ui {
             // It may be the one that asks.
             let _ = slint::spawn_local(async move { drop(m) });
         }
+    }
+
+    /// Whether lyrics are in sight.
+    fn wants_words(&self) -> bool {
+        let page = !self.hidden.get() && self.views.borrow().now().place == Place::NowPlaying;
+        page || self.floating.borrow().is_some()
+    }
+
+    /// Opens the small window with the lyrics, or closes it.
+    fn float(self: &Rc<Self>) {
+        if self.floating.borrow().is_some() {
+            return self.close_float();
+        }
+        let f = match Floating::new() {
+            Ok(f) => f,
+            Err(e) => return self.app.player.say(&format!("The floating lyrics did not open: {e}")),
+        };
+        {
+            let d = self.dress.borrow();
+            put_shape(&f.global::<Look>(), &d.own);
+            put_colors(&f.global::<Look>(), &d.shown);
+        }
+        macro_rules! on {
+            ($set:ident, |$ui:ident $(, $arg:ident)*| $body:expr) => {
+                let me = Rc::downgrade(self);
+                f.$set(move |$($arg),*| {
+                    if let Some($ui) = me.upgrade() {
+                        $body;
+                    }
+                });
+            };
+        }
+        on!(on_toggle, |ui| ui.app.player.toggle());
+        on!(on_previous, |ui| ui.app.player.previous());
+        on!(on_next, |ui| ui.app.player.next());
+        on!(on_show_window, |ui| ui.show());
+        on!(on_shut, |ui| ui.close_float());
+        on!(on_grab, |ui, x, y| {
+            let held = ui.floating.borrow().as_ref().map(|f| shell::hold(f.window(), (x, y)));
+            ui.held.set(held);
+        });
+        on!(on_drag, |ui| ui.pull());
+        on!(on_drop, |ui| if ui.held.take().is_some() {
+            ui.keep_place();
+        });
+        let front = shell::front();
+        let was = self.app.settings.lock().unwrap().floating;
+        if let Some([x, y, ..]) = was {
+            // On the right screen from the start, whose scale it takes.
+            f.window().set_position(slint::PhysicalPosition::new(x, y));
+        }
+        if let Err(e) = f.show() {
+            return self.app.player.say(&format!("The floating lyrics did not open: {e}"));
+        }
+        shell::cloak(f.window(), true);
+        *self.floating.borrow_mut() = Some(f);
+        Now::get(&self.window).set_floating(true);
+        self.show_player();
+        self.float_words();
+        let (me, began, mut placed) = (Rc::downgrade(self), Instant::now(), false);
+        self.float_soon.start(TimerMode::Repeated, Duration::from_millis(15), move || {
+            let Some(ui) = me.upgrade() else { return };
+            let Some(f) = ui.floating.borrow().as_ref().map(|f| f.clone_strong()) else { return ui.float_soon.stop() };
+            let w = f.window();
+            if !shell::painted(w) && began.elapsed() < Duration::from_millis(500) {
+                return;
+            }
+            // Showing it sets its style and size once more, so ours come after that.
+            if !placed {
+                placed = true;
+                return shell::float(w, was);
+            }
+            ui.float_soon.stop();
+            shell::cloak(w, false);
+            // A new window takes the keyboard; whoever had it goes on.
+            shell::bring_front(front);
+        });
+    }
+
+    fn close_float(self: &Rc<Self>) {
+        self.float_soon.stop();
+        self.held.set(None);
+        if let Some(f) = self.floating.take() {
+            let _ = f.hide();
+            // It may be the one that asks.
+            let _ = slint::spawn_local(async move { drop(f) });
+        }
+        Now::get(&self.window).set_floating(false);
+        self.keep_beat(&self.app.player.snapshot());
+    }
+
+    /// Lets the floating window follow the pointer that holds it.
+    fn pull(&self) {
+        let Some(held) = self.held.get() else { return };
+        // Windows answers at once, so nothing may be borrowed by then.
+        let to = self.floating.borrow().as_ref().and_then(|f| {
+            let w = f.window();
+            Some((shell::hwnd(w)?, shell::pulled(held, w.scale_factor(), FLOAT_LEAST)))
+        });
+        if let Some((window, area)) = to {
+            shell::put(window, area);
+        }
+    }
+
+    fn keep_place(&self) {
+        let area = self.floating.borrow().as_ref().map(|f| {
+            let (at, size) = (f.window().position(), f.window().size());
+            [at.x, at.y, size.width as i32, size.height as i32]
+        });
+        if area != self.app.settings.lock().unwrap().floating {
+            self.change(|s| s.floating = area);
+        }
+    }
+
+    /// Hands the lyrics of the window to the small one.
+    fn float_words(&self) {
+        let floating = self.floating.borrow();
+        let Some(f) = &*floating else { return };
+        let w = Words::get(&self.window);
+        let (at, when) = self.told.get();
+        let on = if self.app.player.snapshot().playing { when.elapsed().as_secs_f64().min(TRUST_S) } else { 0.0 };
+        let i = lyrics::active(&self.parts.borrow(), ((at + on) * 1000.0) as u32);
+        f.set_active(i.map_or(-1, |i| i as i32));
+        f.set_synced(w.get_synced());
+        f.set_note(w.get_note());
+        f.set_lines(w.get_lines());
     }
 
     /// Tray and media flyout, which the window need not be open for.

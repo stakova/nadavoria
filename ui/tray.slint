@@ -11,6 +11,7 @@ export component Tray inherits SystemTrayIcon {
     callback previous();
     callback next();
     callback show-window();
+    callback float();
     callback quit();
     clicked => { root.show-window(); }
     Menu {
@@ -19,6 +20,7 @@ export component Tray inherits SystemTrayIcon {
         MenuItem { title: "Next"; activated => { root.next(); } }
         MenuSeparator { }
         MenuItem { title: "Show Nadavoria"; activated => { root.show-window(); } }
+        MenuItem { title: "Floating lyrics"; activated => { root.float(); } }
         MenuItem { title: "Quit"; activated => { root.quit(); } }
     }
 }
@@ -66,6 +68,7 @@ export component TrayMenu inherits Window {
     callback previous();
     callback next();
     callback show-window();
+    callback float();
     callback quit();
     callback shut();
     title: "Nadavoria menu";
@@ -85,15 +88,16 @@ export component TrayMenu inherits Window {
         if (i == 1) { root.previous(); }
         if (i == 2) { root.next(); }
         if (i == 3) { root.show-window(); }
-        if (i == 4) { root.quit(); }
+        if (i == 4) { root.float(); }
+        if (i == 5) { root.quit(); }
     }
 
     Rectangle { background: @linear-gradient(160deg, Theme.surface, Theme.background); }
     keys := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) { root.shut(); return accept; }
-            if (e.text == Key.DownArrow || e.text == Key.Tab) { root.at = mod(root.at + 1, 5); return accept; }
-            if (e.text == Key.UpArrow) { root.at = root.at <= 0 ? 4 : root.at - 1; return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.Tab) { root.at = mod(root.at + 1, 6); return accept; }
+            if (e.text == Key.UpArrow) { root.at = root.at <= 0 ? 5 : root.at - 1; return accept; }
             if ((e.text == Key.Return || e.text == Key.Space) && root.at >= 0) { root.choose(root.at); return accept; }
             reject
         }
@@ -114,6 +118,7 @@ export component TrayMenu inherits Window {
             Rectangle { height: 8px; }
             for entry[i] in [
                 { icon: "\u{E8A7}", text: "Show Nadavoria" },
+                { icon: "\u{EE49}", text: "Floating lyrics" },
                 { icon: "\u{E7E8}", text: "Quit" },
             ]: Entry {
                 icon: entry.icon;

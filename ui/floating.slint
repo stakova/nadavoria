@@ -1,0 +1,158 @@
+import { Theme } from "theme.slint";
+import { IconButton } from "controls.slint";
+import { WordLine } from "state.slint";
+
+// A small window over everything else, for the lyrics and the player while a game runs. It never
+// takes the keyboard. Wider makes the words larger, higher shows more lines. Like the tray's menu
+// it shares no global with the main window.
+export component Floating inherits Window {
+    in property <string> name;
+    in property <string> artist;
+    in property <bool> any;
+    in property <bool> playing;
+    in property <[WordLine]> lines;
+    in property <bool> synced;
+    in property <int> active: -1;
+    // Why there are no lyrics.
+    in property <string> note;
+    callback toggle();
+    callback previous();
+    callback next();
+    callback show-window();
+    callback shut();
+    // Which edges are held: -1 left or top, 1 right or bottom, 0 and 0 moves it all.
+    callback grab(int, int);
+    callback drag();
+    callback drop();
+
+    title: "Nadavoria floating lyrics";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.background;
+    default-font-family: Theme.font;
+    preferred-width: 380px;
+    preferred-height: 150px;
+    min-width: 320px;
+    min-height: 56px;
+
+    property <bool> low: root.height < 104px;
+    property <length> size: root.low ? clamp(words.width / 12, 13px, 28px) : clamp(root.width / 19, 15px, 40px);
+    // Lyrics without times stay where the wheel left them.
+    property <int> browsed;
+    changed lines => { root.browsed = 0; }
+    property <int> at: root.synced ? root.active : root.browsed;
+    property <bool> sings: root.note == "" && root.lines.length > 0;
+    property <float> arrived: 1;
+    property <bool> cut;
+    animate arrived { duration: root.cut ? 0ms : Theme.place; easing: ease-out; }
+    changed at => {
+        root.cut = true;
+        root.arrived = 0;
+        root.cut = false;
+        root.arrived = 1;
+    }
+
+    Rectangle { background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    hold := TouchArea {
+        property <length> edge: 8px;
+        property <int> held-x;
+        property <int> held-y;
+        property <int> over-x: self.mouse-x < self.edge ? -1 : self.mouse-x > self.width - self.edge ? 1 : 0;
+        property <int> over-y: self.mouse-y < self.edge ? -1 : self.mouse-y > self.height - self.edge ? 1 : 0;
+        property <int> ex: self.pressed ? self.held-x : self.over-x;
+        property <int> ey: self.pressed ? self.held-y : self.over-y;
+        mouse-cursor: self.ex * self.ey > 0 ? nwse-resize : self.ex * self.ey < 0 ? nesw-resize
+            : self.ex != 0 ? ew-resize : self.ey != 0 ? ns-resize : move;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                self.held-x = self.over-x;
+                self.held-y = self.over-y;
+                root.grab(self.held-x, self.held-y);
+            }
+            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.drop(); }
+        }
+        moved => { root.drag(); }
+        double-clicked => { root.show-window(); }
+        scroll-event(e) => {
+            if (!root.synced && root.sings) {
+                root.browsed = clamp(root.browsed + (e.delta-y < 0 ? 1 : -1), 0, root.lines.length - 1);
+            }
+            accept
+        }
+    }
+
+    words := Rectangle {
+        x: 16px;
+        y: root.low ? 0px : 12px;
+        width: root.width - self.x - (root.low ? buttons.width + 20px : 16px);
+        height: root.low ? root.height : buttons.y - self.y - 4px;
+        clip: true;
+        property <int> room: root.low ? 1 : max(1, Math.floor(self.height / (root.size * 1.55)));
+        // The line that was just sung, once there is room for it.
+        property <int> before: self.room >= 4 ? 1 : 0;
+        list := VerticalLayout {
+            y: (words.room == 1 ? (words.height - self.height) / 2 : 0px)
+                + (Theme.still ? 0px : (1 - root.arrived) * root.size);
+            width: 100%;
+            height: self.preferred-height;
+            spacing: root.size * 0.25;
+            for i in root.sings ? words.room : 0: line := Text {
+                property <int> of: max(root.at, 0) - words.before + i;
+                property <bool> on: self.of == root.at || !root.synced;
+                property <string> says: self.of >= 0 && self.of < root.lines.length ? root.lines[self.of].text : "";
+                text: self.of < 0 || self.of >= root.lines.length ? " " : self.says == "" ? "♪" : self.says;
+                color: self.on ? Theme.text : Theme.dim;
+                opacity: (self.on ? 1 : 0.55) * (0.3 + 0.7 * root.arrived)
+                    * (i == 0 || self.y + self.height <= words.height ? 1 : 0);
+                font-family: Theme.title-font;
+                font-size: root.size;
+                font-weight: 700;
+                wrap: words.room == 1 && !root.low ? no-wrap : word-wrap;
+                overflow: words.room == 1 ? elide : clip;
+                max-height: root.low ? words.height - 8px : 1000px;
+                accessible-role: text;
+            }
+        }
+        if !root.sings: VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.any ? root.name : "Nothing plays";
+                color: Theme.text;
+                font-family: Theme.title-font;
+                font-size: root.size;
+                font-weight: 700;
+                overflow: elide;
+            }
+            if !root.low: Text {
+                text: root.note;
+                color: Theme.dim;
+                font-size: Theme.small-size;
+                overflow: elide;
+            }
+        }
+    }
+
+    if !root.low && root.sings: Text {
+        x: 16px;
+        y: buttons.y;
+        width: buttons.x - self.x - 8px;
+        height: buttons.height;
+        text: root.artist == "" ? root.name : root.name + " · " + root.artist;
+        color: Theme.dim;
+        font-size: Theme.small-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    buttons := HorizontalLayout {
+        x: root.width - self.width - 10px;
+        y: root.low ? (root.height - self.height) / 2 : root.height - self.height - 10px;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 2px;
+        IconButton { width: 32px; height: 32px; size: 14px; icon: "\u{E892}"; label: "Previous"; enabled: root.any; clicked => { root.previous(); } }
+        IconButton { width: 32px; height: 32px; size: 14px; filled: true; icon: root.playing ? "\u{F8AE}" : "\u{F5B0}"; label: root.playing ? "Pause" : "Play"; enabled: root.any; clicked => { root.toggle(); } }
+        IconButton { width: 32px; height: 32px; size: 14px; icon: "\u{E893}"; label: "Next"; enabled: root.any; clicked => { root.next(); } }
+        IconButton { width: 32px; height: 32px; size: 11px; icon: "\u{E711}"; label: "Close floating lyrics"; clicked => { root.shut(); } }
+    }
+}
