@@ -39,6 +39,8 @@ pub struct Snapshot {
     pub repeat: Repeat,
     pub message: String,
     pub live: bool,
+    /// Another number whenever the queue's items changed.
+    pub queue_version: u64,
 }
 
 #[derive(PartialEq)]
@@ -59,6 +61,7 @@ struct Upcoming {
 
 struct Inner {
     queue: Queue,
+    queue_version: u64,
     stage: Stage,
     playing: bool,
     /// The engine waits for bytes.
@@ -129,6 +132,7 @@ impl Player {
             let duration = saved.queue.current().map_or(0.0, |t| t.duration_s as f64);
             let inner = Inner {
                 queue: saved.queue,
+                queue_version: 0,
                 stage: Stage::Idle,
                 playing: false,
                 waiting: false,
@@ -166,7 +170,22 @@ impl Player {
             repeat: i.queue.repeat,
             message: i.message.clone(),
             live: false,
+            queue_version: i.queue_version,
         }
+    }
+
+    /// Shows a message of someone else's.
+    pub fn say(&self, message: &str) {
+        self.lock().message = message.into();
+        (self.changed)();
+    }
+
+    pub fn dismiss(&self) {
+        self.say("");
+    }
+
+    pub fn queue(&self) -> Vec<Track> {
+        self.lock().queue.items().to_vec()
     }
 
     pub fn saved(&self) -> SavedState {
@@ -191,6 +210,7 @@ impl Player {
             let id = |i: &Inner| i.queue.current().map(|t| t.video_id.clone());
             let before = id(i);
             let r = f(&mut i.queue);
+            i.queue_version += 1;
             if id(i) != before {
                 if i.playing && i.queue.current().is_some() {
                     self.start(i, 0.0);
@@ -208,6 +228,7 @@ impl Player {
     pub fn play_all(&self, tracks: Vec<Track>, start: usize) {
         self.act(|i| {
             i.queue.set(tracks, start);
+            i.queue_version += 1;
             self.start(i, 0.0);
         });
     }

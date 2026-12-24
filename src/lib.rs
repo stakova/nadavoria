@@ -18,5 +18,6 @@ pub mod store;
 #[cfg(test)]
 #[allow(dead_code)]
 mod testserver;
+pub mod ui;
 
 slint::include_modules!();

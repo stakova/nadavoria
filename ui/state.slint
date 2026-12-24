@@ -1,0 +1,94 @@
+export enum Nav { home, search, library, queue, now-playing, settings, page }
+export enum Phase { blank, loading, ready, failed }
+export enum RowKind { header, heading, track, cards }
+export enum Saved { no, coming, yes }
+export enum Do { play, play-next, append, download, forget, artist, album, remove }
+
+export struct CardData { title: string, subtitle: string, thumb: string, round: bool }
+export struct Row {
+    kind: RowKind,
+    y: length,
+    block: int,
+    index: int,
+    // Of a track; a heading has a title only.
+    id: string,
+    title: string,
+    artist: string,
+    album: string,
+    time: string,
+    thumb: string,
+    explicit: bool,
+    saved: Saved,
+    progress: float,
+    has-artist: bool,
+    has-album: bool,
+    cards: [CardData],
+}
+
+// The page that shows.
+export global Page {
+    in property <Nav> nav: home;
+    in property <Phase> phase;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> thumb;
+    in property <string> problem;
+    in property <string> nothing;
+    in property <bool> can-retry;
+    in property <bool> can-go-back;
+    in property <bool> has-tracks;
+    in property <[Row]> rows;
+    in property <length> height;
+    in-out property <length> scroll;
+    in-out property <string> query;
+    in property <int> filter;
+}
+
+export global Now {
+    in property <bool> any;
+    in property <string> id;
+    in property <int> index: -1;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> thumb;
+    in property <bool> playing;
+    in property <bool> buffering;
+    in property <bool> live;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> position-text;
+    in property <string> duration-text;
+    in property <float> volume;
+    in property <bool> shuffle;
+    // 0 off, 1 all, 2 one.
+    in property <int> repeat;
+    in property <string> message;
+}
+
+export global Backend {
+    callback go(Nav);
+    callback back();
+    callback search(string);
+    callback filter(int);
+    callback retry();
+    callback scrolled(length, length);
+    callback resized(length);
+    callback act(Do, int, int);
+    callback open(int, int);
+    callback play-all(bool);
+    callback open-artist();
+
+    callback toggle();
+    callback next();
+    callback previous();
+    callback seek(float);
+    callback volume(float);
+    callback shuffle();
+    callback repeat();
+    callback dismiss();
+    pure callback time(float) -> string;
+
+    // `version` rises when covers arrived, so that the ones in sight are asked for again.
+    in property <int> version;
+    pure callback cover(string, length, int) -> image;
+}

@@ -1,11 +1,103 @@
 import { Theme } from "theme.slint";
+import { Icon, IconButton } from "controls.slint";
+import { Backend, Nav, Now, Page } from "state.slint";
+import { PlayBar } from "playbar.slint";
+import { Content } from "pages.slint";
+
+export { Backend, Now, Page }
+
+component NavItem inherits Rectangle {
+    in property <Nav> to;
+    in property <string> icon;
+    in property <string> text;
+    property <bool> on: Page.nav == root.to;
+    height: 38px;
+    border-radius: 8px;
+    border-width: scope.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.on ? Theme.line : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { Backend.go(root.to); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { Backend.go(root.to); return accept; }
+            reject
+        }
+        touch := TouchArea { clicked => { Backend.go(root.to); } }
+        HorizontalLayout {
+            padding-left: 12px;
+            spacing: 12px;
+            Icon { text: root.icon; color: root.on ? Theme.accent : Theme.dim; }
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                color: root.on ? Theme.text : Theme.dim;
+                font-size: 13px;
+                font-weight: root.on ? 600 : 400;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
 
 export component AppWindow inherits Window {
-    title: "Nadavoria";
+    title: Now.any && Now.playing ? Now.title + " – Nadavoria" : "Nadavoria";
     preferred-width: 1000px;
     preferred-height: 680px;
     min-width: 720px;
     min-height: 480px;
     background: Theme.bg;
     default-font-family: "Segoe UI";
+
+    public function focus-search() { content.focus-search(); }
+
+    VerticalLayout {
+        HorizontalLayout {
+            Rectangle {
+                width: 180px;
+                background: Theme.panel;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 2px;
+                    alignment: start;
+                    NavItem { to: Nav.home; icon: "\u{E80F}"; text: "Home"; }
+                    NavItem { to: Nav.search; icon: "\u{E721}"; text: "Search"; }
+                    NavItem { to: Nav.queue; icon: "\u{E8FD}"; text: "Queue"; }
+                }
+            }
+            Rectangle {
+                content := Content { x: 0; y: 0; width: parent.width; height: parent.height; }
+                if Now.message != "": Rectangle {
+                    y: parent.height - self.height - 14px;
+                    width: min(parent.width - 40px, note.preferred-width + 72px);
+                    height: max(44px, note.preferred-height + 20px);
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+                    background: Theme.panel;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 4px;
+                        spacing: 6px;
+                        note := Text {
+                            horizontal-stretch: 1;
+                            text: Now.message;
+                            color: Theme.text;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            accessible-role: text;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconButton { icon: "\u{E711}"; label: "Dismiss"; size: 11px; clicked => { Backend.dismiss(); } }
+                        }
+                    }
+                }
+            }
+        }
+        PlayBar { }
+    }
 }

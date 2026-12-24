@@ -1,0 +1,197 @@
+//! Cover images: fetched when a row in sight asks for one, cut to the drawn size, and kept in a
+//! small cache.
+// shortcut: covers are fetched again after a restart, add a disk cache if that annoys.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Condvar, Mutex},
+};
+
+use image::{ImageReader, imageops};
+use slint::{Rgb8Pixel, SharedPixelBuffer};
+
+use crate::net::{Http, host};
+
+const MAX_IMAGES: usize = 120;
+const MAX_BYTES: usize = 8 << 20;
+/// Waiting requests; rows that were scrolled past are dropped first.
+const MAX_WAITING: usize = 60;
+const WORKERS: usize = 4;
+
+/// The address and the side in pixels.
+type Key = (String, u32);
+pub type Pixels = SharedPixelBuffer<Rgb8Pixel>;
+
+struct Lru<V> {
+    map: HashMap<Key, (u64, usize, V)>,
+    clock: u64,
+    bytes: usize,
+}
+
+impl<V> Default for Lru<V> {
+    fn default() -> Lru<V> {
+        Lru { map: HashMap::new(), clock: 0, bytes: 0 }
+    }
+}
+
+impl<V> Lru<V> {
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    fn get(&mut self, k: &Key) -> Option<&V> {
+        self.clock += 1;
+        let e = self.map.get_mut(k)?;
+        e.0 = self.clock;
+        Some(&e.2)
+    }
+
+    fn put(&mut self, k: Key, v: V, bytes: usize) {
+        self.clock += 1;
+        self.bytes += bytes;
+        if let Some(old) = self.map.insert(k, (self.clock, bytes, v)) {
+            self.bytes -= old.1;
+        }
+        while self.len() > MAX_IMAGES || (self.bytes > MAX_BYTES && self.len() > 1) {
+            let Some(k) = self.map.iter().min_by_key(|(_, e)| e.0).map(|(k, _)| k.clone()) else { return };
+            self.bytes -= self.map.remove(&k).map_or(0, |e| e.1);
+        }
+    }
+}
+
+type Waiting = Arc<(Mutex<Vec<Key>>, Condvar)>;
+
+/// Lives on the window's thread.
+pub struct Images {
+    /// `None` for what could not be had.
+    ready: Lru<Option<slint::Image>>,
+    asked: HashSet<Key>,
+    waiting: Waiting,
+}
+
+impl Images {
+    /// `done` is called on a worker's thread, and has to bring its arguments to `arrived`.
+    pub fn new(http: Arc<Http>, done: impl Fn(Key, Option<Pixels>) + Send + Sync + 'static) -> Images {
+        let waiting: Waiting = Arc::default();
+        let shared = Arc::new((http, done));
+        for _ in 0..WORKERS {
+            let (waiting, shared) = (waiting.clone(), shared.clone());
+            let work = move || loop {
+                let mut w = waiting.0.lock().unwrap();
+                let key = loop {
+                    // The newest first: that is what is in sight now.
+                    match w.pop() {
+                        Some(k) => break k,
+                        None => w = waiting.1.wait(w).unwrap(),
+                    }
+                };
+                drop(w);
+                let bytes = shared.0.get(&sized(&key.0, key.1), &[], 4 << 20);
+                let pixels = bytes.ok().filter(|(code, _)| *code == 200).and_then(|(_, b)| decode(&b, key.1));
+                (shared.1)(key, pixels);
+            };
+            let _ = std::thread::Builder::new().name("covers".into()).stack_size(512 * 1024).spawn(work);
+        }
+        Images { ready: Lru::default(), asked: HashSet::new(), waiting }
+    }
+
+    /// The image when it is there; otherwise an empty one, and it is fetched.
+    pub fn get(&mut self, url: &str, px: u32) -> slint::Image {
+        if !url.starts_with("https://") {
+            return slint::Image::default();
+        }
+        let key = (url.to_string(), px);
+        if let Some(i) = self.ready.get(&key) {
+            return i.clone().unwrap_or_default();
+        }
+        if self.asked.insert(key.clone()) {
+            let mut w = self.waiting.0.lock().unwrap();
+            w.push(key);
+            if w.len() > MAX_WAITING {
+                self.asked.remove(&w.remove(0));
+            }
+            self.waiting.1.notify_one();
+        }
+        slint::Image::default()
+    }
+
+    pub fn arrived(&mut self, key: Key, pixels: Option<Pixels>) {
+        self.asked.remove(&key);
+        let bytes = pixels.as_ref().map_or(0, |p| p.as_bytes().len());
+        self.ready.put(key, pixels.map(slint::Image::from_rgb8), bytes);
+    }
+}
+
+/// Google's servers cut a cover to the asked size.
+fn sized(url: &str, px: u32) -> String {
+    match url.rsplit_once('=') {
+        Some((base, _)) if host(url).ends_with(".googleusercontent.com") => format!("{base}=w{px}-h{px}-l90-rj"),
+        _ => url.into(),
+    }
+}
+
+/// A JPEG's middle square, `px` wide. Other formats give nothing.
+fn decode(bytes: &[u8], px: u32) -> Option<Pixels> {
+    let mut r = ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let mut limits = image::Limits::default();
+    (limits.max_image_width, limits.max_image_height) = (Some(4000), Some(4000));
+    r.limits(limits);
+    let img = r.decode().ok()?.into_rgb8();
+    let side = img.width().min(img.height());
+    let (x, y) = ((img.width() - side) / 2, (img.height() - side) / 2);
+    let square = imageops::crop_imm(&img, x, y, side, side);
+    let out = imageops::resize(&*square, px, px, imageops::FilterType::Triangle);
+    Some(Pixels::clone_from_slice(out.as_raw(), px, px))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cache_is_bounded() {
+        let mut c = Lru::default();
+        for i in 0..200 {
+            c.put((format!("u{i}"), 36), i, 10);
+            c.get(&("u0".to_string(), 36));
+        }
+        assert_eq!(c.len(), MAX_IMAGES);
+        assert!(c.get(&("u0".to_string(), 36)).is_some() && c.get(&("u1".to_string(), 36)).is_none());
+        for i in 0..5 {
+            c.put((format!("big{i}"), 36), i, MAX_BYTES / 2);
+        }
+        assert!(c.len() <= 2 && c.get(&("big4".to_string(), 36)).is_some());
+    }
+
+    #[test]
+    fn covers_are_cut_square_and_to_size() {
+        let mut jpeg = vec![];
+        let img = image::RgbImage::from_fn(64, 36, |x, _| image::Rgb([if x < 14 { 255 } else { 0 }, 9, 9]));
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&img).unwrap();
+        let p = decode(&jpeg, 20).unwrap();
+        assert_eq!((p.width(), p.height()), (20, 20));
+        assert!(p.as_slice()[200].r < 60, "the sides are cut off");
+    }
+
+    #[test]
+    fn what_is_no_jpeg_gives_none() {
+        assert!(decode(b"RIFFxxxxWEBP", 20).is_none());
+        assert!(decode(b"", 20).is_none());
+    }
+
+    #[test]
+    fn asks_google_for_the_drawn_size() {
+        assert_eq!(
+            sized("https://yt3.googleusercontent.com/a=s576-c", 54),
+            "https://yt3.googleusercontent.com/a=w54-h54-l90-rj"
+        );
+        assert_eq!(
+            sized("https://lh3.googleusercontent.com/a=w226-h226-l90-rj", 240),
+            "https://lh3.googleusercontent.com/a=w240-h240-l90-rj"
+        );
+        assert_eq!(
+            sized("https://i.ytimg.com/vi/x/hqdefault.jpg?a=b", 54),
+            "https://i.ytimg.com/vi/x/hqdefault.jpg?a=b"
+        );
+    }
+}

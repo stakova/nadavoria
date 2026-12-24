@@ -3,16 +3,21 @@
 use std::{sync::Arc, time::Duration};
 
 use nadavoria::{
+    account::Account,
     cache::Cache,
+    catalog::Catalog,
     engine::{Cmd, Engine, Event, cpal_output},
     error::{Error, Result},
     formats::Quality,
     innertube::InnerTube,
+    log,
     model::Track,
     net::{Http, Origins},
+    player::Player,
     resolver::Resolver,
     selftest,
-    store::Paths,
+    store::{Paths, Settings, read_json},
+    ui::{self, App},
 };
 
 #[link(name = "kernel32")]
@@ -61,7 +66,33 @@ fn main() {
         attach_console();
         std::process::exit(if args.get(1).is_some_and(|id| play(id, volume)) { 0 } else { 1 });
     }
-    use slint::ComponentHandle;
-    let window = nadavoria::AppWindow::new().expect("window");
-    window.run().expect("event loop");
+    if let Err(e) = window() {
+        log::line(&format!("ended: {e}"));
+        std::process::exit(1);
+    }
+}
+
+fn window() -> Result<()> {
+    let paths = Paths::from_env();
+    std::fs::create_dir_all(&paths.data)?;
+    log::init(&paths.data.join("nadavoria.log"));
+    let settings: Settings = read_json(&paths.settings());
+    let proxy = Some(settings.proxy.as_str()).filter(|p| !p.is_empty());
+    let http = Arc::new(Http::new(proxy)?);
+    let yt = Arc::new(InnerTube::new(Http::new(proxy)?, Origins::default()));
+    let account = Arc::new(Account::open(yt.clone(), paths.session.clone()));
+    let resolver = Arc::new(Resolver::new(yt.clone(), settings.quality));
+    let folder = settings.cache_dir.clone().unwrap_or_else(|| paths.cache.clone());
+    let cache = Cache::open(&folder, u64::from(settings.cache_limit_mb) << 20)?;
+    let player = Player::new(
+        cache.clone(),
+        resolver.clone(),
+        account.clone(),
+        cpal_output(),
+        read_json(&paths.state()),
+        Box::new(ui::player_changed),
+    );
+    let catalog = Catalog::new(yt, account.clone());
+    let settings = settings.into();
+    ui::run(Arc::new(App { player, catalog, cache, account, resolver, http, settings, paths }))
 }

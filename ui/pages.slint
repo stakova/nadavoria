@@ -1,0 +1,107 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Button, Chip, Field, Icon, IconButton } from "controls.slint";
+import { Backend, Nav, Page, Phase } from "state.slint";
+import { RowView } from "tracklist.slint";
+
+component SearchBar inherits VerticalLayout {
+    spacing: 10px;
+    padding-bottom: 8px;
+    public function take-focus() { field.take-focus(); }
+    field := Field {
+        placeholder: "Search YouTube Music";
+        text <=> Page.query;
+        accepted(q) => { Backend.search(q); }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: 6px;
+        for name[i] in ["Songs", "Videos", "Albums", "Artists", "Playlists", "Podcasts", "Episodes"]: Chip {
+            text: name;
+            on: Page.filter == i;
+            clicked => { Backend.filter(i); }
+        }
+    }
+}
+
+// Rust knows how high every row is, and only gives the ones in sight.
+component Rows inherits ScrollView {
+    content-width: self.visible-width;
+    content-height: max(self.visible-height, Page.height);
+    content-y <=> Page.scroll;
+    changed content-y => { Backend.scrolled(self.content-y, self.visible-height); }
+    changed visible-height => { Backend.scrolled(self.content-y, self.visible-height); }
+    changed visible-width => { Backend.resized(self.visible-width - 12px); }
+    init => {
+        Backend.resized(self.visible-width - 12px);
+        Backend.scrolled(self.content-y, self.visible-height);
+    }
+    for row in Page.rows: RowView {
+        x: 0;
+        width: root.visible-width - 12px;
+        data: row;
+    }
+}
+
+component Notice inherits VerticalLayout {
+    in property <string> icon;
+    in property <string> text;
+    alignment: center;
+    spacing: 14px;
+    if root.icon != "": Icon { text: root.icon; font-size: 32px; color: Theme.dim; }
+    Text {
+        text: root.text;
+        color: Theme.dim;
+        font-size: 14px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+export component Content inherits Rectangle {
+    public function focus-search() { bar.take-focus(); }
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 8px;
+        padding-top: 14px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 12px;
+            if Page.can-go-back: IconButton { icon: "\u{E72B}"; label: "Back"; clicked => { Backend.back(); } }
+            Text {
+                height: 36px;
+                horizontal-stretch: 1;
+                text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.search ? "Search" : Page.nav == Nav.library ? "Library"
+                    : Page.nav == Nav.queue ? "Queue" : "";
+                color: Theme.text;
+                font-size: 20px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+        bar := SearchBar {
+            visible: Page.nav == Nav.search;
+            height: self.visible ? self.preferred-height : 0px;
+            padding-right: 12px;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Page.phase == Phase.ready && Page.nothing == "": Rows { x: 0; y: 0; width: parent.width; height: parent.height; }
+            if Page.phase == Phase.ready && Page.nothing != "": Notice { x: 0; width: parent.width; text: Page.nothing; }
+            if Page.phase == Phase.blank: Notice { x: 0; width: parent.width; icon: "\u{E721}"; text: "Songs, videos, albums, artists, playlists and podcasts"; }
+            if Page.phase == Phase.loading: Notice { x: 0; width: parent.width; text: Page.nav == Nav.search ? "Searching…" : "Loading…"; }
+            if Page.phase == Phase.failed: Notice {
+                x: 0;
+                width: parent.width;
+                icon: "\u{E7BA}";
+                text: Page.problem;
+                if Page.can-retry: HorizontalLayout {
+                    alignment: center;
+                    Button { text: "Retry"; primary: true; clicked => { Backend.retry(); } }
+                }
+            }
+        }
+    }
+}

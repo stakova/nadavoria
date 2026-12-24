@@ -1,0 +1,224 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Text {
+    font-family: Theme.icons;
+    font-size: 16px;
+    color: Theme.text;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: none;
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <length> size: 16px;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    border-width: scope.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.enabled && touch.has-hover ? Theme.line : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    scope := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+        Icon {
+            text: root.icon;
+            font-size: root.size;
+            color: root.on ? Theme.accent : Theme.text;
+        }
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 34px;
+    min-width: label.preferred-width + 32px;
+    border-radius: 17px;
+    border-width: 1px;
+    border-color: scope.has-focus ? Theme.text : root.primary ? Theme.accent : Theme.line;
+    background: root.primary ? Theme.accent : touch.has-hover ? Theme.hover : transparent;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    scope := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+        }
+        label := Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: 600;
+            color: root.primary ? Theme.on-accent : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    height: 28px;
+    min-width: label.preferred-width + 24px;
+    border-radius: 14px;
+    border-width: scope.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    background: root.on ? Theme.text : touch.has-hover ? Theme.line : Theme.panel;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea { clicked => { root.clicked(); } }
+        label := Text {
+            text: root.text;
+            font-size: 12px;
+            color: root.on ? Theme.bg : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <string> label: root.placeholder;
+    in property <bool> multi-line;
+    callback accepted(string);
+    height: root.multi-line ? 88px : 36px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line;
+    background: Theme.panel;
+    clip: true;
+    public function take-focus() {
+        input.focus();
+        input.select-all();
+    }
+    input := TextInput {
+        x: 12px;
+        y: root.multi-line ? 8px : 0px;
+        width: root.width - 24px;
+        height: root.height - 2 * self.y;
+        single-line: !root.multi-line;
+        wrap: root.multi-line ? char-wrap : no-wrap;
+        vertical-alignment: root.multi-line ? top : center;
+        color: Theme.text;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        font-size: 13px;
+        accessible-role: text-input;
+        accessible-label: root.label;
+        accessible-placeholder-text: root.placeholder;
+        accepted => { root.accepted(self.text); }
+    }
+    if input.text == "" && input.preedit-text == "": Text {
+        x: 12px;
+        y: root.multi-line ? 8px : 0px;
+        height: root.multi-line ? 20px : root.height;
+        text: root.placeholder;
+        color: Theme.dim;
+        font-size: 13px;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// A slider from 0 to 1. It follows the pointer by itself and tells the value on release; `live`
+// tells it all along.
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    in property <string> value-text;
+    in property <bool> enabled: true;
+    in property <bool> live;
+    in property <float> step: 0.05;
+    callback changed-to(float);
+    private property <float> held;
+    out property <bool> holding: touch.pressed;
+    out property <float> shown: root.holding ? root.held : root.value;
+    height: 20px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value-text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-enabled: root.enabled;
+    accessible-action-increment => { root.changed-to(min(1, root.value + root.step)); }
+    accessible-action-decrement => { root.changed-to(max(0, root.value - root.step)); }
+    touch := TouchArea {
+        enabled: root.enabled;
+        function at() -> float { clamp((self.mouse-x - 6px) / (root.width - 12px), 0, 1) }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) {
+                    root.held = self.at();
+                    if (root.live) { root.changed-to(root.held); }
+                } else if (e.kind == PointerEventKind.up && !root.live) {
+                    root.changed-to(root.held);
+                }
+            }
+        }
+        moved => {
+            root.held = self.at();
+            if (root.live) { root.changed-to(root.held); }
+        }
+    }
+    Rectangle {
+        x: 6px;
+        width: root.width - 12px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.line;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            border-radius: 2px;
+            background: touch.has-hover || root.holding ? Theme.accent : Theme.text;
+        }
+    }
+    if root.enabled && (touch.has-hover || root.holding): Rectangle {
+        x: (root.width - 12px) * root.shown;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.text;
+    }
+}
