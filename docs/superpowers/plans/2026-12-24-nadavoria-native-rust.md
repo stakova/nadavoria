@@ -57,7 +57,6 @@ Measured in throwaway builds on this machine; do not re-derive.
 - cpal's WASAPI output sets `AUTOCONVERTPCM`, so a stream opens at 48000 or 44100 whatever the device's mix rate is. No resampler needed.
 - Slint 1.19 has `SystemTrayIcon` as a top-level component (feature `system-tray`) and `slint::run_event_loop_until_quit()`.
 - ureq's `timeout_connect` covers the TLS handshake. Its `NativeTls` provider must be set explicitly.
-- `reference/internal/{youtube,stream}/testdata/` holds real recorded answers with URLs already replaced by `{{media}}` and expiries by `{{expire}}`. reference player offers an MIT licence.
 - `handle` in the account menu is `channelHandle.runs[].text`; the PoC reads only `simpleText` and gets an empty string.
 
 ## File Structure
@@ -145,7 +144,7 @@ opt-level = 2
 `.cargo/config.toml`: `target-feature=+crt-static` for the MSVC target, so the exe needs no VC++ redistributable. `main.rs` has `#![windows_subsystem = "windows"]`; for `--selftest` and `--play` it calls `AttachConsole(ATTACH_PARENT_PROCESS)` through an `extern "system"` declaration.
 
 - [ ] **Step 2: Empty window.** `ui/app.slint` exports `AppWindow` (1000×680, minimum 720×480). `ui/theme.slint` is a global with the PoC palette: bg `#0b0b0f`, panel `#15151d`, line `#262634`, hover `#1c1c27`, text `#e9e9f0`, dim `#8b8b9b`, accent `#ff4d8d`, on-accent `#14060c`; font Segoe UI.
-- [ ] **Step 3: Fixtures.** Copy into `TESTDATA/` from `reference/internal/youtube/testdata/`: `search-{songs,albums,artists,playlists,podcasts,episodes}`, `home`, `album`, `artist`, `playlist`, `podcast`, `account-menu-{free,premium}` (all `.json`); from `reference/internal/stream/testdata/`: `visionos-player`, `-drc`, `-dubbed`, `-live`, `-bot-check`, `-age`, `-error`, `-captions`, `timedtext-json3`, `ytdlp-omv`. The README gives the origin and reproduces `reference/LICENSE-MIT`. Generate two 12 s audio fixtures:
+- [ ] **Step 3: Fixtures.** Write synthetic `TESTDATA/*.json` fixtures by hand for the shapes the parser and resolver tests need (search shelves, home with continuation, album/artist/playlist/podcast pages, account menu, visionos player answers, timedtext, yt-dlp omv). Every value is made up; media URLs use `{{media}}`/`{{expire}}` placeholders. Generate two 12 s audio fixtures:
 
 ```bash
 cd /d/Tugas/Project/nadavoria/TESTDATA
@@ -264,7 +263,7 @@ pub fn mirrors(url: &str) -> Vec<String>;
   - `cached_until_30_min_before_expiry`: two resolves, one player call; with the clock at `expire − 1799` it asks again.
   - `live_answer_is_live`: `visionos-player-live.json` → `Resolved::Live`.
   - `mirrors_from_mn`: host `rr3---sn-a.googlevideo.com`, query `mn=sn-a,sn-b&mvi=3&fvip=5` → that URL, then `rr5---sn-b.googlevideo.com` with `fallback_count=1`. Any other host → itself only.
-- [ ] **Step 4: Implement.** Port `core/server.py:resolve`: each client twice, visitor reset on a refused last byte or a `not a bot` reason. An `Unplayable` status from both clients returns at once. A missing `contentLength` is read from the last-byte reply (`bytes=0-0`, `Content-Range` total). `mirrors` ports `reference/internal/stream/servers.go:servers`. Total time bounded to 90 s.
+- [ ] **Step 4: Implement.** Port `core/server.py:resolve`: each client twice, visitor reset on a refused last byte or a `not a bot` reason. An `Unplayable` status from both clients returns at once. A missing `contentLength` is read from the last-byte reply (`bytes=0-0`, `Content-Range` total). `mirrors` builds the alternate `rr<n>---<name>.googlevideo.com` hosts from `mn`/`mvi`/`fvip`. Total time bounded to 90 s.
 - [ ] **Step 5: `--selftest`** resolves the three ids of `core/smoke.py` and prints the same line format (client, itag, mime, bitrate, size, host, lastbyte), then `RESULT: ALL PASS` with exit 0, else exit 1.
 - [ ] **Step 6: Live suite.** `tests/live.rs` returns early unless `NADAVORIA_LIVE=1`; it resolves `dQw4w9WgXcQ` and asserts `range(0, 1023)` returns exactly 1024 bytes.
 - [ ] **Step 7: Run** `cargo test`, then `NADAVORIA_LIVE=1 cargo test --test live`, then `cargo run --release -- --selftest`. Expected: pass; `dQw4w9WgXcQ` itag 251, `BSTsnWoslP4` itag 140. Compare with `python core/smoke.py` if they differ.
@@ -322,7 +321,7 @@ impl Catalog {
 | `home` | shelves "Fresh picks" (6), "Community lists" (6) |
 
   Also: a shelf whose items are garbage (`{"contents":[{"x":1},null]}`) is skipped and the rest still parses; an empty object → `Err(Parse)` for a page, `[]` for a search; a continuation token is found in both `continuationItemRenderer.continuationEndpoint.continuationCommand.token` and `continuations[0].nextContinuationData.continuation`.
-- [ ] **Step 2: Implement `parse.rs`** over `serde_json::Value` with `.pointer()` and one helper `text(&Value) -> String` (joins `runs[].text`, else `simpleText`). Byline runs are read by their link's `pageType` (`MUSIC_PAGE_TYPE_ARTIST`, `_USER_CHANNEL`, `_ALBUM`), then by shape (duration `^\d+:\d{2}(:\d{2})?$`), falling back to position. Structure to follow: `reference/internal/youtube/{parse,browse,album,artist,playlist,home}.go`. Upgrade `=w60-h60` in googleusercontent thumbs to `=w226-h226-l90-rj` (`-rj` forces JPEG).
+- [ ] **Step 2: Implement `parse.rs`** over `serde_json::Value` with `.pointer()` and one helper `text(&Value) -> String` (joins `runs[].text`, else `simpleText`). Byline runs are read by their link's `pageType` (`MUSIC_PAGE_TYPE_ARTIST`, `_USER_CHANNEL`, `_ALBUM`), then by shape (duration `^\d+:\d{2}(:\d{2})?$`), falling back to position. The shapes are covered by the synthetic fixtures in `TESTDATA/`. Upgrade `=w60-h60` in googleusercontent thumbs to `=w226-h226-l90-rj` (`-rj` forces JPEG).
 - [ ] **Step 3: Failing `catalog.rs` tests**: search posts `params` for each of the 7 filters exactly as in spec §3.3 and header `X-YouTube-Client-Name: 67`; `Signer` headers are attached when not empty; `home` stops after 3 continuations; `more` returns the next token. Browse ids: home `FEmusic_home`; library `FEmusic_liked_playlists`, `FEmusic_liked_albums`, `FEmusic_library_corpus_artists` (drop playlist `LM` from the list, it has its own entry).
 - [ ] **Step 4: Implement, run** `cargo test parse catalog` → pass. Add to the live suite: search "Tulus" returns ≥ 10 tracks; the album `MPREb_FhFNL0RYk0k` has titles and durations.
 - [ ] **Step 5: Commit** `Add catalog: search, home, album, artist, playlist, podcast, library`.
@@ -691,7 +690,7 @@ cargo build --release && ./target/release/nadavoria.exe --selftest
 ```
 
   Then by hand, spec §8: search → play → queue → next / previous → seek → lyrics → download → restart → offline play. Then 20 songs from one search start to finish without a dead transition.
-- [ ] **Step 4: Docs.** README with the exact build, run, install and test commands that were run here, the budgets table, and licences (Slint royalty-free 2.0, Symphonia MPL-2.0, libopus BSD, reference player MIT for fixtures and ported logic). Update `CLAUDE.md` layout and commands; mark `core/` as the frozen Python reference.
+- [ ] **Step 4: Docs.** README with the exact build, run, install and test commands that were run here, the budgets table, and licences (Slint royalty-free 2.0, Symphonia MPL-2.0, libopus BSD). Update `CLAUDE.md` layout and commands; mark `core/` as the frozen Python reference.
 - [ ] **Step 5: Fresh clone check:** `git clone` into a temporary folder, `cargo build --release`, start it. **Commit** `Ship: measure, install, docs`.
 
 ---

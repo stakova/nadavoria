@@ -27,10 +27,6 @@ below was verified signed out from a residential IP.
 core/server.py          stdlib Python 3: catalog search + resolution + Range proxy + /api/health
 core/web/index.html     minimal player UI: search -> queue -> <audio>
 research/probe_*.py     raw probes used to derive the constants
-reference/               upstream Go reference (read-only; see docs/streams.md,
-                        docs/architecture/stream.md, internal/stream/innertube.go,
-                        internal/youtube/client.go)
-RESEARCH.md             background analysis of the reference implementation
 ```
 
 `core/server.py` is the working baseline. Read it before changing anything. It already does:
@@ -464,8 +460,8 @@ Shell choice guidance:
   video with client, itag, mime, bitrate, size, host, direct-URL yes/no, last-byte check and
   `adKeys`. Verified 2026-12-23: dQw4w9WgXcQ → VISIONOS itag 251, 5F28ye50-Kc → 251,
   BSTsnWoslP4 → itag 140 AAC (official MV), all direct + last-byte ok.
-- **Git**: the folder is a git repo (initial commit made, `reference/` and any session file are
-  gitignored). Commit after each milestone.
+- **Git**: the folder is a git repo; commit after each milestone. Session files and build output
+  are gitignored.
 
 ---
 

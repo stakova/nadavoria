@@ -1,0 +1,109 @@
+{
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "vid00000001",
+  "title": "Test Track",
+  "lengthSeconds": "19"
+ },
+ "streamingData": {
+  "adaptiveFormats": [
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 48000,
+    "contentLength": "90000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=139&clen=90000&expire={{expire}}"
+   },
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 50000,
+    "contentLength": "92000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=139&clen=92000&expire={{expire}}",
+    "isDrc": true
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130000,
+    "contentLength": "150000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=140&clen=150000&expire={{expire}}"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 135000,
+    "contentLength": "151000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=140&clen=151000&expire={{expire}}",
+    "isDrc": true
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 45000,
+    "contentLength": "120000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=249&clen=120000&expire={{expire}}"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 47000,
+    "contentLength": "121000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=249&clen=121000&expire={{expire}}",
+    "isDrc": true
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 60000,
+    "contentLength": "160000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=250&clen=160000&expire={{expire}}"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 63000,
+    "contentLength": "161000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=250&clen=161000&expire={{expire}}",
+    "isDrc": true
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 96000,
+    "contentLength": "200000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=251&clen=200000&expire={{expire}}"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 104000,
+    "contentLength": "201000",
+    "approxDurationMs": "19000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=251&clen=201000&expire={{expire}}",
+    "isDrc": true
+   }
+  ]
+ }
+}

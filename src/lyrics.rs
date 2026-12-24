@@ -305,8 +305,8 @@ mod tests {
         let (s, yt) = serve(|_| Resp::new(404, ""));
         let l = fetch(&yt, &track()).unwrap().unwrap();
         assert_eq!((l.synced, l.source), (true, "YouTube captions"));
-        assert_eq!(l.lines[0], line(1360, "la la la"));
-        assert!(l.lines.iter().any(|l| l.text.contains("second line here")));
+        assert_eq!(l.lines[0], line(1000, "la la la"));
+        assert!(l.lines.iter().any(|l| l.text == "second line here"));
         assert!(l.lines.iter().all(|l| !l.text.trim().is_empty() && !l.text.contains('\n')));
         let asked = s.requests("/api/timedtext");
         assert_eq!(asked.len(), 1);

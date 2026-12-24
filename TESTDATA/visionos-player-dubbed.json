@@ -1,0 +1,70 @@
+{
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "vid00000001",
+  "title": "Test Dubbed",
+  "lengthSeconds": "1541"
+ },
+ "streamingData": {
+  "adaptiveFormats": [
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 150000,
+    "contentLength": "24000000",
+    "approxDurationMs": "1541000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=251&clen=24000000&expire={{expire}}",
+    "audioTrack": {
+     "displayName": "Spanish",
+     "id": "es.3",
+     "audioIsDefault": false
+    }
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 155000,
+    "contentLength": "24500000",
+    "approxDurationMs": "1541000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=251&clen=24500000&expire={{expire}}",
+    "audioTrack": {
+     "displayName": "Hindi",
+     "id": "hi.3",
+     "audioIsDefault": false
+    }
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 140000,
+    "contentLength": "23000000",
+    "approxDurationMs": "1541000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=251&clen=23000000&expire={{expire}}",
+    "audioTrack": {
+     "displayName": "English (US) original",
+     "id": "en-US.4",
+     "audioIsDefault": true
+    }
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130000,
+    "contentLength": "24000000",
+    "approxDurationMs": "1541000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=140&clen=24000000&expire={{expire}}",
+    "audioTrack": {
+     "displayName": "English (US) original",
+     "id": "en-US.4",
+     "audioIsDefault": true
+    }
+   }
+  ]
+ }
+}

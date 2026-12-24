@@ -1,5 +1,5 @@
 """Live probe: YouTube Music innerTube player API, signed out, as the visionOS client.
-Mirrors internal/stream/innertube.go in reference.
+Raw probe of the player API as the visionos client.
 """
 import json, sys, urllib.request, urllib.parse
 

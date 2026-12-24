@@ -5,8 +5,6 @@ session.json
 cookies*.txt
 *.cookies
 
-# Upstream reference clone (read-only, huge, not part of this project)
-
 # Python
 __pycache__/
 *.pyc

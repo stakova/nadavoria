@@ -1,0 +1,59 @@
+{
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "vid00000001",
+  "title": "Test Track",
+  "lengthSeconds": "200"
+ },
+ "streamingData": {
+  "adaptiveFormats": [
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 48000,
+    "contentLength": "900000",
+    "approxDurationMs": "200000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=139&clen=900000&expire={{expire}}"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130000,
+    "contentLength": "1500000",
+    "approxDurationMs": "200000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=140&clen=1500000&expire={{expire}}"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 48000,
+    "contentLength": "1200000",
+    "approxDurationMs": "200000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=249&clen=1200000&expire={{expire}}"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 64000,
+    "contentLength": "1600000",
+    "approxDurationMs": "200000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=250&clen=1600000&expire={{expire}}"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 128000,
+    "contentLength": "2000000",
+    "approxDurationMs": "200000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=251&clen=2000000&expire={{expire}}"
+   }
+  ]
+ }
+}

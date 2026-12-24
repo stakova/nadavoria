@@ -1,0 +1,40 @@
+{
+ "events": [
+  {
+   "tStartMs": 1000,
+   "dDurationMs": 2000,
+   "segs": [
+    {
+     "utf8": "la la la"
+    }
+   ]
+  },
+  {
+   "tStartMs": 4000,
+   "dDurationMs": 2500,
+   "segs": [
+    {
+     "utf8": "second line here"
+    }
+   ]
+  },
+  {
+   "tStartMs": 8000,
+   "dDurationMs": 1000,
+   "segs": [
+    {
+     "utf8": "last line"
+    }
+   ]
+  },
+  {
+   "tStartMs": 9000,
+   "dDurationMs": 500,
+   "segs": [
+    {
+     "utf8": "   "
+    }
+   ]
+  }
+ ]
+}

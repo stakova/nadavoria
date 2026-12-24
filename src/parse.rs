@@ -444,7 +444,7 @@ mod tests {
         let v = search(&load("search-songs"));
         assert_eq!(v.len(), 6);
         let t = track(&v[0]);
-        assert_eq!((&*t.video_id, &*t.title, &*t.artist, &*t.album), ("vid00000001", "Test Song One", "DJT", "Test Album Page"));
+        assert_eq!((&*t.video_id, &*t.title, &*t.artist, &*t.album), ("vid00000001", "Test Song One", "Artist One", "Album One"));
         assert_eq!((t.duration_s, &*t.plays), (208, "21K plays"));
         assert!(
             t.artist_id.as_deref().unwrap().starts_with("UC") && t.album_id.as_deref().unwrap().starts_with("MPRE")
@@ -463,7 +463,7 @@ mod tests {
         assert_eq!((c.kind, &*c.id, &*c.title), (CardKind::Artist, "UCtestartist00000001", "Test Artist 1"));
         let v = search(&load("search-playlists"));
         let c = card(&v[0]);
-        assert_eq!((c.kind, &*c.id), (CardKind::Playlist, "PLtestlist0000000001"));
+        assert_eq!((c.kind, &*c.id), (CardKind::Playlist, "PLtestlist000000001"));
         let v = search(&load("search-podcasts"));
         assert_eq!(v.len(), 2);
         let c = card(&v[0]);
@@ -482,10 +482,10 @@ mod tests {
     fn album_page() {
         let p = page(&load("album"), CardKind::Album, "MPREb_x").unwrap();
         assert_eq!((&*p.title, p.tracks.len()), ("Test Album Page", 6));
-        assert!(p.subtitle.contains("DJT") && p.subtitle.contains("2021"), "{}", p.subtitle);
+        assert!(p.subtitle.contains("Test Artist") && p.subtitle.contains("2026"), "{}", p.subtitle);
         let t = &p.tracks[0];
-        assert_eq!((&*t.video_id, &*t.title, t.duration_s), ("vid00000001", "GG", 148));
-        assert_eq!((&*t.artist, &*t.album, t.album_id.as_deref()), ("DJT", "Test Album Page", Some("MPREb_x")));
+        assert_eq!((&*t.video_id, &*t.title, t.duration_s), ("vid00000001", "Track One", 148));
+        assert_eq!((&*t.artist, &*t.album, t.album_id.as_deref()), ("Test Artist", "Test Album Page", Some("MPREb_x")));
         assert!(!t.thumb.is_empty());
     }
 
@@ -500,9 +500,9 @@ mod tests {
     #[test]
     fn artist_page() {
         let p = page(&load("artist"), CardKind::Artist, "UCx").unwrap();
-        assert_eq!((&*p.title, p.tracks.len()), ("DJT", 5));
+        assert_eq!((&*p.title, p.tracks.len()), ("Test Artist Page", 5));
         let s: Vec<_> = p.shelves.iter().map(|s| (&*s.title, s.items.len())).collect();
-        assert_eq!(s, [("Albums", 1), ("Singles & EPs", 6), ("Videos", 4)]);
+        assert_eq!(s, [("Releases", 1), ("Singles", 6), ("Videos", 4)]);
     }
 
     #[test]

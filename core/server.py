@@ -52,7 +52,7 @@ AUDIO_CLIENTS = [
     (IOS, "5"),
 ]
 
-SONGS_FILTER = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"  # songs-only search filter (from reference)
+SONGS_FILTER = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"  # songs-only search filter (YouTube Music search params)
 
 # ------------------------------------------------------------------ inner ----
 

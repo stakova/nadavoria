@@ -1,0 +1,26 @@
+{
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "vid00000001",
+  "title": "Test Live",
+  "isLive": true,
+  "lengthSeconds": "0"
+ },
+ "streamingData": {
+  "hlsManifestUrl": "{{media}}/hls/master.m3u8",
+  "adaptiveFormats": [
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 48000,
+    "contentLength": "900000",
+    "approxDurationMs": "5000",
+    "audioChannels": 2,
+    "url": "{{media}}/videoplayback?c=VISIONOS&itag=139&clen=900000&expire={{expire}}",
+    "targetDurationSec": 5
+   }
+  ]
+ }
+}

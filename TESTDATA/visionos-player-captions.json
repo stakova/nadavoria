@@ -1,0 +1,18 @@
+{
+ "captions": {
+  "playerCaptionsTracklistRenderer": {
+   "captionTracks": [
+    {
+     "baseUrl": "{{timedtext}}/api/timedtext?v=vid00000001&lang=en",
+     "languageCode": "en",
+     "kind": ""
+    },
+    {
+     "baseUrl": "{{timedtext}}/api/timedtext?v=vid00000001&lang=en&kind=asr",
+     "languageCode": "en",
+     "kind": "asr"
+    }
+   ]
+  }
+ }
+}

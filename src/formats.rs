@@ -132,7 +132,7 @@ mod tests {
         let v = load("visionos-player");
         let p = pick_audio(&v, Quality::Best).unwrap();
         assert_eq!((p.itag, p.bitrate, p.size, p.container), (251, 128000, Some(2000000), Container::WebM));
-        assert!((200_379..=200_401).contains(&p.duration_ms));
+        assert!((200_000..=200_001).contains(&p.duration_ms));
         assert!(p.url.starts_with("https://m.test/videoplayback"));
         assert_eq!(pick_audio(&v, Quality::DataSaver).unwrap().itag, 249);
     }

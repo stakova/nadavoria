@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn waits_until_youtube_serves_it_but_not_long() {
-        assert_eq!(wait(1799999400, 1793570010), Duration::from_secs(9));
+        assert_eq!(wait(1799999400, 1799999391), Duration::from_secs(9));
         assert_eq!(wait(1799999400, 1799999400), Duration::ZERO);
         assert_eq!(wait(0, 1799999400), Duration::ZERO);
         assert_eq!(wait(1799999400, 1793560000), Duration::from_secs(30));

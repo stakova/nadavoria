@@ -1,0 +1,18 @@
+{
+  "brand": "Nadavoria", "tagline": "Nada, a tone. Voria, euphoria.",
+  "brief": "A desktop music player whose whole window takes the colour of the record that plays. The mark should be simple, rounded and smooth, and should say tone and euphoria without drawing a stock music note.",
+  "adjectives": ["simple", "rounded", "smooth", "euphoric"],
+  "industry": "consumer-app", "mockups": ["app-icon", "website", "social", "favicon-tab", "sticker", "tshirt"],
+  "nav": ["Features", "Themes", "Download"],
+  "brand_color": "#34203C", "tile_color": "#34203C", "greyscale": false, "final": true,
+  "concepts": [{
+    "name": "Crescendo",
+    "symbol": "svg/nadavoria-symbol-plum.svg", "lockup": "svg/nadavoria-horizontal-plum.svg", "stacked": "svg/nadavoria-stacked-plum.svg",
+    "symbol_on_tile": "svg/nadavoria-symbol-pink.svg", "lockup_on_tile": "svg/nadavoria-horizontal-pink.svg", "stacked_on_tile": "svg/nadavoria-stacked-pink.svg",
+    "symbol_on_dark": "svg/nadavoria-symbol-pink.svg", "lockup_on_dark": "svg/nadavoria-horizontal-pink.svg", "stacked_on_dark": "svg/nadavoria-stacked-pink.svg",
+    "idea": "One soft line that starts quiet and swells as it rises.",
+    "rationale": ["The swell turns a tone (nada) into euphoria (voria)", "The changing weight sets it apart from even-line wave Ns", "A thicker cut keeps the quiet start visible in small icons"]
+  }],
+  "recommendation": "Crescendo, in Plum and Sleeve Pink, the two colours the app already wears.",
+  "next_steps": ["Search trademark databases and run a reverse image search", "Replace the app's icon files"]
+}
