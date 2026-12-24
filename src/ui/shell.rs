@@ -109,7 +109,7 @@ fn hwnd(window: &slint::Window) -> Option<*mut c_void> {
 
 pub fn icon() -> slint::Image {
     slint::Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-        include_bytes!("../../assets/icon-64.rgba"),
+        include_bytes!("../../assets/logo/icons/icon-64.rgba"),
         64,
         64,
     ))
