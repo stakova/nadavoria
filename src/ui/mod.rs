@@ -2,6 +2,7 @@
 //! It runs on the main thread; whatever waits runs on a worker and comes back with `later`.
 
 pub mod images;
+pub mod shell;
 pub mod views;
 
 use std::{
@@ -14,10 +15,10 @@ use std::{
     time::Duration,
 };
 
-use slint::{ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{CloseRequestResponse, ComponentHandle, Global, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Who, WordLine, Words,
+    AppWindow, Backend, CardData, Do, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Tray, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -28,12 +29,13 @@ use crate::{
     lyrics::{self, Lyrics},
     model::{CardKind, Filter, Track},
     net::Http,
-    player::Player,
+    player::{Player, Snapshot},
     queue::Repeat,
     resolver::Resolver,
     store::{Paths, Settings, usable_folder, write_json},
 };
 use images::Images;
+use shell::{Action, Media};
 use views::{Block, Items, Layout, Loaded, Place, RowRef, State, Views, blocks, format_size, format_time, library_sections};
 
 /// Home changes over the day.
@@ -73,6 +75,12 @@ struct Coming {
 struct Ui {
     app: Arc<App>,
     window: AppWindow,
+    /// Without it the window cannot hide.
+    tray: Option<Tray>,
+    hidden: Cell<bool>,
+    media: RefCell<Option<Media>>,
+    /// Where the row lies that has the keyboard.
+    focused: Cell<Option<f32>>,
     views: RefCell<Views>,
     layout: RefCell<Layout>,
     /// The rows in the window: a piece of `layout`.
@@ -158,10 +166,17 @@ fn follow(app: &Arc<App>, t: &Track) -> Result<()> {
     Ok(())
 }
 
+/// Brings the window back from the tray, from any thread.
+pub fn show_window() {
+    later(|ui| ui.show());
+}
+
 /// Shows the window until the user quits.
 pub fn run(app: Arc<App>) -> Result<()> {
     let broken = |e: slint::PlatformError| Error::Refused(format!("The window did not open: {e}"));
     let window = AppWindow::new().map_err(broken)?;
+    window.set_app_icon(shell::icon());
+    let tray = Tray::new().inspect_err(|e| log::line(&format!("no tray: {e}"))).ok();
     let images = Images::new(app.http.clone(), |key, pixels| {
         later(move |ui| {
             ui.images.borrow_mut().arrived(key, pixels);
@@ -175,6 +190,10 @@ pub fn run(app: Arc<App>) -> Result<()> {
     let ui = Rc::new(Ui {
         app,
         window,
+        tray,
+        hidden: Cell::new(false),
+        media: RefCell::default(),
+        focused: Cell::new(None),
         views: RefCell::default(),
         layout: RefCell::default(),
         rows,
@@ -194,7 +213,13 @@ pub fn run(app: Arc<App>) -> Result<()> {
     ui.connect();
     ui.go(Place::Home);
     ui.show_player();
-    let r = ui.window.run().map_err(broken);
+    let r = ui.window.show().and_then(|()| {
+        // The window gets its handle once the loop runs.
+        later(|ui| ui.show_player());
+        slint::run_event_loop_until_quit()
+    });
+    let r = r.map_err(broken);
+    let _ = ui.window.hide();
     UI.set(None);
     if let Err(e) = write_json(&ui.app.paths.state(), &ui.app.player.saved()) {
         log::line(&format!("state not saved: {e}"));
@@ -314,6 +339,27 @@ impl Ui {
             p.set_proxy_note(note.into());
             p.set_proxy_bad(bad);
         });
+        on!(on_row_focused, |ui, y| ui.focused.set((y >= 0.0).then_some(y)));
+        if let Some(t) = &self.tray {
+            t.set_picture(shell::icon());
+            let me = Rc::downgrade(self);
+            t.on_show_window(move || me.upgrade().into_iter().for_each(|ui| ui.show()));
+            t.on_quit(|| drop(slint::quit_event_loop()));
+            let p = self.app.player.clone();
+            t.on_toggle(move || p.toggle());
+            let p = self.app.player.clone();
+            t.on_previous(move || p.previous());
+            let p = self.app.player.clone();
+            t.on_next(move || p.next());
+        }
+        let me = Rc::downgrade(self);
+        self.window.window().on_close_requested(move || {
+            match me.upgrade() {
+                Some(ui) if ui.tray.is_some() && ui.app.settings.lock().unwrap().close_to_tray => ui.hidden.set(true),
+                _ => drop(slint::quit_event_loop()),
+            }
+            CloseRequestResponse::HideWindow
+        });
         b.on_time(|s| format_time(s as f64).into());
         let me = Rc::downgrade(self);
         b.on_cover(move |url, side, _| {
@@ -321,6 +367,15 @@ impl Ui {
             let px = (side * ui.window.window().scale_factor()).round().clamp(1.0, 1000.0) as u32;
             ui.images.borrow_mut().get(&url, px)
         });
+    }
+
+    fn show(self: &Rc<Self>) {
+        self.hidden.set(false);
+        if let Err(e) = self.window.show() {
+            log::line(&format!("window not shown: {e}"));
+        }
+        shell::raise(self.window.window());
+        self.show_player();
     }
 
     fn go(self: &Rc<Self>, place: Place) {
@@ -332,15 +387,14 @@ impl Ui {
         } else {
             self.show_page();
         }
-        if place == Place::Search {
-            self.window.invoke_focus_search();
-        }
+        if place == Place::Search { self.window.invoke_focus_search() } else { self.window.invoke_take_keys() }
     }
 
     fn back(self: &Rc<Self>) {
         if self.views.borrow_mut().back() {
             let ours = self.views.borrow().now().place.is_ours();
             if ours { self.load() } else { self.show_page() }
+            self.window.invoke_take_keys();
         }
     }
 
@@ -577,6 +631,11 @@ impl Ui {
             (to..want.end).for_each(|i| self.rows.push(row(i)));
         }
         self.shown.set((want.start, want.end));
+        let there = |y: f32| layout.rows[want.clone()].iter().any(|(at, _)| *at == y);
+        if self.focused.get().is_some_and(|y| all || !there(y)) {
+            self.focused.set(None);
+            self.window.invoke_take_keys();
+        }
     }
 
     fn row(&self, v: &views::View, y: f32, r: &RowRef) -> Row {
@@ -924,6 +983,17 @@ impl Ui {
 
     fn show_player(self: &Rc<Self>) {
         let s = self.app.player.snapshot();
+        self.show_outside(&s);
+        // Soon after a change, and now and then for the position.
+        let mark = (s.queue_version, s.volume);
+        if self.saved.replace(mark) != mark {
+            self.save_in(Duration::from_secs(2));
+        } else if s.playing && !self.save.running() {
+            self.save_in(Duration::from_secs(10));
+        }
+        if self.hidden.get() {
+            return;
+        }
         let n = Now::get(&self.window);
         n.set_playing(s.playing);
         n.set_buffering(s.buffering);
@@ -959,12 +1029,26 @@ impl Ui {
             }
             self.show_active(s.position_s);
         }
-        // Soon after a change, and now and then for the position.
-        let mark = (s.queue_version, s.volume);
-        if self.saved.replace(mark) != mark {
-            self.save_in(Duration::from_secs(2));
-        } else if s.playing && !self.save.running() {
-            self.save_in(Duration::from_secs(10));
+    }
+
+    /// Tray and media flyout, which the window need not be open for.
+    fn show_outside(&self, s: &Snapshot) {
+        if let Some(t) = &self.tray {
+            t.set_playing(s.playing);
+        }
+        let mut media = self.media.borrow_mut();
+        if media.is_none() {
+            let p = self.app.player.clone();
+            *media = Media::new(self.window.window(), move |e| match shell::action(&e, &p.snapshot()) {
+                Some(Action::Toggle) => p.toggle(),
+                Some(Action::Next) => p.next(),
+                Some(Action::Previous) => p.previous(),
+                Some(Action::Seek(s)) => p.seek(s),
+                None => {}
+            });
+        }
+        if let Some(m) = &mut *media {
+            m.show(s);
         }
     }
 

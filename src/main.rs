@@ -17,7 +17,7 @@ use nadavoria::{
     resolver::Resolver,
     selftest,
     store::{Paths, Settings, read_json},
-    ui::{self, App},
+    ui::{self, App, shell},
 };
 
 #[link(name = "kernel32")]
@@ -73,6 +73,10 @@ fn main() {
 }
 
 fn window() -> Result<()> {
+    // A copy with a folder of its own runs beside the usual one.
+    if std::env::var_os("NADA_DATA").is_none() && !shell::first_instance(ui::show_window) {
+        return Ok(());
+    }
     let paths = Paths::from_env();
     std::fs::create_dir_all(&paths.data)?;
     log::init(&paths.data.join("nadavoria.log"));

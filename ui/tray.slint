@@ -1,0 +1,21 @@
+// It shares no global with the window.
+export component Tray inherits SystemTrayIcon {
+    in property <image> picture;
+    in property <bool> playing;
+    icon: root.picture;
+    tooltip: "Nadavoria";
+    callback toggle();
+    callback previous();
+    callback next();
+    callback show-window();
+    callback quit();
+    clicked => { root.show-window(); }
+    Menu {
+        MenuItem { title: root.playing ? "Pause" : "Play"; activated => { root.toggle(); } }
+        MenuItem { title: "Previous"; activated => { root.previous(); } }
+        MenuItem { title: "Next"; activated => { root.next(); } }
+        MenuSeparator { }
+        MenuItem { title: "Show Nadavoria"; activated => { root.show-window(); } }
+        MenuItem { title: "Quit"; activated => { root.quit(); } }
+    }
+}

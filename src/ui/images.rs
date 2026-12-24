@@ -123,7 +123,7 @@ impl Images {
 }
 
 /// Google's servers cut a cover to the asked size.
-fn sized(url: &str, px: u32) -> String {
+pub fn sized(url: &str, px: u32) -> String {
     match url.rsplit_once('=') {
         Some((base, _)) if host(url).ends_with(".googleusercontent.com") => format!("{base}=w{px}-h{px}-l90-rj"),
         _ => url.into(),

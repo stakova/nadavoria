@@ -3,6 +3,7 @@ import { Icon, IconButton } from "controls.slint";
 import { Backend, Nav, Now, Page, Prefs, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
+export { Tray } from "tray.slint";
 
 export { Backend, Now, Page, Prefs, Words }
 
@@ -43,6 +44,8 @@ component NavItem inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
+    in property <image> app-icon;
+    icon: root.app-icon;
     title: Now.any && Now.playing ? Now.title + " – Nadavoria" : "Nadavoria";
     preferred-width: 1000px;
     preferred-height: 680px;
@@ -52,7 +55,32 @@ export component AppWindow inherits Window {
     default-font-family: "Segoe UI";
 
     public function focus-search() { content.focus-search(); }
+    // Keys reach nobody once the element that had the focus is gone.
+    public function take-keys() { keys.focus(); }
+    init => { keys.focus(); }
 
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.modifiers.alt || e.modifiers.meta) { return reject; }
+            if (e.modifiers.control) {
+                if (e.text == Key.LeftArrow) { Backend.previous(); return accept; }
+                if (e.text == Key.RightArrow) { Backend.next(); return accept; }
+                if (e.text == "f" || e.text == "F") { Backend.go(Nav.search); return accept; }
+                return reject;
+            }
+            if (e.text == Key.Escape) { Backend.back(); return accept; }
+            if (e.text == "/") { Backend.go(Nav.search); return accept; }
+            if (e.text == Key.Space) { if (!e.repeat) { Backend.toggle(); } return accept; }
+            if (e.text == Key.LeftArrow) { Backend.seek(max(0, Now.position - 5)); return accept; }
+            if (e.text == Key.RightArrow) { Backend.seek(Now.position + 5); return accept; }
+            if (e.text == Key.UpArrow) { Backend.volume(min(1, Now.volume + 0.05)); return accept; }
+            if (e.text == Key.DownArrow) { Backend.volume(max(0, Now.volume - 0.05)); return accept; }
+            if (e.text == "s" || e.text == "S") { Backend.shuffle(); return accept; }
+            if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
+            reject
+        }
     VerticalLayout {
         HorizontalLayout {
             Rectangle {
@@ -101,5 +129,6 @@ export component AppWindow inherits Window {
             }
         }
         PlayBar { }
+    }
     }
 }

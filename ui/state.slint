@@ -118,6 +118,8 @@ export global Backend {
     callback open(int, int);
     callback play-all(bool);
     callback open-artist();
+    // The row at this height has the keyboard; -1 when it gave it away.
+    callback row-focused(length);
 
     callback sign-in(string);
     callback sign-out();

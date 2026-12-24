@@ -132,22 +132,31 @@ export component Field inherits Rectangle {
         input.focus();
         input.select-all();
     }
-    input := TextInput {
-        x: 12px;
-        y: root.multi-line ? 8px : 0px;
-        width: root.width - 24px;
-        height: root.height - 2 * self.y;
-        single-line: !root.multi-line;
-        wrap: root.multi-line ? char-wrap : no-wrap;
-        vertical-alignment: root.multi-line ? top : center;
-        color: Theme.text;
-        selection-background-color: Theme.accent;
-        selection-foreground-color: Theme.on-accent;
-        font-size: 13px;
-        accessible-role: text-input;
-        accessible-label: root.label;
-        accessible-placeholder-text: root.placeholder;
-        accepted => { root.accepted(self.text); }
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        // What is typed here is no shortcut.
+        key-pressed(e) => {
+            if (e.text == Key.Tab || e.text == Key.Backtab || e.text == Key.Escape || e.modifiers.control) { return reject; }
+            accept
+        }
+        input := TextInput {
+            x: 12px;
+            y: root.multi-line ? 8px : 0px;
+            width: root.width - 24px;
+            height: root.height - 2 * self.y;
+            single-line: !root.multi-line;
+            wrap: root.multi-line ? char-wrap : no-wrap;
+            vertical-alignment: root.multi-line ? top : center;
+            color: Theme.text;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            font-size: 13px;
+            accessible-role: text-input;
+            accessible-label: root.label;
+            accessible-placeholder-text: root.placeholder;
+            accepted => { root.accepted(self.text); }
+        }
     }
     if input.text == "" && input.preedit-text == "": Text {
         x: 12px;

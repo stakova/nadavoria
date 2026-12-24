@@ -29,6 +29,7 @@ component TrackRow inherits Rectangle {
             if root.data.has-album: MenuItem { title: "Go to album"; activated => { root.do(Do.album); } }
         }
         scope := FocusScope {
+            changed has-focus => { Backend.row-focused(self.has-focus ? root.data.y : -1px); }
             key-pressed(e) => {
                 if (e.text == Key.Return) { root.do(Do.play); return accept; }
                 if (e.text == Key.Delete && root.in-queue) { root.do(Do.remove); return accept; }
@@ -126,6 +127,7 @@ component TrackRow inherits Rectangle {
 }
 
 component CardView inherits Rectangle {
+    in property <length> row-y;
     in property <CardData> card;
     callback clicked;
     width: 160px;
@@ -135,6 +137,7 @@ component CardView inherits Rectangle {
     accessible-action-default => { root.clicked(); }
     scope := FocusScope {
         focus-on-click: false;
+        changed has-focus => { Backend.row-focused(self.has-focus ? root.row-y : -1px); }
         key-pressed(e) => {
             if (e.text == Key.Return) { root.clicked(); return accept; }
             reject
@@ -249,6 +252,7 @@ export component RowView inherits Rectangle {
             x: i * 176px;
             y: 0;
             card: card;
+            row-y: root.data.y;
             clicked => { Backend.open(root.data.block, root.data.index + i); }
         }
     }
