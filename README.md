@@ -20,8 +20,8 @@ Release build on Windows 11, measured with `scripts/measure.ps1` on 2026-12-24:
 | Memory after a search | 40 MB | 21.8 MB |
 | Memory while playing | 60 MB | 24.4 MB |
 | CPU while playing, window hidden | 2 % of one core | 0.7 % |
-| CPU while playing, lyrics in view | | 2.1 % |
-| Program file | 15 MB | 12.3 MB |
+| CPU while playing, lyrics in view | | 2 to 6 %, by how fast the lines change |
+| Program file | 15 MB | 12.4 MB |
 | Start to window | | 77 ms |
 
 Memory is the private working set, the figure Task Manager shows. All of it is one process.
