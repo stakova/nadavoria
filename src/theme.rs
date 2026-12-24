@@ -74,12 +74,13 @@ theme! {
     background_end: color = "#170d1c";
     surface: color = "#432b4c";
     raised: color = "#553a5f";
-    line: color = "#664a70";
     text: color = "#f8f0f5";
     dim: color = "#c9b2cc";
     accent: color = "#f0b3c4";
     on_accent: color = "#2b0f1c";
     error: color = "#ffb3a1";
+    /// Under covers, the player and messages; its opacity is the last two digits.
+    shadow: color = "#0000006b";
     /// How much of the cover's colour the window takes on; 0 keeps the colours above.
     cover_tint: number = (1.0, 0.0, 1.0);
     font: text = "Segoe UI Variable Text";
@@ -105,12 +106,12 @@ impl Theme {
             &mut t.background_end,
             &mut t.surface,
             &mut t.raised,
-            &mut t.line,
             &mut t.text,
             &mut t.dim,
             &mut t.accent,
             &mut t.on_accent,
             &mut t.error,
+            &mut t.shadow,
         ]
     }
 }

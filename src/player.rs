@@ -730,7 +730,7 @@ mod tests {
         assert!(r.p.snapshot().buffering);
         wait_for("it to give up", || !r.p.snapshot().playing);
         assert_eq!(r.now(), A);
-        assert!(r.p.snapshot().message.contains("Network"), "{}", r.p.snapshot().message);
+        assert!(r.p.snapshot().message.contains("connection"), "{}", r.p.snapshot().message);
         down.store(false, Relaxed);
         r.p.toggle();
         wait_for("sound", || r.playing(A));

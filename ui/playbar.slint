@@ -23,7 +23,7 @@ export component PlayBar inherits Rectangle {
     background: Theme.surface;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
-    drop-shadow-color: #00000050;
+    drop-shadow-color: Theme.shadow.transparentize(0.25);
     // Clicks on it are not for what lies behind.
     TouchArea { }
 

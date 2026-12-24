@@ -4,12 +4,12 @@ export global Theme {
     in property <color> background-end;
     in property <color> surface;
     in property <color> raised;
-    in property <color> line;
     in property <color> text;
     in property <color> dim;
     in property <color> accent;
     in property <color> on-accent;
     in property <color> error;
+    in property <color> shadow;
     in property <string> font;
     in property <string> title-font;
     in property <string> icon-font;
@@ -26,10 +26,12 @@ export global Theme {
     in property <bool> still;
 
     out property <length> small-size: max(11px, root.text-size - 2px);
+    // Under the symbols of the sidebar.
+    out property <length> tiny-size: max(10px, root.text-size * 0.79);
     out property <length> card-gap: 20px;
-    // What the player covers of the window's lower edge.
+    // Pages end behind the middle of the player; this much of their end it covers.
     out property <length> player-height: 72px;
-    out property <length> covered: root.player-height + 24px;
+    out property <length> covered: root.player-height / 2 + 12px;
 
     out property <duration> quick: 120ms * root.motion;
     out property <duration> place: 260ms * root.motion;

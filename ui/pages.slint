@@ -81,17 +81,25 @@ component Notice inherits VerticalLayout {
 export component Content inherits Rectangle {
     // Home, search and the like: rows, or why there are none.
     property <bool> listed: Page.nav != Nav.settings && Page.nav != Nav.now-playing;
+    property <bool> wide: self.width >= 820px;
+    // How far the travelling picture has settled here.
+    in property <float> landed;
     // A large picture at the left, and what belongs to it at the right.
-    out property <bool> split: self.width >= 820px
+    out property <bool> split: root.wide
         && (Page.nav == Nav.now-playing || (Page.nav == Nav.queue && Now.any) || (Page.nav == Nav.page && Page.phase != Phase.failed));
     // The picture of what plays belongs here now, not in the player.
     out property <bool> open: Now.any && (Page.nav == Nav.now-playing || (Page.nav == Nav.queue && root.split));
     // In steps, so that a window that is being resized does not ask for a picture of every size.
-    out property <length> side: self.width < 820px ? min(140px, self.height * 0.24)
-        : clamp(Math.floor(min(self.width * 0.4, self.height - Theme.covered - Theme.title-size * 3.2 - 92px) / 40px) * 40px, 160px, 480px);
+    out property <length> side: !root.wide ? min(140px, self.height * 0.24)
+        : clamp(Math.floor(min(self.width * 0.4, self.height - Theme.covered - Theme.title-size * 3.8 - 104px) / 40px) * 40px, 160px, 480px);
     out property <length> margin: 24px;
     out property <length> top: 28px;
     property <length> list-x: root.split ? root.margin + root.side + 48px : root.margin;
+
+    // Large words under a large picture, smaller where there are many of them.
+    pure function large(words: string) -> length {
+        Theme.title-size * max(0.85, clamp(root.side / 240px, 1, 1.6) * (words.character-count > 36 ? 0.56 : words.character-count > 15 ? 0.74 : 1))
+    }
 
     public function focus-search() { bar.take-focus(); }
 
@@ -123,21 +131,20 @@ export component Content inherits Rectangle {
 
     // Under the picture of what plays. The picture itself belongs to the window: it travels.
     about := Rectangle {
-        property <bool> below: root.split;
+        property <bool> below: root.wide;
         property <bool> shows: root.open || (Page.nav == Nav.now-playing);
         x: root.margin + (self.below ? 0px : root.side + 20px);
         y: root.top + (self.below ? root.side + 20px : 0px);
         width: self.below ? root.side : root.width - self.x - root.margin;
         height: self.below ? words.preferred-height : root.side;
-        opacity: self.shows ? 1 : 0;
-        animate opacity { duration: self.shows ? Theme.place : Theme.quick; }
+        opacity: Now.any ? root.landed : self.shows ? 1 : 0;
         visible: self.opacity > 0;
         words := VerticalLayout {
             alignment: about.below ? start : center;
             spacing: 6px;
             Swap {
                 text: Now.any ? Now.title : "Nothing playing";
-                size: Theme.title-size * (about.below ? 1 : 0.8);
+                size: about.below ? root.large(self.text) : Theme.title-size * 0.8;
                 weight: Theme.title-weight;
                 family: Theme.title-font;
                 spacing: self.size * -0.022;
@@ -191,7 +198,7 @@ export component Content inherits Rectangle {
             y: root.side + 20px;
             alignment: start;
             spacing: 6px;
-            Title { text: Page.title; wrap: word-wrap; max-height: Theme.title-size * 2.72; }
+            Title { text: Page.title; font-size: root.large(self.text); letter-spacing: self.font-size * -0.022; wrap: word-wrap; max-height: self.font-size * 2.72; }
             Text {
                 text: Page.subtitle;
                 color: Theme.dim;

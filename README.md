@@ -65,8 +65,9 @@ are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, p
 | Setting | |
 |---|---|
 | `background`, `background_end` | the ground, from the top left to the bottom right |
-| `surface`, `raised`, `line` | the player and fields, messages and missing covers, borders |
+| `surface`, `raised` | the player and fields, messages and missing covers |
 | `text`, `dim`, `accent`, `on_accent`, `error` | words, quieter words, what is on, words on it, problems |
+| `shadow` | under covers, the player and messages; `#00000000` for none |
 | `cover_tint` | how much of the cover's colour the window takes on, 0 to 1; 0 keeps the colours above |
 | `font`, `title_font`, `icon_font` | names of installed fonts; the last one needs the symbols of Segoe Fluent Icons |
 | `text_size`, `title_size`, `title_weight` | |

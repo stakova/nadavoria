@@ -13,8 +13,10 @@ pub struct Tone {
 }
 
 const HUES: usize = 24;
-/// Mean chroma from which a cover counts as colourful.
-const COLOURFUL: f32 = 0.035;
+/// Chroma from which a cover's strongest hue counts as fully colourful.
+const COLOURFUL: f32 = 0.11;
+/// The mean chroma that hue must bring to the whole cover to rule the window; a few pixels do not.
+const PRESENT: f32 = 0.01;
 const SAMPLES: usize = 4096;
 
 fn lab([r, g, b]: [u8; 3]) -> [f32; 3] {
@@ -53,23 +55,27 @@ fn rgb([l, a, b]: [f32; 3]) -> Option<[u8; 3]> {
 /// The strongest hue of some pixels, three bytes each.
 pub fn of(pixels: &[u8]) -> Tone {
     let step = (pixels.len() / 3 / SAMPLES).max(1);
-    let mut sums = [(0.0f32, 0.0f32, 0.0f32); HUES];
+    // Of each hue: a, b, chroma, and chroma squared.
+    let mut sums = [[0.0f32; 4]; HUES];
     let mut n = 0.0f32;
     for p in pixels.as_chunks::<3>().0.iter().step_by(step) {
         let [_, a, b] = lab(*p);
         let turn = b.atan2(a) / std::f32::consts::TAU + 0.5;
         let s = &mut sums[(turn * HUES as f32) as usize % HUES];
-        *s = (s.0 + a, s.1 + b, s.2 + a.hypot(b));
+        let chroma = a.hypot(b);
+        for (s, v) in s.iter_mut().zip([a, b, chroma, chroma * chroma]) {
+            *s += v;
+        }
         n += 1.0;
     }
     // With its neighbours, for a hue on the border of two.
     let around = |i: usize| {
-        [(i + HUES - 1) % HUES, i, (i + 1) % HUES]
-            .iter()
-            .fold((0.0, 0.0, 0.0), |t, &j| (t.0 + sums[j].0, t.1 + sums[j].1, t.2 + sums[j].2))
+        let near = [(i + HUES - 1) % HUES, i, (i + 1) % HUES];
+        std::array::from_fn::<f32, 4, _>(|k| near.iter().map(|&j| sums[j][k]).sum())
     };
-    let (a, b, chroma) = (0..HUES).map(around).max_by(|x, y| x.2.total_cmp(&y.2)).unwrap_or_default();
-    Tone { hue: b.atan2(a), strength: (chroma / n.max(1.0) / COLOURFUL).min(1.0) }
+    let [a, b, chroma, squares] = (0..HUES).map(around).max_by(|x, y| x[2].total_cmp(&y[2])).unwrap_or_default();
+    let present = (chroma / n.max(1.0) / PRESENT).min(1.0);
+    Tone { hue: b.atan2(a), strength: (squares / chroma.max(1e-6) / COLOURFUL).min(1.0) * present }
 }
 
 /// The theme inside a cover of this tone.
@@ -93,13 +99,13 @@ pub fn tinted(t: &Theme, tone: Tone) -> Theme {
         }
     };
     if much > 0.0 {
-        turn(&mut t.background, 0.06);
-        turn(&mut t.background_end, 0.035);
-        turn(&mut t.surface, 0.062);
-        turn(&mut t.raised, 0.066);
-        turn(&mut t.line, 0.066);
+        turn(&mut t.background, 0.095);
+        turn(&mut t.background_end, 0.055);
+        turn(&mut t.surface, 0.095);
+        turn(&mut t.raised, 0.1);
         turn(&mut t.dim, 0.045);
-        turn(&mut t.accent, 0.09);
+        turn(&mut t.accent, 0.1);
+        turn(&mut t.on_accent, 0.04);
     }
     t
 }
@@ -164,7 +170,10 @@ mod tests {
         p.extend([200, 60, 20].repeat(8));
         let t = of(&p);
         assert!((t.hue - blue[2].atan2(blue[1])).abs() < 0.05, "{t:?}");
-        assert!(t.strength > 0.5);
+        assert_eq!(t.strength, 1.0, "a vivid thing on a grey ground is vivid");
+        let mut p = [20, 40, 200].to_vec();
+        p.extend([120, 120, 120].repeat(400));
+        assert!(of(&p).strength < 0.2, "a speck is not");
         assert!(of(&[128, 128, 128].repeat(50)).strength < 0.01);
         assert_eq!(of(&[]).strength, 0.0);
         // Red lies where the circle of hues closes for some, whatever its number.
@@ -177,7 +186,7 @@ mod tests {
         assert_eq!(tinted(&own, Tone { hue: 2.0, strength: 1.0 }), own);
         let t = tinted(&Theme::default(), Tone { hue: 2.0, strength: 1.0 });
         assert_ne!(t.background, own.background);
-        assert_eq!((t.text, t.on_accent, t.error), (own.text, own.on_accent, own.error));
+        assert_eq!((t.text, t.error), (own.text, own.error));
     }
 
     #[test]

@@ -33,7 +33,9 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Net(e) => write!(f, "Network problem: {e}"),
+            Error::Net(_) => f.write_str(
+                "No answer from the internet. Check your connection, and the proxy in Settings if you use one.",
+            ),
             Error::Http(code) => write!(f, "YouTube answered HTTP {code}"),
             Error::Refused(why) | Error::Unplayable(why) => f.write_str(why),
             Error::Parse(what) => write!(f, "YouTube's answer was not understood ({what})"),

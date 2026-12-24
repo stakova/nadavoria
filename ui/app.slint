@@ -42,7 +42,7 @@ component NavItem inherits Rectangle {
             height: root.beside ? root.height : 16px;
             text: root.text;
             color: root.ink;
-            font-size: root.beside ? Theme.text-size : 11px;
+            font-size: root.beside ? Theme.text-size : Theme.tiny-size;
             font-weight: 600;
             horizontal-alignment: root.beside ? left : center;
             vertical-alignment: center;
@@ -138,13 +138,20 @@ export component AppWindow inherits Window {
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
             reject
         }
+        // The title bar has the colour of the upper left corner, all along.
+        Rectangle {
+            y: 0;
+            height: 96px;
+            background: @linear-gradient(180deg, Theme.background, Theme.background.with-alpha(0));
+        }
         Rail { x: 0; y: 0; width: Theme.sidebar-width; height: root.height; }
         content := Content {
             x: Theme.sidebar-width;
             y: 0;
             width: root.width - self.x;
-            height: root.height;
+            height: player.y + player.height / 2;
             clip: true;
+            landed: art.landed;
         }
         player := PlayBar {
             x: 12px;
@@ -158,6 +165,8 @@ export component AppWindow inherits Window {
             property <bool> open: content.open;
             property <float> way: self.open ? 1 : 0;
             animate way { duration: Theme.flight; easing: cubic-bezier(0.3, 0, 0.1, 1); }
+            // 1 once it lies on the page, for what waits for it there.
+            property <float> landed: clamp((self.way - 0.85) / 0.15, 0, 1);
             property <length> slot-y: player.y + (player.height - player.slot-side) / 2;
             function mix(a: length, b: length) -> length { a + (b - a) * self.way }
             x: self.mix(player.x + player.slot, content.x + content.margin);
@@ -169,15 +178,22 @@ export component AppWindow inherits Window {
             background: Theme.raised;
             drop-shadow-blur: 40px;
             drop-shadow-offset-y: 18px;
-            drop-shadow-color: black.with-alpha(self.way == 1 ? 0.42 : 0);
-            animate drop-shadow-color { duration: Theme.place; }
-            // Two sizes of it: a small one drawn from a large one looks torn.
+            drop-shadow-color: Theme.shadow.transparentize(1 - self.landed);
+            // Three sizes of it: a small one drawn from a large one looks torn.
+            property <float> near: 0.35;
             Cover {
                 width: 100%;
                 height: 100%;
                 ask: content.side;
                 url: Now.thumb;
-                visible: art.way > 0;
+                visible: art.way > art.near;
+            }
+            Cover {
+                width: 100%;
+                height: 100%;
+                ask: 160px;
+                url: Now.thumb;
+                visible: art.way > 0 && art.way <= art.near;
             }
             Cover {
                 width: 100%;
@@ -223,7 +239,7 @@ export component AppWindow inherits Window {
             background: Theme.raised;
             drop-shadow-blur: 24px;
             drop-shadow-offset-y: 8px;
-            drop-shadow-color: #00000060;
+            drop-shadow-color: Theme.shadow;
             HorizontalLayout {
                 padding-left: 20px;
                 padding-right: 8px;

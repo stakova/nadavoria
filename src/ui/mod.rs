@@ -537,12 +537,12 @@ impl Ui {
         l.set_background_end(c(t.background_end));
         l.set_surface(c(t.surface));
         l.set_raised(c(t.raised));
-        l.set_line(c(t.line));
         l.set_text(c(t.text));
         l.set_dim(c(t.dim));
         l.set_accent(c(t.accent));
         l.set_on_accent(c(t.on_accent));
         l.set_error(c(t.error));
+        l.set_shadow(c(t.shadow));
         shell::title_bar(self.window.window(), t.background, t.text);
     }
 
@@ -666,7 +666,7 @@ impl Ui {
         self.show_page();
         spawn(ask, move |ui, r| {
             if let Err(e) = &r {
-                log::line(&format!("page not loaded: {e}"));
+                log::line(&format!("page not loaded: {e:?}"));
             }
             if ui.views.borrow_mut().finish(ticket, r) {
                 ui.show_page();
@@ -1161,7 +1161,7 @@ impl Ui {
                         all.push((id, l));
                     }
                     Err(e) => {
-                        log::line(&format!("no lyrics: {e}"));
+                        log::line(&format!("no lyrics: {e:?}"));
                         if shows {
                             ui.show_words(None, &format!("The lyrics could not be loaded. {e}"), true);
                         }

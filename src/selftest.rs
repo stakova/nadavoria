@@ -31,7 +31,7 @@ pub fn run(ids: &[String]) -> bool {
             Ok(Resolved::Live { .. }) => println!("{id}: live"),
             Err(e) => {
                 ok = false;
-                println!("{id}: RESOLVE FAILED: {e}");
+                println!("{id}: RESOLVE FAILED: {e:?}");
             }
         }
     }
