@@ -21,4 +21,4 @@ Files:
   bot check, error, live manifest, captions list.
 - `timedtext-json3.json` — caption events for the captions fallback.
 - `ytdlp-omv.json` — a minimal yt-dlp JSON answer (one `webm/opus` format).
-- `themes/*.theme` — three of the app's own themes, packed by `scripts/pack.py`.
+- `themes/*.theme` — three themes, built by `tools/build.py` of the repository `nadavoria-themes`.
