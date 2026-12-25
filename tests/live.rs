@@ -9,8 +9,8 @@ use nadavoria::{
     fallback::YtDlp,
     formats::Quality,
     innertube::InnerTube,
-    model::Track,
-    model::{CardKind, Filter},
+    lyrics,
+    model::{CardKind, Filter, Item, Track},
     net::{Http, Origins},
     resolver::{Resolved, Resolver},
 };
@@ -40,6 +40,20 @@ fn searches_and_opens_an_album() {
     let album = c.open(CardKind::Album, "MPREb_FhFNL0RYk0k").unwrap();
     assert!(!album.title.is_empty() && album.tracks.iter().all(|t| !t.title.is_empty() && t.duration_s > 0));
     assert!(!c.home().unwrap().is_empty());
+}
+
+#[test]
+fn lyrics_begin_when_the_singer_does() {
+    let Some(yt) = live() else { return };
+    let c = Catalog::new(yt.clone(), Arc::new(SignedOut));
+    // LRCLIB alone has these late, or with several lines in one.
+    for (song, from, lines) in [("Feast o,Tuan", 34, 40), ("Dewa 19 Kangen", 14, 30)] {
+        let found = c.search(song, Filter::Songs).unwrap();
+        let Some(Item::Track(t)) = found.first() else { panic!("no {song}") };
+        let l = lyrics::fetch(&yt, t).unwrap().unwrap();
+        let first = l.lines.iter().find(|l| !l.text.is_empty()).unwrap().at_ms / 1000;
+        assert!(l.synced && first.abs_diff(from) <= 1 && l.lines.len() >= lines, "{song}: {} at {first} s", l.source);
+    }
 }
 
 #[test]

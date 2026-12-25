@@ -520,6 +520,11 @@ impl Ui {
             ui.mist();
         });
         on!(on_float, |ui| ui.float());
+        on!(on_open_credit, |ui, page| {
+            if page.starts_with(lyrics::UNISON) {
+                ui.start("explorer.exe", Ok(page.as_str().into()));
+            }
+        });
         on!(on_shift_lyrics, |ui, by| ui.shift_lyrics((by * 1000.0).round() as i32));
         on!(on_dismiss, |ui| ui.app.player.dismiss());
         on!(on_sign_in, |ui| {
@@ -1439,7 +1444,11 @@ impl Ui {
 
     /// Finds the lyrics of the track that plays, once somebody looks.
     fn load_words(self: &Rc<Self>) {
-        let t = self.app.player.snapshot().track.unwrap_or_default();
+        let now = self.app.player.snapshot();
+        let mut t = now.track.unwrap_or_default();
+        if t.duration_s == 0 {
+            t.duration_s = now.duration_s as u32;
+        }
         *self.words_of.borrow_mut() = t.video_id.clone();
         if t.video_id.is_empty() {
             return self.show_words(None, "Play a track to see its lyrics.", false);
@@ -1495,6 +1504,10 @@ impl Ui {
         w.set_lines(ModelRc::new(VecModel::from(lines)));
         w.set_synced(synced.is_some());
         w.set_source(l.map_or("", |l| l.source).into());
+        w.set_page(l.and_then(|l| l.page.as_deref()).unwrap_or_default().into());
+        let (by, page) = l.and_then(|l| l.by.as_ref()).map_or(("", ""), |c| (&c.name, &c.url));
+        w.set_by(by.into());
+        w.set_by_page(page.into());
         w.set_note(if l.is_some() { "" } else { note }.into());
         w.set_can_retry(retry);
         w.set_shift(self.shift_ms() as f32 / 1000.0);

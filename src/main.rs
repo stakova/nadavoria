@@ -5,14 +5,14 @@ use std::{sync::Arc, time::Duration};
 use nadavoria::{
     account::Account,
     cache::Cache,
-    catalog::Catalog,
+    catalog::{Catalog, SignedOut},
     engine::{Cmd, Engine, Event, Sound, cpal_output},
     error::{Error, Result},
     fallback::YtDlp,
     formats::Quality,
     innertube::InnerTube,
-    log,
-    model::Track,
+    log, lyrics,
+    model::{Filter, Item, Track},
     net::{Http, Origins, usable_proxy},
     player::Player,
     resolver::Resolver,
@@ -56,6 +56,28 @@ fn play(id: &str, volume: f32) -> bool {
     run().inspect_err(|e| println!("{e}")).is_ok()
 }
 
+/// Finds a song and prints its lyrics, with where they are from.
+fn lyrics(song: &str) -> bool {
+    let run = || -> Result<bool> {
+        let yt = Arc::new(InnerTube::new(Http::new(None)?, Origins::default()));
+        let found = Catalog::new(yt.clone(), Arc::new(SignedOut)).search(song, Filter::Songs)?;
+        let Some(t) = found.iter().find_map(|i| if let Item::Track(t) = i { Some(t) } else { None }) else {
+            return Ok(false);
+        };
+        println!("{} - {} ({} s, {})", t.artist, t.title, t.duration_s, t.video_id);
+        let Some(l) = lyrics::fetch(&yt, t)? else { return Ok(false) };
+        println!("{}, timed: {}, by: {}", l.source, l.synced, l.by.map_or("-".into(), |c| c.name));
+        for l in l.lines {
+            println!("{:>8} {}", l.at_ms, l.text);
+        }
+        Ok(true)
+    };
+    run().unwrap_or_else(|e| {
+        println!("{e}");
+        false
+    })
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--selftest") {
@@ -66,6 +88,10 @@ fn main() {
         let volume = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(1.0);
         attach_console();
         std::process::exit(if args.get(1).is_some_and(|id| play(id, volume)) { 0 } else { 1 });
+    }
+    if args.first().map(String::as_str) == Some("--lyrics") {
+        attach_console();
+        std::process::exit(if lyrics(&args[1..].join(" ")) { 0 } else { 1 });
     }
     if args.first().map(String::as_str) == Some("--sign-in") {
         std::process::exit(if signin::window().is_ok() { 0 } else { 1 });

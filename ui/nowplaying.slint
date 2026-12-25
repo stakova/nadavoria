@@ -34,6 +34,39 @@ global Glide {
     }
 }
 
+// Words that lead to a page.
+component Credit inherits Text {
+    in property <string> page;
+    color: touch.has-hover ? Theme.text : Theme.dim;
+    font-size: Theme.small-size;
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => { Backend.open-credit(root.page); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Backend.open-credit(root.page); }
+    }
+}
+
+// Where the lyrics are from.
+component Source inherits HorizontalLayout {
+    alignment: start;
+    spacing: 4px;
+    if Words.page == "": Text {
+        text: "Lyrics: " + Words.source;
+        color: Theme.dim;
+        font-size: Theme.small-size;
+    }
+    if Words.page != "": Credit {
+        text: "Lyrics from " + Words.source;
+        page: Words.page;
+    }
+    if Words.by != "": Credit {
+        text: "by " + Words.by;
+        page: Words.by-page;
+    }
+}
+
 component SungLine inherits Rectangle {
     in property <WordLine> line;
     in property <bool> on;
@@ -182,13 +215,7 @@ component SungView inherits Rectangle {
             }
             if Words.source != "": Rectangle {
                 height: 40px;
-                Text {
-                    x: 0;
-                    y: 10px - root.place;
-                    text: "Lyrics: " + Words.source;
-                    color: Theme.dim;
-                    font-size: Theme.small-size;
-                }
+                Source { x: 0; y: 10px - root.place; }
             }
         }
     }
@@ -213,11 +240,7 @@ component WordsView inherits Scroll {
             wrap: word-wrap;
             accessible-role: text;
         }
-        if Words.source != "": Text {
-            text: "Lyrics: " + Words.source;
-            color: Theme.dim;
-            font-size: Theme.small-size;
-        }
+        if Words.source != "": Source { }
     }
 }
 

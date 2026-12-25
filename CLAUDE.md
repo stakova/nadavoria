@@ -21,6 +21,7 @@ constants from memory.
 ```
 src/                      the app; one module per concern, listed in the plan's File Structure
 ui/*.slint                the interface; its look is in DESIGN.md
+src/lyrics.rs             who is asked for lyrics, and in which order; lyrics/ttml.rs reads them
 src/signin.rs             the sign-in window (WebView2), run as `nadavoria --sign-in`
 src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the window
 TESTDATA/                 synthetic test fixtures and test tones (no real media URLs)
@@ -46,6 +47,7 @@ cargo test                                      # offline
 cargo clippy --all-targets -- -D warnings
 NADAVORIA_LIVE=1 cargo test --test live         # against YouTube
 cargo run --release -- --selftest               # resolver matrix: run first when something breaks
+cargo run --release -- --lyrics Tulus Diri      # the lyrics it finds, and where
 cargo run --release                             # the app
 ```
 
@@ -95,3 +97,5 @@ both are gitignored. Run with it set if the user keeps one outside the project, 
    says which index it uses in `ytcfg.SESSION_INDEX`. History pings go to the selected index only.
    A stored cookie YouTube no longer accepts shows `sessionValid: false` in `/api/auth/status` —
    re-paste rather than debugging history.
+9. Lyrics go through the ladder in `src/lyrics.rs` (spec §3.12). A source that is not keyed to the video
+   must prove it is of the same recording. Unison's credit line stays.

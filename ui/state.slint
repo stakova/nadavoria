@@ -134,6 +134,10 @@ export global Words {
     // By how many seconds they come later than written.
     in property <float> shift;
     in property <string> source;
+    // Their page, and who wrote them down with a page of theirs, where the source asks for that.
+    in property <string> page;
+    in property <string> by;
+    in property <string> by-page;
     // Why there are none.
     in property <string> note;
     in property <bool> can-retry;
@@ -193,6 +197,7 @@ export global Backend {
     callback repeat();
     // Moves the lyrics of this track by so many seconds; 0 puts them back.
     callback shift-lyrics(float);
+    callback open-credit(string);
     callback dismiss();
     // Opens or closes the small window with the lyrics.
     callback float();

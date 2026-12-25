@@ -302,6 +302,28 @@ all history → YouTube History → Turn on). Re-check after enabling.
 while signed in (a signed-in player request returns fewer streams). Only catalog calls and the
 history ping carry the session.
 
+### 3.12 Lyrics sources (`src/lyrics.rs`)
+
+Asked in this order; the first that has words wins. All without an account, as `Nadavoria/<version>`,
+and with 6 s for each of the first four. 401 (not in its cache), 404 and 429 mean "ask the next one".
+
+| # | Source | Request | Taken when |
+|---|---|---|---|
+| 1 | Unison | `unison.betterlyrics.org/lyrics?v=<videoId>` | it has the video; TTML, LRC or plain |
+| 2 | Better Lyrics (Apple TTML) | `api.betterlyrics.org/getLyrics?s=&a=&al=&d=` | `<body dur>` is within 2 s of the track |
+| 3 | Better Lyrics (QQ's QRC) | `api.betterlyrics.org/qq/getLyrics?s=&a=&al=&d=` | `[ti:]` names the same song, not a live version |
+| 4 | LRCLIB | `lrclib.net/api/search`, then `/api/get` when none is as long | within 2 s; the sheets vote on the first line's time |
+| 5 | YouTube captions | player answer, `fmt=json3` | people wrote them (not `kind=asr`) |
+| 6 | YouTube Music's tab | `next` -> `browse` of `MPLY…` (WEB_REMIX) | plain words, no times |
+
+- `SaveTime` in QRC is no length: it is a date for some songs. Better Lyrics' `/kugou/getLyrics` is not
+  used: it gave another song for the "Yellow" video, and its answer does not name the song.
+- Unison's licence is for people, for projects that are not sold, and for open-source apps; from
+  7 February 2027 it wants "Lyrics from Unison" and the submitter's name, both linked. Take it out of
+  `LADDER` before selling the app or publishing it without its source.
+- Never send a cookie to a lyrics host, and never call Unison's write endpoints.
+- `nadavoria --lyrics <artist and song>` prints what is found.
+
 ---
 
 ## 4. Target architecture
