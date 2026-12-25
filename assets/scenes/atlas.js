@@ -281,20 +281,20 @@ THEMES.push({
     shine([116,119].map(q=>`M${X-q} 300a${q} ${q} 0 1 0 ${2*q} 0a${q} ${q} 0 1 0 ${-2*q} 0Z`).join(''),.75);
 
     // ---- The constellations: [x, y, magnitude], lines by index, begin and end in the song ----
-    // What changes, in n steps from one value to another.
-    const items=[],steps=(e,name,a,b,n=5,from=0,to=1)=>{let was;items.push(t=>{const v=+lerp(from,to,Math.round(part(t,a,b)*n)/n).toFixed(2);if(v!==was)e.setAttribute(name,was=v)})};
+    // What changes from one value to another.
+    const items=[],moves=(e,name,a,b,from=0,to=1)=>{let was;items.push(t=>{const v=+lerp(from,to,part(t,a,b)).toFixed(3);if(v!==was)e.setAttribute(name,was=v)})};
     const lit=el('g',{},sky);
     function group(stars,lines,a,b,w=1){
       const born=stars.map((_,i)=>a+(b-a)*i/stars.length),step=(b-a)/stars.length;
       P(stars.map(([x,y,m])=>star(x,y,m*.75,m>6?6:4,.32)).join(''),{fill:ink(.75,SKY),stroke:'none'},sky).after(lit);
       lines.forEach(([i,j,thin])=>{const p=stars[i],q=stars[j],l=Math.hypot(q[0]-p[0],q[1]-p[1]),ga=(p[2]+.5)/l,gb=(q[2]+.5)/l,s=Math.max(born[i],born[j]);
-        steps(P(seg([lerp(p[0],q[0],ga),lerp(p[1],q[1],ga)],[lerp(p[0],q[0],1-gb),lerp(p[1],q[1],1-gb)]),{stroke:thin?gold(.75,SKY):GOLD,'stroke-width':thin?.9*w:1.4*w,pathLength:1,'stroke-dasharray':'1 2'},lit),'stroke-dashoffset',s,s+step*1.3,8,1,0)});
+        moves(P(seg([lerp(p[0],q[0],ga),lerp(p[1],q[1],ga)],[lerp(p[0],q[0],1-gb),lerp(p[1],q[1],1-gb)]),{stroke:thin?gold(.75,SKY):GOLD,'stroke-width':thin?.9*w:1.4*w,pathLength:1,'stroke-dasharray':'1 2'},lit),'stroke-dashoffset',s,s+step*1.3,1,0)});
       stars.forEach(([x,y,m],i)=>{
         const e=el('g',{},lit);
         el('circle',{cx:x,cy:y,r:m*.62,fill:SKY,stroke:'none'},e);
         P(star(x,y,m*1.25,m>6?8:4,.26),{fill:GOLD,stroke:'none'},e);P(star(x,y,m*.72,m>6?8:4,.4,Math.PI/(m>6?8:4)),{fill:'#fff3cf',stroke:'none'},e);
         if(m>5)el('circle',{cx:x,cy:y,r:m*1.5,fill:'none',stroke:gold(.8,SKY),'stroke-width':.6},e);
-        steps(e,'opacity',born[i],born[i]+step*.9)})}
+        moves(e,'opacity',born[i],born[i]+step*.9)})}
     const at0=p=>[p[0]+X,p[1]+Y,p[2]];
     group([[58,45,11],[25,25,6],[23,71,6],[-20,86,6],[-40,179,8],[0,164,8],[70,96,5],[43,150,5],[0,223,6],[-43,150,5],[-70,96,5],[-55,40,6],[-73,4,5],[73,4,5]].map(at0),
       [[0,1],[1,2],[0,2],[2,3],[3,4],[4,5],[5,2],[0,6,1],[6,7,1],[7,8,1],[8,9,1],[9,10,1],[10,11,1],[11,12,1],[11,1,1],[0,13,1]],.01,.3);
@@ -308,14 +308,14 @@ THEMES.push({
     // Names, set along with their figures' stars, with some clear sky about them.
     names.forEach(([n,x,y,s,a,b])=>{
       const d=write(n,s,flat(x,y),s*.34,.2),o={'stroke-linecap':'round','stroke-linejoin':'round'};P(d,{...o,stroke:SKY,'stroke-width':4.5},lit);
-      steps(P(d,{...o,'stroke-width':s/8.5},lit),'opacity',a,b,5,.5,1)});
+      moves(P(d,{...o,'stroke-width':s/8.5},lit),'opacity',a,b,5,.5,1)});
     // The figures come one after another, and the Lyre last.
-    [sct,crb,del,aql,dra,cyg,lyr].forEach((e,i)=>steps(e,'opacity',.752+i*.0335,.752+(i+1)*.0335,8,.1,1));
-    glory.forEach(e=>steps(e,'opacity',.975,1));
-    months.forEach((e,i)=>steps(e,'opacity',i/12,(i+1)/12));
+    [sct,crb,del,aql,dra,cyg,lyr].forEach((e,i)=>moves(e,'opacity',.752+i*.0335,.752+(i+1)*.0335,8,.1,1));
+    glory.forEach(e=>moves(e,'opacity',.975,1));
+    months.forEach((e,i)=>moves(e,'opacity',i/12,(i+1)/12));
 
     // ---- The way of the song on the rim, in pieces so that each step is small, and the moon that travels it ----
-    for(let i=0;i<24;i++)steps(P(`M${pt(at(i/24*TAU-.002,269.5))}A269.5 269.5 0 0 1 ${pt(at((i+1)/24*TAU,269.5))}`,{stroke:GOLD,'stroke-width':5,pathLength:1,'stroke-dasharray':'1 2'}),'stroke-dashoffset',i/24,(i+1)/24,10,1,0);
+    for(let i=0;i<24;i++)moves(P(`M${pt(at(i/24*TAU-.002,269.5))}A269.5 269.5 0 0 1 ${pt(at((i+1)/24*TAU,269.5))}`,{stroke:GOLD,'stroke-width':5,pathLength:1,'stroke-dasharray':'1 2'}),'stroke-dashoffset',i/24,(i+1)/24,10,1,0);
     const moon=el('g',{},g);el('circle',{r:12,fill:PAPER,stroke:GOLD,'stroke-width':1},moon);el('circle',{r:9,fill:'#26336a',stroke:'#fff3cf','stroke-width':.8},moon);const face=el('path',{fill:'#fff3cf'},moon);
 
     // ---- Corner roundels: sun, moon, phases, wind rose ----
@@ -334,12 +334,10 @@ THEMES.push({
     q=round(1140,531);for(const z of[23,20.5])el('circle',{r:z,fill:'none',stroke:gold(.8),'stroke-width':.6},q);
     rose(q,TAU/16,24,6,8);rose(q,TAU/8,29,8,4);rose(q,0,37,8.5,4);el('circle',{r:3,fill:DARK,stroke:GOLD},q);
 
-    let was,lune;
     return t=>{
       for(const go of items)go(t);
-      const n=Math.round(t*240)/240,k=Math.round(t*16)/16;
-      if(n!==was)moon.setAttribute('transform',`translate(${pt(at((was=n)*TAU,269.5))})`);
-      if(k!==lune)face.setAttribute('d',phase(9,lune=k))}
+      moon.setAttribute('transform',`translate(${at(t*TAU,269.5).map(v=>v.toFixed(2)).join(' ')})`);
+      face.setAttribute('d',phase(9,t))}
   },
   panel(g){
     const on='#141e42';el('rect',{x:5.5,y:5.5,width:2589,height:77,rx:4,fill:'none',stroke:gold(.32,on),'stroke-width':.7},g);

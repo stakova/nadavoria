@@ -283,6 +283,6 @@ bar(g,w){
   el('path',{d:`M0 0H${w}M0 -9V7M${w} -9V7`+d,stroke:'#82a4c3',fill:'none'},g);
   el('path',{d:`M${w} 0l-9 -2.500v5z`,fill:PALE},g);
   const done=el('path',{stroke:YELLOW,'stroke-width':3},g),tip=el('path',{d:'M0 0l-10 -4.500v9zM-.6 -9H.6V7H-.6Z',fill:YELLOW},g);
-  return t=>{const x=Math.round(w*t*2)/2;done.setAttribute('d',`M0 0H${Math.max(0,x-6)}`);tip.setAttribute('transform',`translate(${x} 0) scale(${Math.min(1,x/10)} 1)`)}
+  return t=>{const x=+(w*t).toFixed(2);done.setAttribute('d',`M0 0H${Math.max(0,x-6)}`);tip.setAttribute('transform',`translate(${x} 0) scale(${Math.min(1,x/10)} 1)`)}
 }
 })})()

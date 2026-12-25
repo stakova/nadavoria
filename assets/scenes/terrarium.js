@@ -16,9 +16,10 @@ function frond(o,g){
   const at=s=>{const q=clamp(s/su)*M,i=Math.min(M-1,q|0),k=q-i;return[X[i]+(X[i+1]-X[i])*k,Y[i]+(Y[i+1]-Y[i])*k,H[i]+(H[i+1]-H[i])*k]};
   const wide=[],coil=B*R*.4,ticks=pen(),ribs=pen();
   for(let i=0;i<=M;i++){const f=i/M;wide.push(Math.max((.7+2.1*(1-f*su/L))*o.k,0)+Math.max(0,coil-1)*smooth((f-.62)/.38))}
-  if(R>4){ // the rolled part, in equal turns of .3 rad
+  // Every pose has the same pieces, some of no size, so that the app can go from one to the next.
+  { // the rolled part, in equal turns of .3 rad
     let rem=R;x=X[M];y=Y[M];h=H[M];
-    for(let i=0;i<40&&rem*B>1;i++){const nx=rem*Math.exp(-B*.3),d=rem-nx;h-=dir*.15;x+=Math.sin(h)*d;y-=Math.cos(h)*d;h-=dir*.15;rem=nx;
+    for(let i=0;i<40;i++){if(rem*B>1){const nx=rem*Math.exp(-B*.3),d=rem-nx;h-=dir*.15;x+=Math.sin(h)*d;y-=Math.cos(h)*d;h-=dir*.15;rem=nx}
       X.push(x);Y.push(y);H.push(h);const w=B*rem*.4;wide.push(w);
       if(i<20){const c=Math.cos(h),s=Math.sin(h),q=-dir;ticks.M(x+c*w*.95*q,y+s*w*.95*q);ticks.l(x-c*w*.25*q+s*w*.4,y-s*w*.25*q-c*w*.4)}}
   }
@@ -27,9 +28,9 @@ function frond(o,g){
   stem.z();
   const side=[pen(),pen()];
   for(let i=0;i<o.n;i++){
-    const f=i/o.n,s=(.2+.8*f**.88)*all; if(s>=su-1&&g<1)break;
+    const f=i/o.n,s=(.2+.8*f**.88)*all; out=g<1?clamp((su-1-s)/8):1;
     const open=smooth((su-s)/(.36*L)+part(g,.7,1)), e=(.5+.5*smooth((f+.06)/.3))*(1-f)**.72+.035;
-    const env=o.W*e, len=env*(.1+.9*open), wd=Math.min(env*.17,5.6*o.k)*(.45+.55*open)+.5, n=len<9?1:len<22?2:3;
+    const env=o.W*e, len=env*(.1+.9*open)*out, wd=(Math.min(env*.17,5.6*o.k)*(.45+.55*open)+.5)*out, n=env<9?1:env<22?2:3;
     const [px,py,ph]=at(s);
     for(const q of[-1,1]){
       const k=q==dir?1:.86, ln=len*k, an=ph+q*(.35+.82*open*(1-f*.35)), c=Math.cos(an),sn=Math.sin(an),p=side[q<0?0:1];
@@ -38,7 +39,7 @@ function frond(o,g){
       p.M(...pt(0,0));
       for(let j=1;j<=n;j++){const u=ln*j/n,w=wd*(1-(j-.5)/n)**.6;p.q(...pt(u-ln*.45/n,w*1.75),...pt(u,j==n?0:w*.6))}
       for(let j=n-1;j>=0;j--){const u=ln*j/n,w=wd*(1-(j+.5)/n)**.6;p.q(...pt(u+ln*.55/n,-w*1.75),...pt(u,j?-w*.6:0))}
-      if(ln>7){ribs.M(...pt(0,0));ribs.l(...pt(ln*.8,0))}
+      if(env*k>7){ribs.M(...pt(0,0));ribs.l(...pt(ln*.8,0))}
     }
   }
   return{l:side[dir<0?0:1].d,r:side[dir<0?1:0].d,ribs:ribs.d,stem:stem.d,ticks:ticks.d,at,su};
@@ -246,19 +247,18 @@ THEMES.push({
     path(`M${CX-105} 134Q${CX} 152 ${CX+105} 134V141Q${CX} 159 ${CX-105} 141Z`,grad('wire',[[0,'#8d6a2c'],[.28,'#e2c27a'],[.5,'#c49a4a'],[1,'#85612a']],across(755,965)),g);line(`M${CX-100} 136.500Q${CX} 154 ${CX+60} 146`,'#f3dfa6',1.200,g);
 
     const set=(e,k,v)=>{if(e[k]!==v){e[k]=v;e.setAttribute(k=='tf'?'transform':k=='of'?'stroke-dashoffset':'opacity',v)}};
-    const few=(v,n)=>Math.round(v*n)/n; let fb=-1;
+    let fb=-1;
     return t=>{
-      const now=Math.round(t*STEPS);
-      // The fronds take turns: each has every fourth step.
-      ferns.forEach((f,i)=>{const u=part((now-(now-i%4+4)%4)/STEPS,f.from,f.to),v=f.g0+(1-f.g0)*(.6*u+.4*smooth(u));if(v===f.last)return;f.last=v;
+      const slow=Math.floor(t*240+1e-6)/240;
+      ferns.forEach((f,i)=>{const u=part(slow,f.from,f.to),v=f.g0+(1-f.g0)*(.6*u+.4*smooth(u));if(v===f.last)return;f.last=v;
         const d=frond(f.o,v);for(const k in f.p)f.p[k].setAttribute('d',d[k])});
-      roots.forEach((e,i)=>set(e,'of',few(1-part(t,i*.06,.5+i*.07),14)));
-      stalks.forEach(([e,h,a])=>set(e,'tf',`translate(0 ${r1((1-few(smooth(part(t,a,a+.16)),10))*(h+6))})`));
-      set(baby,'tf',`translate(0 ${32-32*few(smooth(part(t,.3,.55)),16)})`);
-      set(flower,'tf',`translate(0 ${r1(62-62*few(smooth(part(t,.56,.8)),20))})`);
-      const b=few(smooth(part(t,.82,.97)),12);if(b!==fb){fb=b;bloom(b);eye.setAttribute('opacity',b)}
-      dew.forEach((l,i)=>l.forEach(e=>set(e,'op',few(part(t,.8+i*.045,.86+i*.045),4))));
-      haze.forEach((l,i)=>l.forEach(e=>set(e,'op',few(part(t,.3+i*.2,.46+i*.2),4)*.8)));
+      roots.forEach((e,i)=>set(e,'of',1-part(t,i*.06,.5+i*.07)));
+      stalks.forEach(([e,h,a])=>set(e,'tf',`translate(0 ${(1-smooth(part(t,a,a+.16)))*(h+6)})`));
+      set(baby,'tf',`translate(0 ${32-32*smooth(part(t,.3,.55))})`);
+      set(flower,'tf',`translate(0 ${62-62*smooth(part(t,.56,.8))})`);
+      const b=smooth(part(slow,.82,.97));if(b!==fb){fb=b;bloom(b);eye.setAttribute('opacity',b)}
+      dew.forEach((l,i)=>l.forEach(e=>set(e,'op',part(t,.8+i*.045,.86+i*.045))));
+      haze.forEach((l,i)=>l.forEach(e=>set(e,'op',part(t,.3+i*.2,.46+i*.2)*.8)));
     };
   },
 
@@ -279,7 +279,7 @@ THEMES.push({
     el('path',{d:stem(0,w),fill:'none',stroke:'#4b7539','stroke-width':3.200,'stroke-linecap':'round','clip-path':'url(#terrarium-bar)'},g);
     let c='M0 0',px=0,py=0,h=Math.PI/2,rem=40;for(let i=0;i<34;i++){const k=rem*Math.exp(-B*.36);h-=.36;px+=Math.sin(h)*(rem-k);py-=Math.cos(h)*(rem-k);rem=k;c+='L'+P(px,py)}
     const tip=el('g',{},g);el('path',{d:c,fill:'none',stroke:'#f8f9f1','stroke-width':6,'stroke-linecap':'round','stroke-linejoin':'round'},tip);el('path',{d:c,fill:'none',stroke:'#9a4526','stroke-width':2.600,'stroke-linecap':'round','stroke-linejoin':'round'},tip);
-    return t=>{const x=r1(w*t);cut.setAttribute('width',x+4);tip.setAttribute('transform',`translate(${x} ${r1(y(x))})`);
-      for(const o of leaves){const v=Math.round(smooth((x-o.x)/26)*o.l*8)/8;if(v!==o.v){o.v=v;o.e.setAttribute('transform',`translate(${r1(o.x)} ${r1(o.yy)}) scale(${v})`)}}};
+    return t=>{const x=+(w*t).toFixed(2);cut.setAttribute('width',x+4);tip.setAttribute('transform',`translate(${x} ${y(x).toFixed(2)})`);
+      for(const o of leaves){const v=smooth((x-o.x)/26)*o.l;if(v!==o.v){o.v=v;o.e.setAttribute('transform',`translate(${r1(o.x)} ${r1(o.yy)}) scale(${v})`)}}};
   }
 })})();

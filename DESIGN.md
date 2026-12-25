@@ -341,13 +341,13 @@ Themes with `pixel_art` keep every place and every word, and change the material
 Walker, passing and lights follow the position that is told anyway; no timer runs for them. Panels, the main button, chips and the cover get an `Edge`: 2 px of dark line without its corners, light from above, shade below. Buttons are solid. No blur, no shadows, no colour from covers.
 
 ### Drawn scenes
-Themes without `pixel_art` whose `scene` is `batik`, `papercut`, `blueprint`, `atlas` or `terrarium` have a picture that changes with the song and is complete at its end. Each is drawn by `assets/scenes/<name>.js`, recorded in 240 steps by `record.py` and painted by `src/ui/scene.rs` at the window's own size.
+Themes without `pixel_art` whose `scene` is `batik`, `papercut`, `blueprint`, `atlas` or `terrarium` have a picture that changes with the song and is complete at its end. Each is drawn by `assets/scenes/<name>.js`, recorded by `record.py` as the few points between which each shape goes evenly, and painted by `src/ui/scene.rs` at the window's own size.
 
 - **Place:** a column at the right, at most 45 % of what the sidebar leaves; the words keep to the left of it. Under 380 px the column goes, and only the ground stays.
 - **Ground:** under words it stays within a breath of `background`, at every step. A test holds it there.
 - **Size:** the picture lies in a box of 670 x 604 and goes on above and below it, so that no window shows an end.
 - **Line and player:** the progress line is a small picture in the scene's material, and the player has an ornament from its two ends. Both are quiet; the times and buttons are the app's own.
-- **Pace:** it changes with the position only. There is no timer, and nothing moves while the song is paused. A step should change little: large areas at most every fifth step.
+- **Pace:** it changes with the position only, evenly and never in steps, and nothing moves while the song is paused, the window is minimised or motion is reduced (then it goes on in few steps). While it plays, a clock brings it on 15 times a second, 20 while something travels fast. Large areas must change slowly: what does is painted once in four seconds and faded over, and only small shapes may travel, since they are painted each time.
 - **Colour:** the scene's colours are its own. The mist and the cover's colours stay away; the floating lyrics keep their usual look, in the theme's colours.
 
 ### Lyrics

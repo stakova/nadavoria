@@ -50,7 +50,7 @@ THEMES.push({
       (lift<.6?[[7,.13],[16,.08]]:[[5,.13],[13,.09],[26,.055]]).forEach(([w,o],i)=>P(s,d,0,{fill:'none',stroke:'#1c0f33','stroke-width':n(w*lift),'stroke-linejoin':'round',opacity:o,transform:`translate(${n((1.3+1.3*i)*lift)} ${n((1.3+1.3*i)*lift)})`}));
       P(s,d,k);ink(P(s,d,0,{fill:'none','stroke-width':1.5,'stroke-linejoin':'round',opacity:edge}),'edge','stroke');return s};
     // Shapes that appear together, each up to its own opacity.
-    const lights=(p,list)=>{const es=list.map(([d,fill,o])=>[el('path',{d,fill,'fill-opacity':0},p),o]);return v=>es.forEach(([e,o])=>e.setAttribute('fill-opacity',+(Math.round(v*10)/10*o).toFixed(3)))};
+    const lights=(p,list)=>{const es=list.map(([d,fill,o])=>[el('path',{d,fill,'fill-opacity':0},p),o]);return v=>es.forEach(([e,o])=>e.setAttribute('fill-opacity',+(v*o).toFixed(3)))};
     const disc=(x,y,r)=>`M${x-r} ${y}a${r} ${r} 0 1 1 ${2*r} 0a${r} ${r} 0 1 1 ${-2*r} 0Z`;
 
     // Sky: seven sheets, each cut lower; three of them are for tall windows
@@ -183,21 +183,20 @@ THEMES.push({
     let fib='';for(let i=0;i<700;i++){const x=R()*1120-600,y=R()*2400-900,a=R()*6.3,l=5+R()*9;fib+=`M${n(x)} ${n(y)}q${n(l*Math.cos(a+.5))} ${n(l*Math.sin(a+.5))} ${n(2*l*Math.cos(a))} ${n(2*l*Math.sin(a))}`}
     P(g,fib,0,{fill:'none',stroke:'#8a5a3c','stroke-width':.7,opacity:.1});
 
-    const move=(e,x,y)=>e.setAttribute('transform',`translate(${Math.round(x*2)/2} ${Math.round(y*2)/2})`);
+    const move=(e,x,y)=>e.setAttribute('transform',`translate(${x.toFixed(2)} ${y.toFixed(2)})`);
     const ease=v=>1-(1-v)**3;
     return t=>{
-      // Whatever is large changes together, 48 times in the song; what is small moves in between.
-      const step=Math.floor(t*48+1e-6),s=step/48,v=s*4,i=Math.min(3,Math.floor(v)),f=v-i;
+      const v=t*4,i=Math.min(3,Math.floor(v)),f=v-i;
       // Halfway from blue to orange lies grey: light sheets take a detour by way of rose.
       const rose=i==2?f*(1-f)*4:0;
       for(const[e,a,c]of inks){const m=c[i].map((q,j)=>q+(c[i+1][j]-q)*f),k=rose*(m[0]+m[1]+m[2])/560;e.setAttribute(a,`rgb(${m.map((q,j)=>Math.min(255,Math.round(q+k*[27,-3,11][j])))})`)}
-      pins.forEach((p,i)=>p(part(s,.72+i*.07,.84+i*.07)));
-      const l=part(s,.72,.82);lamp(l);beam(l);reflect(l);lantern(l);
-      swell.forEach((e,i)=>move(e,2.5*Math.sin(step*.7+i*1.7),0));
-      high.forEach((c,i)=>move(c,(s-.5)*[90,-70,110,-60,80,-90][i],0));
+      pins.forEach((p,i)=>p(part(t,.72+i*.07,.84+i*.07)));
+      const l=part(t,.72,.82);lamp(l);beam(l);reflect(l);lantern(l);
+      swell.forEach((e,i)=>move(e,2.5*Math.sin(t*33.6+i*1.7),0));
+      high.forEach((c,i)=>move(c,(t-.5)*[90,-70,110,-60,80,-90][i],0));
       const u=t/.86*Math.PI;move(sun,678+384*Math.min(1,t/.86),t>.86?328+100*part(t,.86,.98):328-222*Math.sin(u));
-      clouds.forEach((c,i)=>move(c,Math.round((t-.5)*[70,-90,120][i]),0));
-      move(gulls,Math.round(t*90),Math.round(-t*30));fly(part(t,.04,.14)*(1-part(t,.6,.7)));
+      clouds.forEach((c,i)=>move(c,(t-.5)*[70,-90,120][i],0));
+      move(gulls,t*90,-t*30);fly(part(t,.04,.14)*(1-part(t,.6,.7)));
       hung.forEach(([h,a,y])=>move(h,0,-y*(1-ease(part(t,a,a+.1)))));
       rounds.forEach(([i,r])=>r(part(t,.66+i*.07,.72+i*.07)));
       move(bo,674+316*t,545+1.6*Math.sin(t*75));
@@ -214,5 +213,5 @@ THEMES.push({
     const c=el('rect',{x:0,y:-20,height:32},el('clipPath',{id:'papercut-bar'},el('defs',{},g)));
     el('path',{d,fill:'#d9c0ac'},g);el('path',{d,fill:'#a5321f','clip-path':'url(#papercut-bar)'},g);
     const b=el('g',{},g),s=el('g',{transform:'scale(.27)'},b);boat(s,'#a5321f','#7d2118','#35253d','#8a6a78');
-    return t=>{const x=Math.round(w*t*2)/2;c.setAttribute('width',x);b.setAttribute('transform',`translate(${x} 0)`)}}
+    return t=>{const x=+(w*t).toFixed(2);c.setAttribute('width',x);b.setAttribute('transform',`translate(${x} 0)`)}}
 })})()

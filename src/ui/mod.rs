@@ -76,6 +76,10 @@ const TOLD: Duration = Duration::from_secs(3);
 
 /// How often the lyrics move on while somebody looks.
 const BEAT: Duration = Duration::from_millis(100);
+/// How often a drawn scene is brought to where the song is: most of what moves goes a pixel in this time.
+const PACE: Duration = Duration::from_millis(66);
+/// While something goes further.
+const HURRY: Duration = Duration::from_millis(50);
 /// The player tells its position 4 times a second; in between it is worked out, but not for longer.
 const TRUST_S: f64 = 0.5;
 
@@ -175,8 +179,13 @@ struct Ui {
     staged: RefCell<Option<scene::Shown>>,
     tiles: Rc<VecModel<Tile>>,
     painting: Cell<bool>,
+    /// The next piece of it, once made.
+    ahead: RefCell<Option<Arc<scene::Span>>>,
+    making: Cell<bool>,
     /// The last progress line, for it is asked for more often than it changes.
-    bar: RefCell<((u16, u32, i32), slint::Image)>,
+    bar: RefCell<((u32, u32, i32), slint::Image)>,
+    /// Moves a drawn scene on while something plays.
+    pace: Timer,
     /// Until the window has painted and may be seen.
     reveal: Timer,
     save: Timer,
@@ -227,6 +236,11 @@ pub fn player_changed() {
             WAITING.store(false, Relaxed);
         }
     }
+}
+
+/// The progress line moves by half a pixel.
+fn bar_step(at: f32, width: u32) -> u32 {
+    (at * width as f32 * 2.0) as u32
 }
 
 /// Downloads a track, and tells the window how far it is until it is there.
@@ -314,7 +328,10 @@ pub fn run(app: Arc<App>) -> Result<()> {
         staged: RefCell::default(),
         tiles,
         painting: Cell::default(),
+        ahead: RefCell::default(),
+        making: Cell::default(),
         bar: RefCell::default(),
+        pace: Timer::default(),
         reveal: Timer::default(),
         save: Timer::default(),
         release: RefCell::default(),
@@ -558,7 +575,7 @@ impl Ui {
             let Some(ui) = me.upgrade() else { return Default::default() };
             let Some(scene) = ui.dress.borrow().scene.clone() else { return Default::default() };
             let width = (width * ui.window.window().scale_factor()).round();
-            let of = (scene::step_of(at), width as u32, worn);
+            let of = (bar_step(at, width as u32), width as u32, worn);
             let mut last = ui.bar.borrow_mut();
             if last.0 != of {
                 *last = (of, scene.bar(at, width));
@@ -723,6 +740,7 @@ impl Ui {
         look.set_drawn(self.dress.borrow().scene.is_some());
         look.set_worn(look.get_worn().wrapping_add(1));
         self.staged.take();
+        self.ahead.take();
         self.tiles.set_vec(vec![]);
         self.paint();
         let stage = self.dress.borrow().stage.clone();
@@ -1699,9 +1717,6 @@ impl Ui {
 
     /// Keeps the lyrics moving between two reports of the player, as long as there is a point.
     fn keep_beat(self: &Rc<Self>, s: &Snapshot) {
-        if self.told.get().0 != s.position_s {
-            self.told.set((s.position_s, Instant::now()));
-        }
         let looks = self.wants_words();
         if !(looks && s.playing && !s.buffering && !self.parts.borrow().is_empty()) {
             self.beat.stop();
@@ -1770,6 +1785,40 @@ impl Ui {
         });
     }
 
+    /// Where the song is now: the player tells it a few times a second only.
+    fn heard(&self, s: &Snapshot) -> f64 {
+        let (at, when) = self.told.get();
+        if s.playing && !s.buffering && at == s.position_s {
+            return at + when.elapsed().as_secs_f64().min(TRUST_S);
+        }
+        s.position_s
+    }
+
+    /// Moves a drawn scene and its progress line on, as long as they can be seen and something plays.
+    fn keep_pace(self: &Rc<Self>, s: &Snapshot) {
+        let moves = s.playing
+            && !s.buffering
+            && !self.hidden.get()
+            && self.dress.borrow().scene.is_some()
+            && !Look::get(&self.window).get_still();
+        if !moves {
+            return self.pace.stop();
+        }
+        if !self.pace.running() {
+            let me = Rc::downgrade(self);
+            self.pace.start(TimerMode::Repeated, PACE, move || {
+                let Some(ui) = me.upgrade().filter(|ui| !ui.window.window().is_minimized()) else { return };
+                let s = ui.app.player.snapshot();
+                // The progress line, too, but only where that can be seen.
+                let (at, (step, width, _)) = (ui.heard(&s), ui.bar.borrow().0);
+                if s.duration_s > 0.0 && step != bar_step((at / s.duration_s) as f32, width) {
+                    Now::get(&ui.window).set_position(at as f32);
+                }
+                ui.paint();
+            });
+        }
+    }
+
     /// Brings a drawn scene to where the song is. One picture at a time is under way.
     fn paint(self: &Rc<Self>) {
         let (scene, ground) = {
@@ -1782,50 +1831,81 @@ impl Ui {
             return;
         }
         let s = self.app.player.snapshot();
-        let step = if s.duration_s > 0.0 { scene::step_of((s.position_s / s.duration_s) as f32) } else { 0 };
-        let before = {
-            let mut now = self.staged.borrow_mut();
-            // Another scene or another size has all of it painted.
-            let same = now.take_if(|n| Arc::ptr_eq(&n.scene, &scene) && n.view == view);
-            if same.as_ref().is_some_and(|n| n.step == step) {
-                *now = same;
-                return;
-            }
-            same.map(|n| n.marks)
-        };
+        let at = if s.duration_s > 0.0 { (self.heard(&s) / s.duration_s) as f32 } else { 0.0 };
+        let mut now = scene::moment(at);
+        if Look::get(&self.window).get_still() {
+            now = (now / 16.0).floor() * 16.0;
+        }
+        // Another scene or another size has all of it painted.
+        let shown = self.staged.borrow_mut().take_if(|n| n.is(&scene, &view));
+        if shown.as_ref().is_some_and(|n| n.is_at(now)) {
+            *self.staged.borrow_mut() = shown;
+            return;
+        }
+        let next = shown.as_ref().and_then(|s| self.ahead.borrow_mut().take_if(|n| s.follows(n)));
         self.painting.set(true);
         let worn = Look::get(&self.window).get_worn();
         spawn(
-            move || {
-                let all = before.is_none();
-                let (painted, marks) = scene.paint(&view, step, ground, before.as_deref());
-                (painted, all, scene::Shown { scene, view, step, marks })
+            move || match shown {
+                Some(mut s) => {
+                    let changed = s.go(now, next.clone());
+                    // Not yet needed.
+                    let next = next.filter(|n| s.follows(n));
+                    (s, Some(changed), next)
+                }
+                None => (scene::Shown::new(scene, view, ground, now), None, None),
             },
-            move |ui, (painted, all, shown)| {
+            move |ui, (shown, changed, next)| {
                 ui.painting.set(false);
                 // Another theme, or this one edited, has all painted anew.
                 if Look::get(&ui.window).get_worn() == worn {
-                    let places = shown.view.tiles();
-                    let tile = |(i, p): scene::Painted| {
+                    let places = view.tiles();
+                    let tile = |i: usize| {
                         let (x, y, w, h) = places[i];
-                        let picture = slint::Image::from_rgb8(p);
-                        (i, Tile { x: x as i32, y: y as i32, width: w as i32, height: h as i32, picture })
+                        let picture = slint::Image::from_rgb8(shown.tiles[i].clone());
+                        Tile { x: x as i32, y: y as i32, width: w as i32, height: h as i32, picture }
                     };
-                    let painted = painted.into_iter().map(tile);
-                    if all {
-                        ui.tiles.set_vec(painted.map(|t| t.1).collect::<Vec<_>>());
-                    } else {
-                        painted.for_each(|(i, t)| ui.tiles.set_row_data(i, t));
+                    match changed {
+                        Some(c) => c.into_iter().for_each(|i| ui.tiles.set_row_data(i, tile(i))),
+                        None => ui.tiles.set_vec((0..shown.tiles.len()).map(tile).collect::<Vec<_>>()),
                     }
+                    let pace = if shown.hurries { HURRY } else { PACE };
+                    if ui.pace.running() && ui.pace.interval() != pace {
+                        ui.pace.set_interval(pace);
+                    }
+                    ui.make_ahead(&shown, next);
                     *ui.staged.borrow_mut() = Some(shown);
+                    if ui.view.get() == view {
+                        return;
+                    }
                 }
                 ui.paint();
             },
         );
     }
 
+    /// Has the next piece of a drawn scene made while there is time.
+    fn make_ahead(&self, shown: &scene::Shown, next: Option<Arc<scene::Span>>) {
+        let there = next.is_some();
+        *self.ahead.borrow_mut() = next;
+        if there || self.making.get() {
+            return;
+        }
+        if let Some(make) = shown.next() {
+            self.making.set(true);
+            spawn(make, |ui, next| {
+                ui.making.set(false);
+                *ui.ahead.borrow_mut() = Some(next);
+            });
+        }
+    }
+
     fn show_player(self: &Rc<Self>) {
         let s = self.app.player.snapshot();
+        if self.told.get().0 != s.position_s {
+            self.told.set((s.position_s, Instant::now()));
+        }
+        self.keep_pace(&s);
         self.paint();
         self.show_outside(&s);
         // Soon after a change, and now and then for the position.

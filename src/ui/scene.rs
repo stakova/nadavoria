@@ -1,8 +1,11 @@
 //! Scenes that change with the song. `assets/scenes/record.py` records each from its drawing: shapes, and
-//! at which of 240 steps what of them changes. Here they are painted at the window's size, in tiles, and
-//! of these again only the ones in which something changed.
+//! where they are at some of 3840 moments. Between two of these they go evenly from one to the next. Here
+//! they are painted at the window's size, in tiles, and as little of that as possible: every few seconds a
+//! picture of how it will look is made, and what changes slowly fades from one to the next. Only what
+//! moves so far that this would show is painted again and again, between what lies under it and over it.
 
 use std::{
+    borrow::Cow,
     hash::{DefaultHasher, Hash, Hasher},
     sync::Arc,
 };
@@ -16,9 +19,13 @@ use tiny_skia::{
 
 use crate::theme::Rgba;
 
-/// Into so many steps a recording divides the song.
-pub const STEPS: u16 = 240;
-const TILE: u32 = 256;
+/// Into so many moments a recording divides the song.
+const MOMENTS: f32 = 3840.0;
+/// From one picture of the slow changes to the next, about four seconds.
+const SPAN: f32 = 64.0;
+/// What goes further than this in that time, in units of the scene, is painted as it moves.
+const FAST: f32 = 2.2;
+const TILE: u32 = 128;
 /// The picture's part of a scene lies at its right end: 670 x 604 of 1200, which `column` pixels show.
 const WIDE: f32 = 1200.0;
 const PART: f32 = 670.0;
@@ -27,7 +34,7 @@ const HIGH: f32 = 604.0;
 const BAR: f32 = 440.0;
 const PANEL: f32 = 2600.0;
 
-/// What stays, or what changes at some steps.
+/// What stays, or what is there at some moments.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Track<T> {
@@ -35,17 +42,103 @@ enum Track<T> {
     Always(T),
 }
 
-impl<T> Track<T> {
-    fn at(&self, step: u16) -> Option<&T> {
-        match self {
-            Track::Always(v) => Some(v),
-            Track::Keyed { t, v } => v.get(t.partition_point(|s| *s <= step).checked_sub(1)?)?.as_ref(),
-        }
+/// What can be on its way from one value to another.
+trait Way: Clone {
+    /// How many times the change can be seen, or nothing if no way leads from one to the other.
+    fn far(&self, _to: &Self) -> Option<f32> {
+        None
+    }
+    fn mix(&self, _to: &Self, _u: f32) -> Self {
+        self.clone()
     }
 }
 
-fn at<T>(track: &Option<Track<T>>, step: u16) -> Option<&T> {
-    track.as_ref()?.at(step)
+/// Half a pixel, or this much of what else is told in numbers, cannot be seen in what moves.
+const SMALL: f32 = 0.5;
+
+fn mix(a: f32, b: f32, u: f32) -> f32 {
+    a + (b - a) * u
+}
+
+impl Way for u8 {}
+impl Way for usize {}
+impl Way for String {}
+
+impl Way for f32 {
+    fn far(&self, to: &f32) -> Option<f32> {
+        // Widths, lengths, and what goes from 0 to 1.
+        Some((to - self).abs() / if self.max(*to) <= 1.0 { 0.02 } else { SMALL })
+    }
+    fn mix(&self, to: &f32, u: f32) -> f32 {
+        mix(*self, *to, u)
+    }
+}
+
+impl Way for Vec<f32> {
+    fn far(&self, to: &Self) -> Option<f32> {
+        let most = self.iter().zip(to).fold(0.0, |m: f32, (a, b)| m.max((a - b).abs()));
+        (self.len() == to.len()).then_some(most / SMALL)
+    }
+    fn mix(&self, to: &Self, u: f32) -> Self {
+        self.iter().zip(to).map(|(a, b)| mix(*a, *b, u)).collect()
+    }
+}
+
+impl Way for [f32; 6] {
+    fn far(&self, to: &Self) -> Option<f32> {
+        // What turns or grows is some 60 large.
+        let by = |i: usize| (to[i] - self[i]).abs() * if i < 4 { 60.0 } else { 1.0 };
+        Some((0..6).map(by).fold(0.0, f32::max) / SMALL)
+    }
+    fn mix(&self, to: &Self, u: f32) -> Self {
+        std::array::from_fn(|i| mix(self[i], to[i], u))
+    }
+}
+
+impl<T: Way> Track<T> {
+    /// With `rests` it moves only as soon as that can be seen.
+    fn at(&self, now: f32, rests: bool) -> Option<Cow<'_, T>> {
+        let (t, v) = match self {
+            Track::Always(v) => return Some(Cow::Borrowed(v)),
+            Track::Keyed { t, v } => (t, v),
+        };
+        let i = t.partition_point(|s| *s as f32 <= now).checked_sub(1)?;
+        let a = v.get(i)?.as_ref()?;
+        let Some((b, far)) = v.get(i + 1).and_then(Option::as_ref).and_then(|b| Some((b, a.far(b)?))) else {
+            return Some(Cow::Borrowed(a));
+        };
+        let (from, long) = (t[i] as f32, (t[i + 1] - t[i]) as f32);
+        // At times that suit all others: halves of halves of SPAN.
+        let rest = (long / far).log2().floor().exp2().min(SPAN);
+        let now = if rests && rest > 0.0 { (now / rest).floor() * rest } else { now };
+        let u = (now - from).max(0.0) / long;
+        Some(if u > 0.0 { Cow::Owned(a.mix(b, u)) } else { Cow::Borrowed(a) })
+    }
+
+    /// How far it goes in that time; endlessly far where it comes or goes at once.
+    fn way(&self, from: f32, to: f32) -> f32 {
+        let Track::Keyed { t, v } = self else { return 0.0 };
+        let first = t.partition_point(|s| *s as f32 <= from).saturating_sub(1);
+        let pairs = t.windows(2).zip(v.windows(2)).skip(first).take_while(|(t, _)| (t[0] as f32) < to);
+        pairs
+            .map(|(t, v)| {
+                let (a, b) = (t[0] as f32, t[1] as f32);
+                match v[0].as_ref().zip(v[1].as_ref()).and_then(|(a, b)| a.far(b)) {
+                    Some(far) => far * SMALL * (b.min(to) - a.max(from)) / (b - a),
+                    None if b <= to && (v[0].is_some() || v[1].is_some()) => f32::INFINITY,
+                    None => 0.0,
+                }
+            })
+            .sum()
+    }
+}
+
+fn at<T: Way>(track: &Option<Track<T>>, now: f32) -> Option<Cow<'_, T>> {
+    track.as_ref()?.at(now, true)
+}
+
+fn way<T: Way>(track: &Option<Track<T>>, (from, to): (f32, f32)) -> f32 {
+    track.as_ref().map_or(0.0, |t| t.way(from, to))
 }
 
 /// One shape, or a group with `k`. The names are those of the recording.
@@ -70,7 +163,42 @@ struct Node {
     off: Option<Track<f32>>,
 }
 
+impl Node {
+    /// Whether it may have to be painted for itself first. The same at all times.
+    fn layer(&self) -> bool {
+        self.c.is_some() || self.o.is_some() && (!self.k.is_empty() || self.f.is_some() && self.s.is_some())
+    }
+
+    /// Whether it is as good to clip each of its parts, so that not all have to be painted for one.
+    fn loose(&self) -> bool {
+        self.c.is_some() && self.o.is_none() && !self.k.is_empty()
+    }
+
+    /// Says of each shape whether it moves fast in that time, and which it can only be painted with.
+    fn stir(&self, time: (f32, f32), above: f32, inside: bool, out: &mut Vec<(bool, Shapes)>) {
+        let moves = above + way(&self.m, time) + way(&self.hide, time);
+        let (first, layer) = (out.len(), self.layer());
+        if self.k.is_empty() {
+            let own = way(&self.d, time) + way(&self.off, time) + way(&self.dash, time);
+            out.push((moves + own > FAST, (first, first)));
+        }
+        for k in &self.k {
+            let first = out.len();
+            k.stir(time, moves, inside || layer, out);
+            if self.loose() && !inside && out.len() > first {
+                let all = (first, out.len() - 1);
+                out[first..].iter_mut().for_each(|o| o.1 = all);
+            }
+        }
+        if layer && !self.loose() && !inside && out.len() > first {
+            let all = (first, out.len() - 1);
+            out[first..].iter_mut().for_each(|o| o.1 = all);
+        }
+    }
+}
+
 /// `None` where there is nothing to see.
+#[derive(Clone)]
 struct Outline(Option<Path>);
 
 impl<'de> Deserialize<'de> for Outline {
@@ -92,12 +220,59 @@ impl<'de> Deserialize<'de> for Outline {
     }
 }
 
-#[derive(Deserialize, Hash)]
+impl Way for Outline {
+    fn far(&self, to: &Self) -> Option<f32> {
+        let (a, b) = (self.0.as_ref()?, to.0.as_ref()?);
+        let by = |(a, b): (&Point, &Point)| (a.x - b.x).abs().max((a.y - b.y).abs());
+        (a.verbs() == b.verbs()).then(|| a.points().iter().zip(b.points()).map(by).fold(0.0, f32::max) / SMALL)
+    }
+    fn mix(&self, to: &Self, u: f32) -> Self {
+        let (Some(a), Some(b)) = (&self.0, &to.0) else { return self.clone() };
+        let mut p = PathBuilder::with_capacity(a.len(), a.points().len());
+        let go = |a: Point, b: Point| (mix(a.x, b.x, u), mix(a.y, b.y, u));
+        for both in a.segments().zip(b.segments()) {
+            use tiny_skia::PathSegment::*;
+            match both {
+                (MoveTo(a), MoveTo(b)) => {
+                    let a = go(a, b);
+                    p.move_to(a.0, a.1);
+                }
+                (LineTo(a), LineTo(b)) => {
+                    let a = go(a, b);
+                    p.line_to(a.0, a.1);
+                }
+                (QuadTo(a, c), QuadTo(b, d)) => {
+                    let (a, c) = (go(a, b), go(c, d));
+                    p.quad_to(a.0, a.1, c.0, c.1);
+                }
+                (CubicTo(a, c, e), CubicTo(b, d, f)) => {
+                    let (a, c, e) = (go(a, b), go(c, d), go(e, f));
+                    p.cubic_to(a.0, a.1, c.0, c.1, e.0, e.1);
+                }
+                _ => p.close(),
+            }
+        }
+        Outline(p.finish())
+    }
+}
+
+#[derive(Deserialize, Hash, Clone)]
 #[serde(untagged)]
 enum Ink {
     /// By its number.
     Gradient(usize),
     Flat(#[serde(deserialize_with = "flat")] Rgba),
+}
+
+impl Way for Ink {
+    fn far(&self, to: &Self) -> Option<f32> {
+        let (Ink::Flat(a), Ink::Flat(b)) = (self, to) else { return None };
+        Some(a.iter().zip(b).fold(0, |m, (a, b)| m.max(a.abs_diff(*b))) as f32 / 3.0)
+    }
+    fn mix(&self, to: &Self, u: f32) -> Self {
+        let (Ink::Flat(a), Ink::Flat(b)) = (self, to) else { return self.clone() };
+        Ink::Flat(std::array::from_fn(|i| mix(a[i] as f32, b[i] as f32, u).round() as u8))
+    }
 }
 
 fn flat<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
@@ -156,85 +331,160 @@ fn meet(a: &Bounds, b: &Bounds) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
+fn area(b: &Bounds) -> f32 {
+    (b[2] - b[0]) * (b[3] - b[1])
+}
+
+/// Joins what overlaps, or lies so near that one piece is less work than two.
+fn apart(all: impl Iterator<Item = Bounds>) -> Vec<Bounds> {
+    let mut out: Vec<Bounds> = vec![];
+    for mut b in all.filter(|b| b[0] < b[2] && b[1] < b[3]) {
+        while let Some((i, both)) = out.iter().enumerate().find_map(|(i, o)| {
+            let both = [b[0].min(o[0]), b[1].min(o[1]), b[2].max(o[2]), b[3].max(o[3])];
+            (area(&both) <= area(&b) + area(o) + 1000.0).then_some((i, both))
+        }) {
+            out.swap_remove(i);
+            b = both;
+        }
+        out.push(b);
+    }
+    out
+}
+
 /// What a shape looked like and where, to find out what changed.
-pub type Mark = (u64, Bounds);
+type Mark = (u64, Bounds);
+/// From the first shape to the last; none lies between two of them that are not in it.
+type Shapes = (usize, usize);
 
 enum Op<'a> {
     Enter { clip: Option<(&'a [Node], Transform)>, opacity: f32 },
     Leave,
-    Draw { node: &'a Node, path: &'a Path, m: Transform, opacity: f32, bounds: Bounds },
+    Draw { node: &'a Node, path: Cow<'a, Outline>, m: Transform, opacity: f32, bounds: Bounds },
 }
 
-/// A scene at one step, laid out for one view.
+/// A scene at one moment, laid out for one view.
 struct Frame<'a> {
     scene: &'a Scene,
-    step: u16,
+    now: f32,
+    /// The time by which it has its colours.
+    tint: f32,
     ops: Vec<Op<'a>>,
     marks: Vec<Mark>,
+    /// What can only be painted together: which shapes, and up to which of `ops`.
+    units: Vec<(Shapes, usize)>,
+    deep: usize,
 }
 
-fn row(m: Option<&[f32; 6]>) -> Transform {
+fn row(m: Option<Cow<[f32; 6]>>) -> Transform {
     m.map_or(Transform::identity(), |m| Transform::from_row(m[0], m[1], m[2], m[3], m[4], m[5]))
 }
 
+fn hash_outline(o: Option<&Cow<Outline>>, h: &mut DefaultHasher) {
+    match o {
+        Some(Cow::Borrowed(o)) => std::ptr::from_ref(*o).hash(h),
+        Some(Cow::Owned(Outline(Some(p)))) => {
+            p.points().iter().for_each(|p| (p.x.to_bits(), p.y.to_bits()).hash(h));
+        }
+        _ => {}
+    }
+}
+
 impl<'a> Frame<'a> {
-    fn new(scene: &'a Scene, root: &'a Node, step: u16, view: Transform) -> Self {
-        let mut f = Frame { scene, step, ops: vec![], marks: vec![] };
+    fn new(scene: &'a Scene, root: &'a Node, (now, tint): (f32, f32), view: Transform) -> Self {
+        let mut f = Frame { scene, now, tint, ops: vec![], marks: vec![], units: vec![], deep: 0 };
         f.walk(root, view, 0, true);
         f
     }
 
     fn walk(&mut self, n: &'a Node, m: Transform, above: u64, shown: bool) {
-        let step = self.step;
-        let shown = shown && at(&n.hide, step).is_none();
+        let now = self.now;
+        let shown = shown && at(&n.hide, now).is_none();
         if !shown {
-            // Every shape has its mark, so that the marks of two steps lie side by side.
+            // Every shape has its mark, so that the marks of two moments lie side by side.
             if n.k.is_empty() {
                 self.marks.push((0, NOWHERE));
             }
             return n.k.iter().for_each(|k| self.walk(k, m, above, false));
         }
-        let m = m.pre_concat(row(at(&n.m, step)));
-        let opacity = at(&n.o, step).copied().unwrap_or(1.0);
-        let clip = at(&n.c, step).and_then(|c| self.scene.clips.get(*c));
+        let m = m.pre_concat(row(at(&n.m, now)));
+        let tint = |t: &'a Option<Track<Ink>>| t.as_ref()?.at(self.tint, false);
+        let opacity = n.o.as_ref().and_then(|o| o.at(self.tint, false)).map_or(1.0, |o| *o);
+        let clip = at(&n.c, now).and_then(|c| self.scene.clips.get(*c));
         let mut h = DefaultHasher::new();
         let floats = |h: &mut DefaultHasher, f: &[f32]| f.iter().for_each(|f| f.to_bits().hash(h));
         above.hash(&mut h);
         floats(&mut h, &[m.sx, m.ky, m.kx, m.sy, m.tx, m.ty, opacity]);
         for c in clip.into_iter().flatten() {
-            at(&c.d, step).map(std::ptr::from_ref).hash(&mut h);
-            floats(&mut h, at(&c.m, step).map_or(&[], |m| m));
+            hash_outline(at(&c.d, now).as_ref(), &mut h);
+            floats(&mut h, at(&c.m, now).as_deref().map_or(&[], |m| m));
         }
-        let (fill, stroke) = (at(&n.f, step), at(&n.s, step));
+        let (fill, stroke) = (tint(&n.f), tint(&n.s));
         // Two paints over each other fade as one.
-        let layer = clip.is_some() || opacity < 1.0 && (!n.k.is_empty() || fill.is_some() && stroke.is_some());
-        if layer {
-            self.ops.push(Op::Enter { clip: clip.map(|c| (c.as_slice(), m)), opacity });
+        let layer = n.layer();
+        let clip = clip.map(|c| (c.as_slice(), m));
+        if n.loose() {
+            let here = h.finish();
+            for k in &n.k {
+                let first = self.enter(clip, 1.0);
+                self.walk(k, m, here, true);
+                self.leave(first);
+            }
+            return;
         }
+        let first = if layer { self.enter(clip, opacity) } else { self.marks.len() };
         if n.k.is_empty() {
-            let outline = at(&n.d, step);
-            let path = outline.and_then(|o| o.0.as_ref()).filter(|_| opacity > 0.0);
-            let bounds = path.and_then(|p| p.bounds().transform(m)).map_or(NOWHERE, |b| {
-                let w = at(&n.w, step).map_or(0.0, |w| w * m.get_scale().0.max(m.get_scale().1));
-                // A mitre reaches out further than half the line.
-                let more = 1.0 + w * if at(&n.join, step).is_none() && stroke.is_some() { 2.0 } else { 0.71 };
-                [b.left() - more, b.top() - more, b.right() + more, b.bottom() + more]
-            });
-            outline.map(std::ptr::from_ref).hash(&mut h);
-            (fill, stroke, at(&n.e, step)).hash(&mut h);
-            floats(&mut h, &[at(&n.w, step), at(&n.off, step)].map(|f| f.copied().unwrap_or(0.0)));
-            floats(&mut h, at(&n.dash, step).map_or(&[], |d| d));
+            let outline = at(&n.d, now);
+            hash_outline(outline.as_ref(), &mut h);
+            let clear = |ink: &Option<Cow<Ink>>| ink.as_ref().is_none_or(|i| matches!(**i, Ink::Flat([_, _, _, 0])));
+            let path = outline.filter(|o| o.0.is_some() && opacity > 0.0 && !(clear(&fill) && clear(&stroke)));
+            let bounds =
+                path.as_ref().and_then(|o| o.0.as_ref()).and_then(|p| p.bounds().transform(m)).map_or(NOWHERE, |b| {
+                    let w = at(&n.w, now).map_or(0.0, |w| *w * m.get_scale().0.max(m.get_scale().1));
+                    // A mitre reaches out further than half the line.
+                    let more = 1.0 + w * if at(&n.join, now).is_none() && stroke.is_some() { 2.0 } else { 0.71 };
+                    [b.left() - more, b.top() - more, b.right() + more, b.bottom() + more]
+                });
+            (fill, stroke, at(&n.e, now)).hash(&mut h);
+            floats(&mut h, &[at(&n.w, now), at(&n.off, now)].map(|f| f.map_or(0.0, |f| *f)));
+            floats(&mut h, at(&n.dash, now).as_deref().map_or(&[], |d| d));
             self.marks.push((h.finish(), bounds));
             if let Some(path) = path {
                 self.ops.push(Op::Draw { node: n, path, m, opacity: if layer { 1.0 } else { opacity }, bounds });
+                if self.deep == 0 {
+                    self.units.push(((first, first), self.ops.len()));
+                }
             }
         } else {
             let here = h.finish();
             n.k.iter().for_each(|k| self.walk(k, m, here, true));
         }
         if layer {
-            self.ops.push(Op::Leave);
+            self.leave(first);
         }
+    }
+
+    fn enter(&mut self, clip: Option<(&'a [Node], Transform)>, opacity: f32) -> usize {
+        self.deep += 1;
+        self.ops.push(Op::Enter { clip, opacity });
+        self.marks.len()
+    }
+
+    fn leave(&mut self, first: usize) {
+        self.ops.push(Op::Leave);
+        self.deep -= 1;
+        if self.deep == 0 && self.marks.len() > first {
+            self.units.push(((first, self.marks.len() - 1), self.ops.len()));
+        }
+    }
+
+    /// What paints the shapes from `from` up to, not including, `to`.
+    fn part(&self, from: usize, to: usize) -> &[Op<'a>] {
+        let until = |shape: usize| {
+            let n = self.units.partition_point(|u| u.0.0 < shape);
+            n.checked_sub(1).map_or(0, |n| self.units[n].1)
+        };
+        let from = until(from);
+        &self.ops[from..until(to).max(from)]
     }
 
     fn paint(&self, ink: &Ink, opacity: f32) -> Option<Paint<'static>> {
@@ -248,7 +498,7 @@ impl<'a> Frame<'a> {
             Ink::Gradient(i) => {
                 let g = self.scene.gradients.get(*i)?;
                 let stops = g.stops.iter().map(|s| GradientStop::new(s.0, color(&s.1))).collect();
-                let m = row(Some(&g.m));
+                let m = row(Some(Cow::Borrowed(&g.m)));
                 match *g.at {
                     [x1, y1, x2, y2] => {
                         LinearGradient::new(Point::from_xy(x1, y1), Point::from_xy(x2, y2), stops, SpreadMode::Pad, m)?
@@ -266,33 +516,40 @@ impl<'a> Frame<'a> {
 
     fn mask(&self, shapes: &[Node], m: Transform, (w, h): (u32, u32)) -> Option<Mask> {
         let mut mask = Mask::new(w, h)?;
-        for s in shapes.iter().filter(|s| at(&s.hide, self.step).is_none()) {
-            if let Some(p) = at(&s.d, self.step).and_then(|o| o.0.as_ref()) {
-                mask.fill_path(p, self.rule(s), true, m.pre_concat(row(at(&s.m, self.step))));
+        for s in shapes.iter().filter(|s| at(&s.hide, self.now).is_none()) {
+            if let Some(p) = at(&s.d, self.now).as_ref().and_then(|o| o.0.as_ref()) {
+                mask.fill_path(p, self.rule(s), true, m.pre_concat(row(at(&s.m, self.now))));
             }
         }
         Some(mask)
     }
 
     fn rule(&self, n: &Node) -> FillRule {
-        if at(&n.e, self.step).is_some() { FillRule::EvenOdd } else { FillRule::Winding }
+        if at(&n.e, self.now).is_some() { FillRule::EvenOdd } else { FillRule::Winding }
     }
 
-    /// Paints over `base` what of the frame lies there; `base` has its upper left corner at `x`, `y`.
-    fn draw(&self, base: Pixmap, x: f32, y: f32) -> Option<Pixmap> {
+    /// Paints over `base` what of `ops` lies there; `base` has its upper left corner at `x`, `y`.
+    fn draw(&self, base: Pixmap, x: f32, y: f32, ops: &[Op]) -> Option<Pixmap> {
         let (w, h) = (base.width(), base.height());
         let here = [x, y, x + w as f32, y + h as f32];
-        let step = self.step;
+        let now = self.now;
         // The picture, and what will be laid over it as one; each with its clip.
         let mut layers = vec![(base, 1.0)];
         let mut clips: Vec<Option<Mask>> = vec![None];
-        for (i, op) in self.ops.iter().enumerate() {
+        // The parts of a group come one after the other with the same clip.
+        let mut last: Option<(&[Node], Transform, Mask)> = None;
+        for (i, op) in ops.iter().enumerate() {
             match op {
                 Op::Enter { clip, opacity } => {
                     let mut mask = match clip {
-                        Some((shapes, m)) if self.seen(i, &here) => {
-                            Some(self.mask(shapes, m.post_translate(-x, -y), (w, h))?)
-                        }
+                        Some((shapes, m)) if Self::seen(&ops[i..], &here) => match &last {
+                            Some(l) if std::ptr::eq(l.0, *shapes) && l.1 == *m => Some(l.2.clone()),
+                            _ => {
+                                let mask = self.mask(shapes, m.post_translate(-x, -y), (w, h))?;
+                                last = Some((shapes, *m, mask.clone()));
+                                Some(mask)
+                            }
+                        },
                         _ => None,
                     };
                     if let Some(outer) = clips.last()? {
@@ -306,7 +563,7 @@ impl<'a> Frame<'a> {
                     }
                     clips.push(mask);
                     // An empty one stands for a layer that nothing lies in, or that needs none.
-                    let size = if *opacity < 1.0 && self.seen(i, &here) { (w, h) } else { (1, 1) };
+                    let size = if *opacity < 1.0 && Self::seen(&ops[i..], &here) { (w, h) } else { (1, 1) };
                     layers.push((Pixmap::new(size.0, size.1)?, *opacity));
                 }
                 Op::Leave => {
@@ -320,27 +577,31 @@ impl<'a> Frame<'a> {
                 }
                 Op::Draw { node: n, path, m, opacity, bounds } if meet(bounds, &here) => {
                     let (m, clip) = (m.post_translate(-x, -y), clips.last()?.as_ref());
-                    let to = Self::top(&mut layers, w)?;
-                    if let Some(p) = at(&n.f, step).and_then(|f| self.paint(f, *opacity)) {
+                    let (to, Some(path)) = (Self::top(&mut layers, w)?, &path.0) else { continue };
+                    if let Some(p) =
+                        n.f.as_ref().and_then(|f| f.at(self.tint, false)).and_then(|f| self.paint(&f, *opacity))
+                    {
                         to.fill_path(path, &p, self.rule(n), m, clip);
                     }
-                    if let Some(p) = at(&n.s, step).and_then(|s| self.paint(s, *opacity)) {
-                        let named = |t| at(t, step).map_or("", |s: &String| s);
-                        let dash = at(&n.dash, step);
+                    if let Some(p) =
+                        n.s.as_ref().and_then(|s| s.at(self.tint, false)).and_then(|s| self.paint(&s, *opacity))
+                    {
+                        let named = |t| at(t, now).map_or_else(String::new, |s: Cow<_>| String::clone(&s));
+                        let dash = at(&n.dash, now);
                         let stroke = Stroke {
-                            width: at(&n.w, step).copied().unwrap_or(1.0),
-                            line_cap: match named(&n.cap) {
+                            width: at(&n.w, now).map_or(1.0, |w| *w),
+                            line_cap: match named(&n.cap).as_str() {
                                 "round" => LineCap::Round,
                                 "square" => LineCap::Square,
                                 _ => LineCap::Butt,
                             },
-                            line_join: match named(&n.join) {
+                            line_join: match named(&n.join).as_str() {
                                 "round" => LineJoin::Round,
                                 "bevel" => LineJoin::Bevel,
                                 _ => LineJoin::Miter,
                             },
                             dash: dash
-                                .and_then(|d| StrokeDash::new(d.clone(), at(&n.off, step).copied().unwrap_or(0.0))),
+                                .and_then(|d| StrokeDash::new(d.into_owned(), at(&n.off, now).map_or(0.0, |o| *o))),
                             ..Stroke::default()
                         };
                         to.stroke_path(path, &p, &stroke, m, clip);
@@ -358,10 +619,14 @@ impl<'a> Frame<'a> {
         Some(&mut layers[real].0)
     }
 
-    /// Whether something of the group that begins at `from` lies here.
-    fn seen(&self, from: usize, here: &Bounds) -> bool {
+    fn seen_any(ops: &[Op], here: &Bounds) -> bool {
+        ops.iter().any(|o| matches!(o, Op::Draw { bounds, .. } if meet(bounds, here)))
+    }
+
+    /// Whether something of the group that `ops` begins with lies here.
+    fn seen(ops: &[Op], here: &Bounds) -> bool {
         let mut deep = 0;
-        for op in &self.ops[from..] {
+        for op in ops {
             match op {
                 Op::Enter { .. } => deep += 1,
                 Op::Leave => deep -= 1,
@@ -375,9 +640,6 @@ impl<'a> Frame<'a> {
         false
     }
 }
-
-/// A tile by its number, painted.
-pub type Painted = (usize, SharedPixelBuffer<Rgb8Pixel>);
 
 impl Scene {
     pub fn load(name: &str) -> Option<Scene> {
@@ -395,45 +657,13 @@ impl Scene {
             .ok()
     }
 
-    /// Paints the tiles that differ from `before`, or all; and says how everything looks now.
-    pub fn paint(&self, view: &View, step: u16, ground: Rgba, before: Option<&[Mark]>) -> (Vec<Painted>, Vec<Mark>) {
-        let frame = Frame::new(self, &self.scene, step, view.transform());
-        let changed: Option<Vec<Bounds>> = before.map(|b| {
-            let pairs = b.iter().zip(&frame.marks).filter(|(a, b)| a.0 != b.0);
-            pairs.flat_map(|(a, b)| [a.1, b.1]).collect()
-        });
-        let mut tiles: Vec<_> = view.tiles().into_iter().enumerate().collect();
-        if let Some(c) = changed {
-            tiles.retain(|(_, (x, y, w, h))| {
-                let here = [*x as f32, *y as f32, (x + w) as f32, (y + h) as f32];
-                c.iter().any(|c| meet(c, &here))
-            });
-        }
-        let one = |&(i, (x, y, w, h)): &(usize, (u32, u32, u32, u32))| -> Option<Painted> {
-            let mut base = Pixmap::new(w, h)?;
-            base.fill(Color::from_rgba8(ground[0], ground[1], ground[2], 255));
-            let done = frame.draw(base, x as f32, y as f32)?;
-            let mut out = SharedPixelBuffer::<Rgb8Pixel>::new(w, h);
-            for (to, p) in out.make_mut_slice().iter_mut().zip(done.pixels()) {
-                *to = Rgb8Pixel { r: p.red(), g: p.green(), b: p.blue() };
-            }
-            Some((i, out))
-        };
-        // A new window is painted by a few threads; a step has few tiles.
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).min(4);
-        let share = tiles.len().div_ceil(threads).max(4);
-        let painted = std::thread::scope(|s| {
-            let all: Vec<_> =
-                tiles.chunks(share).map(|c| s.spawn(|| c.iter().filter_map(one).collect::<Vec<_>>())).collect();
-            all.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
-        });
-        (painted, frame.marks)
-    }
-
-    fn image(&self, root: &Node, step: u16, (w, h): (u32, u32), parts: &[(Transform, u32, u32)]) -> Option<Pixmap> {
+    fn image(&self, root: &Node, now: f32, (w, h): (u32, u32), parts: &[(Transform, u32, u32)]) -> Option<Pixmap> {
         let mut all = Pixmap::new(w, h)?;
         for (m, from, to) in parts.iter().filter(|p| p.2 > p.1) {
-            let part = Frame::new(self, root, step, *m).draw(Pixmap::new(to - from, h)?, *from as f32, 0.0)?;
+            let part = {
+                let f = Frame::new(self, root, (now, now), *m);
+                f.draw(Pixmap::new(to - from, h)?, *from as f32, 0.0, &f.ops)?
+            };
             all.draw_pixmap(*from as i32, 0, part.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
         Some(all)
@@ -445,7 +675,7 @@ impl Scene {
         let k = width / BAR;
         let size = ((460.0 * k).ceil() as u32, (34.0 * k).ceil() as u32);
         let m = Transform::from_row(k, 0.0, 0.0, k, 10.0 * k, 20.0 * k);
-        to_image(self.image(&self.bar, step_of(at), size, &[(m, 0, size.0)]))
+        to_image(self.image(&self.bar, moment(at), size, &[(m, 0, size.0)]))
     }
 
     /// The ornament of the player: its left half from the left end of the drawing, the other from the right.
@@ -453,7 +683,7 @@ impl Scene {
         let Some(panel) = &self.panel else { return Image::default() };
         let k = Transform::from_scale(scale, scale);
         let right = k.post_translate(width as f32 - PANEL * scale, 0.0);
-        let image = self.image(panel, 0, (width, height), &[(k, 0, width / 2), (right, width / 2, width)]);
+        let image = self.image(panel, 0.0, (width, height), &[(k, 0, width / 2), (right, width / 2, width)]);
         to_image(image.and_then(|mut i| {
             let mut mask = Mask::new(width, height)?;
             mask.fill_path(
@@ -468,8 +698,8 @@ impl Scene {
     }
 }
 
-pub fn step_of(at: f32) -> u16 {
-    (at.clamp(0.0, 1.0) * STEPS as f32).round() as u16
+pub fn moment(at: f32) -> f32 {
+    at.clamp(0.0, 1.0) * MOMENTS
 }
 
 fn round(w: f32, h: f32, r: f32) -> Option<Path> {
@@ -502,12 +732,357 @@ fn to_image(p: Option<Pixmap>) -> Image {
     })
 }
 
+type Picture = SharedPixelBuffer<Rgb8Pixel>;
+
+/// A tile at the begin and at the end of a span, without what moves fast there.
+#[derive(Clone)]
+struct Slab {
+    begin: Picture,
+    end: Picture,
+    /// Which shapes are painted as they move, from the lowest up, and what lies over each of them.
+    fast: Vec<(Shapes, Over)>,
+    /// In how many steps it fades.
+    steps: u32,
+}
+
+/// The begin and the end of it, if there is something.
+type Over = Option<(Arc<Pixmap>, Arc<Pixmap>)>;
+/// So many layers a tile may have; each is a picture to keep and to lay over the others.
+const LAYERS: usize = 4;
+
+/// All that is made ahead for a piece of the song.
+pub struct Span {
+    /// What it was made for.
+    of: (usize, View, Rgba),
+    number: u32,
+    fast: Vec<bool>,
+    slabs: Vec<Slab>,
+}
+
+impl Span {
+    fn number(now: f32) -> u32 {
+        ((now / SPAN) as u32).min((MOMENTS / SPAN) as u32 - 1)
+    }
+
+    /// `before` is the span that ends where this one begins.
+    fn new(scene: &Scene, view: &View, ground: Rgba, number: u32, before: Option<&Span>, threads: usize) -> Span {
+        let time = (number as f32 * SPAN, (number + 1) as f32 * SPAN);
+        let frame = |now: f32| Frame::new(scene, &scene.scene, (now, now), view.transform());
+        let (first, last) = (frame(time.0), frame(time.1));
+        let mut stirred = vec![];
+        scene.scene.stir(time, 0.0, false, &mut stirred);
+        // Where the fast ones come by.
+        let mut paths: Vec<(Shapes, Bounds)> = vec![];
+        if stirred.iter().any(|s| s.0) {
+            let mut was: Vec<Bounds> = first.marks.iter().map(|m| m.1).collect();
+            for i in 1..=8 {
+                let marks = frame(time.0 + SPAN * i as f32 / 8.0).marks;
+                for ((was, m), s) in was.iter_mut().zip(marks).zip(&stirred).filter(|(_, s)| s.0) {
+                    paths.push((s.1, join(was, &m.1)));
+                    *was = m.1;
+                }
+            }
+        }
+        let changed: Vec<(usize, Bounds)> = (0..first.marks.len())
+            .filter(|i| first.marks[*i].0 != last.marks[*i].0)
+            .map(|i| (i, join(&first.marks[i].1, &last.marks[i].1)))
+            .collect();
+        let between = |from: usize, to: usize, here: &Bounds| {
+            [&first, &last].iter().any(|f| Frame::seen_any(f.part(from, to), here))
+        };
+        let slab = |(i, place): (usize, Place)| -> Option<Slab> {
+            let here = bounds(place);
+            let mut fast: Vec<Shapes> = paths.iter().filter(|p| meet(&p.1, &here)).map(|p| p.0).collect();
+            fast.sort_unstable();
+            // Together what nothing lies between, and what would be one layer too many.
+            let mut runs: Vec<Shapes> = vec![];
+            for f in fast {
+                match runs.last_mut() {
+                    Some(r) if f.0 <= r.1 || !between(r.1 + 1, f.0, &here) => r.1 = r.1.max(f.1),
+                    _ => runs.push(f),
+                }
+            }
+            while runs.len() > LAYERS {
+                let near = (1..runs.len()).min_by_key(|i| runs[*i].0 - runs[i - 1].1)?;
+                runs[near - 1].1 = runs.remove(near).1;
+            }
+            let under = |f: &Frame| {
+                let ops = f.part(0, runs.first().map_or(usize::MAX, |r| r.0));
+                Some(picture(&f.draw(ground_of(ground, place.2, place.3)?, here[0], here[1], ops)?))
+            };
+            // What lies over the run of that number, up to the next.
+            let over = |f: &Frame, n: usize| {
+                let ops = f.part(runs[n].1 + 1, runs.get(n + 1).map_or(usize::MAX, |r| r.0));
+                Some(Arc::new(f.draw(Pixmap::new(place.2, place.3)?, here[0], here[1], ops)?))
+            };
+            let changes = |from: usize, to: usize| {
+                changed.iter().any(|(i, b)| (from..to).contains(i) && !stirred[*i].0 && meet(b, &here))
+            };
+            let old = before.and_then(|b| b.slabs.get(i)).filter(|s| s.fast.iter().map(|f| &f.0).eq(&runs));
+            let begin = old.map(|s| s.end.clone()).or_else(|| under(&first))?;
+            let still = !changes(0, runs.first().map_or(usize::MAX, |r| r.0));
+            let end = if still { begin.clone() } else { under(&last)? };
+            let mut fast = vec![];
+            for (n, run) in runs.iter().enumerate() {
+                let (from, to) = (run.1 + 1, runs.get(n + 1).map_or(usize::MAX, |r| r.0));
+                let pair = if between(from, to, &here) {
+                    let a = match old.and_then(|s| s.fast[n].1.as_ref()) {
+                        Some(o) => o.1.clone(),
+                        None => over(&first, n)?,
+                    };
+                    let b = if changes(from, to) { over(&last, n)? } else { a.clone() };
+                    Some((a, b))
+                } else {
+                    None
+                };
+                fast.push((*run, pair));
+            }
+            let most = |a: &[u8], b: &[u8]| {
+                if std::ptr::eq(a, b) { 0 } else { a.iter().zip(b).fold(0, |m, (a, b)| m.max(a.abs_diff(*b))) }
+            };
+            let far = fast.iter().filter_map(|f| f.1.as_ref()).map(|o| most(o.0.data(), o.1.data()));
+            let far = far.fold(most(begin.as_bytes(), end.as_bytes()), u8::max);
+            let steps = match far {
+                0 if runs.iter().any(|r| changes(r.0, r.1 + 1)) => 4,
+                0 => 1,
+                // More work, for all layers are laid over each other each time.
+                far if !runs.is_empty() => (far as u32 / 3).next_power_of_two().clamp(2, 8),
+                far => (far as u32 / 3).next_power_of_two().clamp(2, 16),
+            };
+            Some(Slab { begin, end, fast, steps })
+        };
+        let places: Vec<_> = view.tiles().into_iter().enumerate().collect();
+        let slabs = if threads < 2 {
+            places.into_iter().filter_map(slab).collect()
+        } else {
+            std::thread::scope(|s| {
+                let share = places.len().div_ceil(threads).max(1);
+                let slab = &slab;
+                let all: Vec<_> = places
+                    .chunks(share)
+                    .map(|c| s.spawn(move || c.iter().copied().filter_map(slab).collect::<Vec<_>>()))
+                    .collect();
+                all.into_iter().flat_map(|t| t.join().unwrap_or_default()).collect()
+            })
+        };
+        let of = (std::ptr::from_ref(scene) as usize, *view, ground);
+        Span { of, number, fast: stirred.into_iter().map(|s| s.0).collect(), slabs }
+    }
+}
+
+type Place = (u32, u32, u32, u32);
+
+fn bounds((x, y, w, h): Place) -> Bounds {
+    [x as f32, y as f32, (x + w) as f32, (y + h) as f32]
+}
+
+fn join(a: &Bounds, b: &Bounds) -> Bounds {
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
+}
+
+fn ground_of(c: Rgba, w: u32, h: u32) -> Option<Pixmap> {
+    let mut p = Pixmap::new(w, h)?;
+    p.fill(Color::from_rgba8(c[0], c[1], c[2], 255));
+    Some(p)
+}
+
+fn picture(p: &Pixmap) -> Picture {
+    let mut out = Picture::new(p.width(), p.height());
+    for (to, p) in out.make_mut_slice().iter_mut().zip(p.pixels()) {
+        *to = Rgb8Pixel { r: p.red(), g: p.green(), b: p.blue() };
+    }
+    out
+}
+
 /// What of a scene the window shows.
 pub struct Shown {
-    pub scene: Arc<Scene>,
-    pub view: View,
-    pub step: u16,
-    pub marks: Vec<Mark>,
+    scene: Arc<Scene>,
+    view: View,
+    ground: Rgba,
+    now: f32,
+    span: Arc<Span>,
+    marks: Vec<Mark>,
+    /// The step of each tile, and how it looks.
+    steps: Vec<u32>,
+    pub tiles: Vec<Picture>,
+    /// Whether something goes so far from picture to picture that more of them can be told.
+    pub hurries: bool,
+}
+
+impl Shown {
+    pub fn new(scene: Arc<Scene>, view: View, ground: Rgba, now: f32) -> Shown {
+        let span = Arc::new(Span::new(&scene, &view, ground, Span::number(now), None, threads()));
+        let tiles: Vec<_> = span.slabs.iter().map(|s| s.begin.clone()).collect();
+        let steps = vec![u32::MAX; tiles.len()];
+        let mut s = Shown { scene, view, ground, now: -1.0, span, marks: vec![], steps, tiles, hurries: false };
+        s.go(now, None);
+        s
+    }
+
+    pub fn is(&self, scene: &Arc<Scene>, view: &View) -> bool {
+        Arc::ptr_eq(&self.scene, scene) && self.view == *view
+    }
+
+    pub fn is_at(&self, now: f32) -> bool {
+        self.now == now
+    }
+
+    /// What makes the next span, once that is due.
+    pub fn next(&self) -> Option<impl FnOnce() -> Arc<Span> + Send + use<>> {
+        let number = self.span.number + 1;
+        let due = self.now / SPAN - self.span.number as f32 > 0.4 && number < (MOMENTS / SPAN) as u32;
+        let (scene, view, ground, span) = (self.scene.clone(), self.view, self.ground, self.span.clone());
+        due.then_some(move || Arc::new(Span::new(&scene, &view, ground, number, Some(&span), 1)))
+    }
+
+    /// Whether `next` has made what follows here.
+    pub fn follows(&self, next: &Span) -> bool {
+        next.of == self.span.of && next.number == self.span.number + 1
+    }
+
+    /// Goes on to `now`, and says which tiles changed.
+    pub fn go(&mut self, now: f32, next: Option<Arc<Span>>) -> Vec<usize> {
+        let number = Span::number(now);
+        if number != self.span.number {
+            let old = self.span.clone();
+            self.span = next.filter(|n| n.number == number).unwrap_or_else(|| {
+                let before = Some(&*old).filter(|o| o.number + 1 == number);
+                Arc::new(Span::new(&self.scene, &self.view, self.ground, number, before, threads()))
+            });
+            self.steps.fill(u32::MAX);
+        }
+        self.now = now;
+        let span = self.span.clone();
+        let far = now / SPAN - number as f32;
+        let tint = (number as f32 + (far * 8.0).floor() / 8.0) * SPAN;
+        let frame = span
+            .fast
+            .contains(&true)
+            .then(|| Frame::new(&self.scene, &self.scene.scene, (now, tint), self.view.transform()));
+        // Which of the fast ones are where, and what they leave and take.
+        let (mut there, mut moved) = (vec![], vec![]);
+        self.hurries = false;
+        for (i, m) in frame.iter().flat_map(|f| f.marks.iter().enumerate()).filter(|(i, _)| span.fast[*i]) {
+            there.push((i, m.1));
+            match self.marks.get(i) {
+                Some(old) if old.0 == m.0 => {}
+                old => {
+                    let old = old.map_or(NOWHERE, |o| o.1);
+                    // Both sides go the same way, or it only grows.
+                    let goes = |i: usize| {
+                        (m.1[i] - old[i] > 2.0) == (m.1[i + 2] - old[i + 2] > 2.0)
+                            && (m.1[i] - old[i]).abs().min((m.1[i + 2] - old[i + 2]).abs()) > 2.0
+                    };
+                    self.hurries |= old != NOWHERE && m.1 != NOWHERE && (goes(0) || goes(1));
+                    moved.extend([m.1, old]);
+                }
+            }
+        }
+        let mut changed = vec![];
+        for (i, place) in self.view.tiles().into_iter().enumerate() {
+            let (Some(slab), here) = (span.slabs.get(i), bounds(place)) else { continue };
+            let step = ((far * slab.steps as f32) as u32).min(slab.steps);
+            let pieces = if self.steps[i] != step {
+                // A new span begins as the last one ended.
+                if slab.steps == 1 && slab.fast.is_empty() && same(&self.tiles[i], &slab.begin) {
+                    self.steps[i] = step;
+                    continue;
+                }
+                vec![here]
+            } else {
+                apart(moved.iter().filter(|b| meet(b, &here)).map(|b| {
+                    let low = |i: usize| b[i].floor().max(here[i]);
+                    let high = |i: usize| b[i].ceil().min(here[i]);
+                    [low(0), low(1), high(2), high(3)]
+                }))
+            };
+            if pieces.is_empty() {
+                continue;
+            }
+            self.steps[i] = step;
+            if slab.steps == 1 && slab.fast.is_empty() && moved.is_empty() {
+                self.tiles[i] = slab.begin.clone();
+                changed.push(i);
+                continue;
+            }
+            // One that came by between the looks of `Span::new` is in none of its pictures.
+            let lost =
+                there.iter().any(|(n, b)| meet(b, &here) && !slab.fast.iter().any(|f| (f.0.0..=f.0.1).contains(n)));
+            for b in pieces {
+                let done = match &frame {
+                    Some(f) if lost => ground_of(self.ground, (b[2] - b[0]) as u32, (b[3] - b[1]) as u32)
+                        .and_then(|p| f.draw(p, b[0], b[1], &f.ops)),
+                    f => slab.piece(f.as_ref(), step, place, &b),
+                };
+                if let Some(done) = done {
+                    put(&mut self.tiles[i], &done, (b[0] as u32 - place.0) as usize, (b[1] as u32 - place.1) as usize);
+                }
+            }
+            changed.push(i);
+        }
+        if let Some(f) = frame {
+            self.marks = f.marks;
+        }
+        changed
+    }
+}
+
+fn same(a: &Picture, b: &Picture) -> bool {
+    std::ptr::eq(a.as_slice(), b.as_slice())
+}
+
+fn put(to: &mut Picture, from: &Pixmap, left: usize, top: usize) {
+    let wide = to.width() as usize;
+    let rows = to.make_mut_slice().chunks_mut(wide).skip(top);
+    for (to, from) in rows.zip(from.pixels().chunks(from.width() as usize)) {
+        for (to, p) in to[left..].iter_mut().zip(from) {
+            *to = Rgb8Pixel { r: p.red(), g: p.green(), b: p.blue() };
+        }
+    }
+}
+
+impl Slab {
+    /// How a piece of it looks at that step.
+    fn piece(&self, frame: Option<&Frame>, step: u32, (x, y, wide, _): Place, b: &Bounds) -> Option<Pixmap> {
+        let (w, h) = ((b[2] - b[0]) as usize, (b[3] - b[1]) as usize);
+        let u = (step * 256 / self.steps) as u16;
+        let fade = |a: u8, b: u8| ((a as u16 * (256 - u) + b as u16 * u) >> 8) as u8;
+        let first = (b[1] as usize - y as usize) * wide as usize + b[0] as usize - x as usize;
+        let rows = || (0..h).map(|r| first + r * wide as usize).map(|r| r..r + w);
+        let mut out = Pixmap::new(w as u32, h as u32)?;
+        let (begin, end) = (self.begin.as_slice(), self.end.as_slice());
+        for (to, r) in out.data_mut().chunks_exact_mut(w * 4).zip(rows()) {
+            for ((to, a), b) in to.as_chunks_mut::<4>().0.iter_mut().zip(&begin[r.clone()]).zip(&end[r]) {
+                to.copy_from_slice(&[fade(a.r, b.r), fade(a.g, b.g), fade(a.b, b.b), 255]);
+            }
+        }
+        for (fast, over) in &self.fast {
+            if let Some(f) = frame {
+                out = f.draw(out, b[0], b[1], f.part(fast.0, fast.1 + 1))?;
+            }
+            let Some((begin, end)) = over else { continue };
+            for (to, r) in out.data_mut().chunks_exact_mut(w * 4).zip(rows()) {
+                let r = r.start * 4..r.end * 4;
+                let over = begin.data()[r.clone()].as_chunks::<4>().0.iter().zip(end.data()[r].as_chunks::<4>().0);
+                for (to, (a, b)) in to.as_chunks_mut::<4>().0.iter_mut().zip(over) {
+                    // Most of it is empty, or does not change.
+                    let over = if a == b { *a } else { [0, 1, 2, 3].map(|i| fade(a[i], b[i])) };
+                    let left = 255 - over[3] as u16;
+                    if left < 255 {
+                        for i in 0..3 {
+                            to[i] = (over[i] as u16 + (to[i] as u16 * left + 127) / 255).min(255) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        Some(out)
+    }
+}
+
+/// A whole new picture is painted by a few threads.
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2)).min(4)
 }
 
 #[cfg(test)]
@@ -517,26 +1092,61 @@ mod tests {
 
     const VIEW: View = View { width: 900, height: 640, column: 390.0, above: 520.0, scale: 1.0 };
 
+    /// All of it at once, as it should look.
+    fn whole(s: &Scene, view: &View, now: f32, ground: Rgba) -> Vec<Picture> {
+        let f = Frame::new(s, &s.scene, (now, now), view.transform());
+        let one = |(x, y, w, h): Place| f.draw(ground_of(ground, w, h).unwrap(), x as f32, y as f32, &f.ops);
+        view.tiles().into_iter().map(|t| picture(&one(t).unwrap())).collect()
+    }
+
     #[test]
-    fn what_changed_is_all_that_needs_paint() {
+    fn going_on_looks_like_painting_all_of_it() {
         for name in theme::DRAWN {
-            let s = Scene::load(name).unwrap();
-            fn all(s: &Scene, step: u16, before: Option<&[Mark]>) -> (Vec<Painted>, Vec<Mark>) {
-                s.paint(&VIEW, step, [9, 9, 9, 255], before)
-            }
-            let (mut now, mut marks) = all(&s, 0, None);
+            let s = Arc::new(Scene::load(name).unwrap());
+            let mut shown = Shown::new(s.clone(), VIEW, [9, 9, 9, 255], 0.0);
             let mut few = 0;
-            for step in [1, 2, 3, 80, 81, 150, 239, 240, 30] {
-                let (some, m) = all(&s, step, Some(&marks));
-                few += usize::from(some.len() < now.len());
-                marks = m;
-                some.into_iter().for_each(|(i, p)| now[i].1 = p);
-                for ((i, a), (_, b)) in now.iter().zip(all(&s, step, None).0) {
-                    assert!(a.as_bytes() == b.as_bytes(), "{name}: tile {i} at step {step}");
+            for part in [0.0, 640.0, 1280.0, 2560.0, 3200.0, 3776.0] {
+                let mut next = None;
+                for now in (0..=80).map(|i| (part + i as f32 * 0.8).min(MOMENTS)) {
+                    if next.is_none() {
+                        next = shown.next().map(|n| n());
+                    }
+                    let follows = next.take_if(|n| Span::number(now) == n.number);
+                    let changed = shown.go(now, follows).len();
+                    few += usize::from(changed < shown.tiles.len());
                 }
+                // Only a fade can look otherwise, and not by much: most of it is the same.
+                let far: Vec<u8> = shown
+                    .tiles
+                    .iter()
+                    .zip(whole(&s, &VIEW, shown.now, [9, 9, 9, 255]))
+                    .flat_map(|(a, b)| {
+                        let d = a.as_bytes().iter().zip(b.as_bytes()).map(|(a, b)| a.abs_diff(*b));
+                        d.collect::<Vec<_>>()
+                    })
+                    .collect();
+                let off = far.iter().filter(|d| **d > 24).count() as f32 / far.len() as f32;
+                assert!(off < 0.002, "{name}: {off} of it is wrong at {}", shown.now);
             }
-            assert!(few > 0, "{name}: every step paints all of it");
+            assert!(few > 300, "{name}: paints all of it {few}");
         }
+    }
+
+    #[test]
+    fn between_two_moments_all_moves_evenly() {
+        let t: Track<f32> = serde_json::from_str(r#"{"t":[0,100,110,200],"v":[null,10,20,null]}"#).unwrap();
+        let at = |now: f32| t.at(now, true).map(|v| *v);
+        assert_eq!(
+            [at(50.0), at(100.0), at(105.0), at(110.0), at(150.0), at(200.0)],
+            [None, Some(10.0), Some(15.0), Some(20.0), Some(20.0), None]
+        );
+        assert_eq!((t.way(102.0, 107.0), t.way(110.0, 199.0), t.way(110.0, 200.0)), (5.0, 0.0, f32::INFINITY));
+        // What is too small to see waits.
+        assert_eq!(at(105.1), at(105.0));
+        let d = |a: &str| serde_json::from_str::<Outline>(&format!("\"{a}\"")).unwrap();
+        assert!(d("M0 0L9 9").far(&d("M0 0Q1 1 9 9")).is_none());
+        let half = d("M0 0L8 8Z").mix(&d("M2 0L10 4Z"), 0.5).0.unwrap();
+        assert_eq!(half.points(), [Point::from_xy(1.0, 0.0), Point::from_xy(9.0, 6.0)]);
     }
 
     #[test]
@@ -550,13 +1160,13 @@ mod tests {
                 [(900, 640, 390.0), (1000, 1300, 412.0), (1920, 1000, 826.0), (700, 600, 0.0)]
             {
                 let view = View { width, height, column, above: height as f32 - 116.0, scale: 1.0 };
-                for step in [0, 60, 120, 180, 240] {
+                for now in [0.0, 960.0, 1920.0, 2880.0, 3840.0] {
                     let words = width - column as u32;
-                    for ((x, _, w, _), (_, p)) in view.tiles().into_iter().zip(s.paint(&view, step, ground, None).0) {
+                    for ((x, _, w, _), p) in view.tiles().into_iter().zip(whole(&s, &view, now, ground)) {
                         for (i, c) in p.as_slice().iter().enumerate() {
                             let far = [c.r.abs_diff(ground[0]), c.g.abs_diff(ground[1]), c.b.abs_diff(ground[2])];
                             let quiet = x + i as u32 % w >= words || far.iter().all(|f| *f < 40);
-                            assert!(quiet, "{name}: {c:?} under the words at {width} x {height}, step {step}");
+                            assert!(quiet, "{name}: {c:?} under the words at {width} x {height}, {now}");
                         }
                     }
                 }
@@ -573,23 +1183,35 @@ mod tests {
     fn speed() {
         for name in theme::DRAWN {
             let began = std::time::Instant::now();
-            let s = Scene::load(name).unwrap();
+            let s = Arc::new(Scene::load(name).unwrap());
             let load = began.elapsed();
             let view = View { width: 1920, height: 1080, column: 826.0, above: 964.0, scale: 1.0 };
             let began = std::time::Instant::now();
-            let (all, mut marks) = s.paint(&view, 0, [0; 4], None);
+            let mut shown = Shown::new(s, view, [0; 4], 0.0);
             let first = began.elapsed();
-            let (began, mut tiles, mut most) = (std::time::Instant::now(), 0, std::time::Duration::ZERO);
-            for step in 1..=STEPS {
-                let one = std::time::Instant::now();
-                let (some, m) = s.paint(&view, step, [0; 4], Some(&marks));
-                (tiles, marks, most) = (tiles + some.len(), m, most.max(one.elapsed()));
+            // Twelve seconds at six places of a song of four minutes, 20 times a second. One thread.
+            let (mut most, mut tiles, mut shares, mut ahead) = (std::time::Duration::ZERO, 0, vec![], 0.0);
+            for part in 0..6 {
+                let (mut here, mut next) = (std::time::Duration::ZERO, None);
+                for i in 0..=240 {
+                    let now = part as f32 * 640.0 + i as f32 * 0.8;
+                    let one = std::time::Instant::now();
+                    if i > 0 && next.is_none() {
+                        next = shown.next().map(|n| n());
+                        ahead += one.elapsed().as_secs_f32() / 72.0 * 100.0;
+                    }
+                    let mid = std::time::Instant::now();
+                    let n = shown.go(now, next.take_if(|n| Span::number(now) == n.number)).len();
+                    // The first of each place is a jump.
+                    if i > 0 {
+                        (here, most, tiles) = (here + one.elapsed(), most.max(mid.elapsed()), tiles + n);
+                    }
+                }
+                shares.push(format!("{:.1}%", here.as_secs_f32() / 12.0 * 100.0));
             }
             println!(
-                "{name}: load {load:?}, all {} tiles {first:?}, a step {:?} (at most {most:?}), {:.1} tiles",
-                all.len(),
-                began.elapsed() / STEPS as u32,
-                tiles as f32 / STEPS as f32
+                "{name}: load {load:?}, first {first:?}, {shares:?} of a core, {ahead:.1}% ahead, at most {most:?}, {:.0} tiles a second",
+                tiles as f32 / 72.0
             );
         }
     }

@@ -29,7 +29,7 @@ id:'batik',
 scene(g){
   const R=rng(17),j=a=>(R()-.5)*a,dyes=[];
   // A dye that takes from a to a+len of the song: f(0..1) puts on as much of it, in a few steps.
-  const dye=(a,f,len=.034,steps=4)=>{f(0);dyes.push({a,b:a+len,f,steps,was:0})};
+  const dye=(a,f,len=.034)=>{f(0);dyes.push({a,b:a+len,f,was:0})};
   // When the hand gets to a place: down the cloth with the indigo, back up with the soga. What only tall windows show goes quickly.
   const down=y=>y<-60?.1*part(y,-900,-60):y<664?.1+.8*part(y,-60,664):.9+.1*part(y,664,1500);
   const across=x=>.24*part(x,535,1200);
@@ -165,8 +165,7 @@ scene(g){
   put(leaf(0,86,-PI/2,48,10,0),SKY,.45,1,true);
   shape(m,loop([[0,66],[13,72],[17,84],[12,97],[0,103],[-12,97],[-17,84],[-13,72]]),dot(0,84,3.4)+[0,1,2,3,4,5,6,7].map(i=>dot(9*C(i*PI/4),84+9*S(i*PI/4),1.3)).join(''),DARK,.95,2.2);
 
-  // The dyes move at every second step only: half as much to paint.
-  return t=>{t=Math.floor(t*120+.01)/120;for(const o of dyes){const v=Math.round(part(t,o.a,o.b)*o.steps)/o.steps;if(v!==o.was)o.f(o.was=v)}}
+  return t=>{for(const o of dyes){const v=part(t,o.a,o.b);if(v!==o.was)o.f(o.was=v)}}
 },
 panel(g){
   // Tumpal: a row of teeth along both long sides, pointing in, with a line before them.

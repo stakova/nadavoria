@@ -21,7 +21,7 @@ def page(name, folder):
 
 def edge(folder, url, *more):
     run = [EDGE, "--headless=new", "--disable-gpu", "--disable-extensions", f"--user-data-dir={folder}/profile", "--hide-scrollbars", "--enable-logging=stderr", *more, url]
-    r = subprocess.run(run, capture_output=True, timeout=300)
+    r = subprocess.run(run, capture_output=True, timeout=900)
     for line in r.stderr.decode("utf8", "replace").splitlines():
         if ":CONSOLE" in line and "chrome-extension" not in line:
             print(line)
@@ -30,7 +30,7 @@ def edge(folder, url, *more):
 
 def record(name):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
-        out = edge(d, page(name, d) + "&record", "--virtual-time-budget=100000", "--dump-dom")
+        out = edge(d, page(name, d) + "&record", "--virtual-time-budget=1000000", "--dump-dom")
     if "RECORDING" not in out:
         sys.exit(f"{name}: " + html.unescape(out[out.rfind("FAILED"):][:600]))
     text = html.unescape(out.split("<pre>RECORDING")[1].split("END</pre>")[0])
