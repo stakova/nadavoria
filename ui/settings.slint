@@ -1,7 +1,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Button, Chip, Field, Icon, Link, Ring, Scroll, Switch, Title } from "controls.slint";
-import { Backend, Look, Prefs } from "state.slint";
+import { Backend, Look, Prefs, Update } from "state.slint";
 
 component Heading inherits Title {
     font-size: Theme.title-size * 0.56;
@@ -41,6 +41,8 @@ component Setting inherits HorizontalLayout {
     spacing: 24px;
     VerticalLayout {
         horizontal-stretch: 1;
+        // A long path must not push the buttons out.
+        min-width: 0px;
         alignment: center;
         spacing: 2px;
         Label { text: root.name; wrap: word-wrap; }
@@ -380,7 +382,22 @@ export component SettingsView inherits Scroll {
 
         Section {
             name: "About";
-            Label { text: "Nadavoria " + Prefs.version; font-weight: 400; }
+            Setting {
+                name: "Nadavoria " + Prefs.version;
+                note: Update.loading ? "Updating to " + Update.version + "… " + Math.round(Update.progress * 100) + " %"
+                    : Update.note != "" ? Update.note
+                    : Update.version != "" ? "Version " + Update.version + " is here. Nadavoria restarts at the same place in the song."
+                    : "";
+                if Update.version != "": Button { text: "What’s new"; clicked => { Backend.update-page(); } }
+                if Update.version != "": Button { text: "Update"; primary: true; enabled: !Update.loading; clicked => { Backend.update(); } }
+                if Update.version == "": Button { text: "Look for updates"; enabled: !Update.asking; clicked => { Backend.look-for-update(); } }
+            }
+            Switch {
+                text: "Look for updates by itself";
+                note: "Asks GitHub when Nadavoria starts and once a day.";
+                on: Prefs.look-for-updates;
+                clicked => { Backend.set-look-for-updates(!Prefs.look-for-updates); }
+            }
             Line { AboutSlint { } }
         }
     }

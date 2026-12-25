@@ -33,6 +33,7 @@ One 14.7 MB program with no browser inside, no background service and no open po
 - **Timed lyrics** that follow the song, in the player or in a small window that floats over other programs.
 - **Downloads** that play offline.
 - **Windows integration**: media keys, the media flyout, a tray icon, and control by keyboard throughout.
+- **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
 - **Optional sign-in** for Listen again, your playlists, library and history. Everything else works without an account.
 
@@ -72,7 +73,8 @@ Download one of these from the [latest release](https://github.com/stakova/nadav
   Windows search and the Start menu.
 - **`nadavoria.exe`** is the program by itself. Put it in any folder and run it.
 
-To update, quit Nadavoria from its tray icon and run the new setup, or replace the file.
+From version 0.1.5 on, Nadavoria offers updates itself. You can also look for one under **Settings → About**. To update by
+hand, quit Nadavoria from its tray icon and run the new setup, or replace the file.
 
 Neither is signed, so SmartScreen may warn you the first time. Each release lists their SHA-256; compare it with:
 
@@ -209,6 +211,8 @@ Nadavoria has no telemetry. It contacts:
   you are signed in. While signed in, what you play is reported to your YouTube history.
 - **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
   artist, album and length. They never receive your cookies.
+- **GitHub**, when Nadavoria starts and once a day, to ask for the newest version. It receives nothing about you or your
+  music. You can switch this off in Settings.
 
 **Signing in** opens Google's own page in a separate WebView2 window, so Nadavoria does not see your password. It keeps
 the resulting cookies as plain text in `session.json`.

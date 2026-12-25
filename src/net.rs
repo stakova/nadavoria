@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    io::Read,
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -152,6 +153,34 @@ impl Http {
         match res.status().as_u16() {
             200 | 206 => res.body_mut().with_config().limit(max).read_to_vec().map_err(Error::net),
             status => Err(Error::Http(status)),
+        }
+    }
+
+    /// A large file of a known size, which may lie on another server. `progress` goes from 0 to 1.
+    pub fn download(&self, url: &str, size: u64, mut progress: impl FnMut(f32)) -> Result<Vec<u8>> {
+        let sent = self
+            .agent
+            .get(url)
+            .header("User-Agent", "Nadavoria")
+            // The bytes are counted, so they must not come compressed.
+            .header("Accept-Encoding", "identity")
+            .config()
+            .timeout_recv_response(Some(Duration::from_secs(20)))
+            .timeout_per_read(Some(Duration::from_secs(20)))
+            .build()
+            .call();
+        let mut res = sent.map_err(Error::net)?;
+        if res.status().as_u16() != 200 {
+            return Err(Error::Http(res.status().as_u16()));
+        }
+        let mut body = res.body_mut().with_config().limit(size + 1).reader();
+        let (mut all, mut some) = (vec![], vec![0; 64 << 10]);
+        loop {
+            match body.read(&mut some).map_err(Error::net)? {
+                0 => return Ok(all),
+                n => all.extend_from_slice(&some[..n]),
+            }
+            progress((all.len() as f32 / size.max(1) as f32).min(1.0));
         }
     }
 

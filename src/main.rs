@@ -19,6 +19,7 @@ use nadavoria::{
     selftest, signin,
     store::{Paths, Settings, read_json},
     ui::{self, App, shell},
+    update,
 };
 
 #[link(name = "kernel32")]
@@ -116,6 +117,7 @@ fn window() -> Result<()> {
     let paths = Paths::from_env();
     std::fs::create_dir_all(&paths.data)?;
     log::init(&paths.data.join("nadavoria.log"));
+    update::tidy();
     let settings: Settings = read_json(&paths.settings());
     let (proxy, proxy_note) = usable_proxy(&settings.proxy);
     let http = Arc::new(Http::new(proxy)?);

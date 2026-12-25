@@ -82,6 +82,7 @@ export global Prefs {
     in property <string> theme-note;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
+    in property <bool> look-for-updates;
     in property <int> limit-mb;
     in property <string> used;
     in property <string> folder;
@@ -117,6 +118,21 @@ export global Now {
     in property <string> message;
     // The small window with the lyrics is open.
     in property <bool> floating;
+}
+
+// A newer version of the app.
+export global Update {
+    // Empty while there is none.
+    in property <string> version;
+    // It is offered above the player.
+    in property <bool> offered;
+    in property <bool> asking;
+    in property <bool> loading;
+    // How much of it is here, 0 to 1.
+    in property <float> progress;
+    // What came of asking or updating.
+    in property <string> note;
+    in property <bool> failed;
 }
 
 // A line, or a break when it has no text.
@@ -181,6 +197,11 @@ export global Backend {
     callback open-themes();
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
+    callback set-look-for-updates(bool);
+    callback look-for-update();
+    callback update();
+    callback update-later();
+    callback update-page();
     callback set-limit(int);
     callback clear-cache();
     callback choose-folder();

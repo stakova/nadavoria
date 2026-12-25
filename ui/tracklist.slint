@@ -314,11 +314,13 @@ component StripView inherits Rectangle {
             clicked => { root.slide(root.data.fits); }
         }
     }
-    // Reaches to the window's edge, where the next card shows that there is more.
+    // Reaches to the window's edge, where the next card shows that there is more. Beside a drawn scene
+    // there is no such edge: it ends with the page, and the next card fades out. A sliver of one is left out.
     Rectangle {
         x: -8px;
         y: root.head;
-        width: root.width + 32px;
+        property <length> whole: root.data.fits * root.step;
+        width: !Theme.drawn ? root.width + 32px : root.width - self.whole < 60px ? self.whole - Theme.card-gap + 16px : root.width + 16px;
         height: root.height - root.head;
         clip: true;
         TouchArea {
@@ -354,6 +356,11 @@ component StripView inherits Rectangle {
                     act(what) => { Backend.act(what, root.data.block, i); }
                 }
             }
+        }
+        if Theme.drawn && root.slides && !root.at-end: Rectangle {
+            x: 8px + parent.whole;
+            width: max(0px, parent.width - self.x);
+            background: @linear-gradient(90deg, Theme.background.with-alpha(0.1), Theme.background 85%);
         }
     }
 }

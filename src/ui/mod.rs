@@ -21,7 +21,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, Share
 
 use crate::{
     AppWindow, Backend, CardData, Do, Floating, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Spot, Stage,
-    Theme as Look, Tile, Tray, TrayMenu, Who, WordLine, Words,
+    Theme as Look, Tile, Tray, TrayMenu, Update, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -39,6 +39,7 @@ use crate::{
     store::{Paths, Settings, usable_folder, write_json},
     theme::{self, Theme},
     tone::{self, Tone},
+    update,
 };
 use images::Images;
 use shell::{Action, Media};
@@ -179,6 +180,9 @@ struct Ui {
     /// Until the window has painted and may be seen.
     reveal: Timer,
     save: Timer,
+    /// A newer version of the app.
+    release: RefCell<Option<update::Release>>,
+    look_again: Timer,
     /// What the timer will save is due then.
     saved: Cell<(u64, f32, bool, Repeat)>,
 }
@@ -313,6 +317,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
         bar: RefCell::default(),
         reveal: Timer::default(),
         save: Timer::default(),
+        release: RefCell::default(),
+        look_again: Timer::default(),
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
     UI.set(Some(ui.clone()));
@@ -320,6 +326,11 @@ pub fn run(app: Arc<App>) -> Result<()> {
     ui.dress();
     ui.go(Place::Home);
     ui.show_player();
+    // The first page comes first.
+    Timer::single_shot(Duration::from_secs(10), || later(|ui| ui.look_for_update(false)));
+    ui.look_again.start(TimerMode::Repeated, Duration::from_secs(24 * 3600), || {
+        later(|ui| ui.look_for_update(false));
+    });
     // The window gets its handle once the loop runs, and is hidden until then.
     later(|ui| {
         ui.show();
@@ -598,6 +609,20 @@ impl Ui {
             ui.change(|s| s.quality = quality);
         });
         on!(on_set_close_to_tray, |ui, on| ui.change(|s| s.close_to_tray = on));
+        on!(on_set_look_for_updates, |ui, on| {
+            ui.change(|s| s.look_for_updates = on);
+            if on {
+                ui.look_for_update(false);
+            }
+        });
+        on!(on_look_for_update, |ui| ui.look_for_update(true));
+        on!(on_update, |ui| ui.update());
+        on!(on_update_later, |ui| Update::get(&ui.window).set_offered(false));
+        on!(on_update_page, |ui| {
+            if let Some(r) = &*ui.release.borrow() {
+                ui.start("explorer.exe", Ok(r.page.as_str().into()));
+            }
+        });
         on!(on_set_limit, |ui, mb| {
             ui.change(|s| s.cache_limit_mb = mb as u32);
             ui.tidy(move |c| {
@@ -618,10 +643,7 @@ impl Ui {
             );
         });
         on!(on_usual_folder, |ui| ui.keep_songs_in(None));
-        on!(on_restart, |ui| match shell::start_again() {
-            Ok(()) => drop(slint::quit_event_loop()),
-            Err(e) => ui.app.player.say(&format!("Nadavoria did not start again: {e}")),
-        });
+        on!(on_restart, |ui| ui.restart());
         on!(on_set_proxy, |ui, typed| {
             let typed = typed.trim().to_string();
             let note = Http::new(Some(&typed)).err().map(|e| e.to_string()).unwrap_or_default();
@@ -1340,6 +1362,85 @@ impl Ui {
         if library { self.load_library() } else { self.show_rows(true) }
     }
 
+    fn restart(&self) {
+        match shell::start_again() {
+            Ok(()) => drop(slint::quit_event_loop()),
+            Err(e) => self.app.player.say(&format!("Nadavoria did not start again: {e}")),
+        }
+    }
+
+    /// Asks for a newer version, and offers one once. Without `asked`, trouble goes to the log only.
+    fn look_for_update(self: &Rc<Self>, asked: bool) {
+        let u = Update::get(&self.window);
+        if u.get_asking() || u.get_loading() || !asked && !self.app.settings.lock().unwrap().look_for_updates {
+            return;
+        }
+        u.set_asking(true);
+        if asked {
+            u.set_note("Asking…".into());
+        }
+        let app = self.app.clone();
+        spawn(
+            move || update::newer(&app.http),
+            move |ui, found| {
+                let u = Update::get(&ui.window);
+                u.set_asking(false);
+                u.set_failed(false);
+                let note = match found {
+                    Ok(Some(r)) => {
+                        if ui.release.borrow().as_ref() != Some(&r) {
+                            u.set_version(r.version.as_str().into());
+                            u.set_offered(!asked);
+                            *ui.release.borrow_mut() = Some(r);
+                        }
+                        ""
+                    }
+                    Ok(None) => "This is the newest version.",
+                    Err(e) => {
+                        log::line(&format!("no word of updates: {e:?}"));
+                        "GitHub did not answer. Try again later."
+                    }
+                };
+                u.set_note(if asked { note.into() } else { SharedString::new() });
+            },
+        );
+    }
+
+    /// Puts the newer version in place and starts it.
+    fn update(self: &Rc<Self>) {
+        let u = Update::get(&self.window);
+        let Some(r) = self.release.borrow().clone().filter(|_| !u.get_loading()) else { return };
+        u.set_loading(true);
+        u.set_failed(false);
+        u.set_note(SharedString::new());
+        u.set_progress(0.0);
+        let app = self.app.clone();
+        let mut told = 0;
+        let progress = move |p: f32| {
+            let percent = (p * 100.0) as u32;
+            if percent != told {
+                told = percent;
+                later(move |ui| Update::get(&ui.window).set_progress(p));
+            }
+        };
+        spawn(
+            move || update::install(&app.http, &r, progress),
+            |ui, done| {
+                let u = Update::get(&ui.window);
+                u.set_loading(false);
+                let Err(e) = done else { return ui.restart() };
+                log::line(&format!("not updated: {e:?}"));
+                u.set_failed(true);
+                let note = match e {
+                    Error::Io(e) => format!("The program could not be replaced ({e}). Get it from “What’s new”."),
+                    Error::Http(code) => format!("GitHub answered HTTP {code}. Try again later."),
+                    e => e.to_string(),
+                };
+                u.set_note(note.into());
+            },
+        );
+    }
+
     fn change(&self, f: impl FnOnce(&mut Settings)) {
         let mut s = self.app.settings.lock().unwrap();
         f(&mut s);
@@ -1404,6 +1505,7 @@ impl Ui {
         }
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
+        p.set_look_for_updates(s.look_for_updates);
         p.set_limit_mb(s.cache_limit_mb as i32);
         p.set_used(format_size(self.app.cache.used()).into());
     }

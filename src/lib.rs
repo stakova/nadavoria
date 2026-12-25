@@ -25,5 +25,6 @@ mod testserver;
 pub mod theme;
 pub mod tone;
 pub mod ui;
+pub mod update;
 
 slint::include_modules!();

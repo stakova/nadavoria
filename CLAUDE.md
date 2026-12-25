@@ -23,6 +23,7 @@ src/                      the app; one module per concern, listed in the plan's 
 ui/*.slint                the interface; its look is in DESIGN.md
 src/lyrics.rs             who is asked for lyrics, and in which order; lyrics/ttml.rs reads them
 src/signin.rs             the sign-in window (WebView2), run as `nadavoria --sign-in`
+src/update.rs             asks GitHub for a newer release and swaps the running exe; releases need `nadavoria.exe` as asset
 src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the window
 TESTDATA/                 synthetic test fixtures and test tones (no real media URLs)
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
