@@ -70,7 +70,8 @@ Memory is the private working set of the app's single process. It grows as you b
 Download one of these from the [latest release](https://github.com/stakova/nadavoria/releases/latest):
 
 - **`nadavoria-setup.exe`** installs Nadavoria for you alone, without administrator rights. You then find it in
-  Windows search and the Start menu.
+  Windows search and the Start menu. The setup asks where to install; any folder of your own will do. Settings stay in
+  `%APPDATA%\Nadavoria` wherever that is, and music has its own folder under **Settings → Storage**.
 - **`nadavoria.exe`** is the program by itself. Put it in any folder and run it.
 
 From version 0.1.5 on, Nadavoria offers updates itself. You can also look for one under **Settings → About**. To update by
