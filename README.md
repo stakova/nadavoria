@@ -1,137 +1,207 @@
-# Nadavoria
+<div align="center">
 
-A small music player for YouTube Music on Windows. One native program: no browser inside, no
-background service, no open port.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/svg/nadavoria-horizontal-pink.svg">
+  <img src="assets/logo/svg/nadavoria-horizontal-plum.svg" alt="Nadavoria" height="96">
+</picture>
 
-- One click plays; search answers while you type
-- Search songs, videos, albums, artists, playlists, podcasts and episodes; Home and your library
-- Queue with shuffle and repeat, tracks that follow each other without a gap, 24/7 live streams
-- A lyrics button in the player (or L): the sung line stands out, the others are softly blurred until you point at them
-- Downloads that play offline
-- Media keys, the Windows media flyout, a tray icon, keyboard shortcuts (listed in Settings)
-- The window takes on the colour of the cover that plays, and its look can be changed with a theme file
-- Optional sign-in for Listen again, your playlists, library and history; audio is always asked for without your account
+**A small, native YouTube Music player for Windows.**
 
-## What it costs
+One 13.6 MB program with no browser inside, no background service and no open port.
 
-Release build on Windows 11, measured with `scripts/measure.ps1` on 2026-12-24:
+![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-34203C)
+![Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-34203C?logo=rust)
+[![UI: Slint](https://img.shields.io/badge/UI-Slint-34203C)](https://slint.dev)
 
-| | Budget | Measured |
-|---|---|---|
-| Memory after a search | 40 MB | 21.8 MB |
-| Memory while playing | 60 MB | 24.4 MB |
-| CPU while playing, window hidden | 2 % of one core | 0.7 % |
-| CPU while playing, lyrics in view | | 4 to 5 % |
-| Program file | 15 MB | 12.5 MB |
-| Start to window | | 77 ms |
+[**Download**](https://github.com/stakova/nadavoria/releases/latest) ·
+[Features](#features) ·
+[Shortcuts](#keyboard-shortcuts) ·
+[Themes](#themes) ·
+[Privacy](#privacy) ·
+[Build](#build-from-source)
 
-Memory is the private working set, the figure Task Manager shows. All of it is one process.
+<img src="docs/screenshots/home.png" alt="The Home page, with the window in the colour of the cover that plays" width="820">
 
-## Build and install
+</div>
 
-Needs Rust (the version in `rust-toolchain.toml` installs itself through rustup), the Visual Studio
-C++ build tools, and `cmake` on the PATH.
+## Features
+
+- **Search and browse** songs, videos, albums, artists, playlists, podcasts and episodes. Results come as you type.
+- **Playback** without gaps between tracks, with a queue, shuffle, repeat and 24/7 live streams.
+- **Timed lyrics** that follow the song, in the player or in a small window that floats over other programs.
+- **Downloads** that play offline.
+- **Windows integration**: media keys, the media flyout, a tray icon, and control by keyboard throughout.
+- **A window in the colour of the cover** that plays, and theme files to change everything about the look.
+- **Optional sign-in** for Listen again, your playlists, library and history. Everything else works without an account.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/queue.png" alt="Now playing, with the queue beside the cover"></td>
+    <td><img src="docs/screenshots/pixel.png" alt="The same page in the Firefly Hollow pixel-art theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Now playing and the queue</td>
+    <td align="center">Firefly Hollow, the pixel-art theme</td>
+  </tr>
+</table>
+
+## Performance
+
+Version 0.1.0 on Windows 11, measured on 2026-12-25 with [`scripts/measure.ps1`](scripts/measure.ps1):
+
+| | |
+|---|---|
+| Start to window | 97 ms |
+| Memory, just started | 14.9 MB |
+| Memory, playing | 19.7 MB |
+| CPU, playing in the tray | 1.0 % of one core |
+| CPU, playing with the window open | 1.5 % of one core |
+
+Memory is the private working set of the app's single process. It grows as you browse.
+
+## Install
+
+1. Download `nadavoria.exe` from the [latest release](https://github.com/stakova/nadavoria/releases/latest).
+2. Put it in any folder and run it. There is no installer.
+
+The program is not signed, so SmartScreen may warn you the first time. Each release lists the file's SHA-256;
+compare it with:
 
 ```powershell
+Get-FileHash nadavoria.exe
+```
+
+**Requirements:** 64-bit Windows 11. Windows 10 is untested.
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) on the `PATH` is optional and helps with tracks that YouTube's player
+API refuses. Keep it up to date.
+
+To remove Nadavoria, quit it from the tray and delete the program and the folders under [Files](#files).
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> | Play or pause |
+| <kbd>←</kbd> <kbd>→</kbd> | Back or forward 5 seconds |
+| <kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Previous or next track |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Volume |
+| <kbd>M</kbd> | Mute |
+| <kbd>S</kbd> / <kbd>R</kbd> | Shuffle / repeat |
+| <kbd>L</kbd> | Lyrics |
+| <kbd>F</kbd> | Floating lyrics |
+| <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
+| <kbd>Esc</kbd> | Back |
+
+Closing the window keeps the music playing in the tray. You can change that in Settings.
+
+## Lyrics
+
+Lyrics come from [Unison](https://unison.betterlyrics.org), Better Lyrics, [LRCLIB](https://lrclib.net) and
+YouTube, whichever has the best timing for the track.
+
+- **Timing:** if the words are early or late, − and + above them move them by a tenth of a second. The change is
+  remembered for each song, and a click on the number undoes it.
+- **Floating window:** drag it to move it and drag its edges to resize it. At its lowest it shows only the line being
+  sung. Games in exclusive full screen cover it, so set them to borderless or windowed.
+
+## Themes
+
+Choose one in **Settings → Theme**. **New theme** writes a file with every setting and opens it in Notepad; the window
+changes as soon as you save. A theme can also hold only what it changes:
+
+```json
+{ "accent": "#ffb454", "corner_radius": 4 }
+```
+
+Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's, put it there.
+
+<details>
+<summary>All theme settings</summary>
+
+| Setting | What it changes |
+|---|---|
+| `background`, `background_end` | The ground, from the top left to the bottom right |
+| `surface`, `raised` | The player and fields; messages and missing covers |
+| `text`, `dim`, `accent`, `on_accent`, `error` | Words, quieter words, what is on, words on it, problems |
+| `shadow` | Under covers, the player and messages; `#00000000` for none |
+| `cover_tint` | How much of the cover's colour the window takes on, 0 to 1 |
+| `font`, `title_font`, `icon_font` | Names of installed fonts; the last needs the symbols of Segoe Fluent Icons |
+| `text_size`, `title_size`, `title_weight` | Size and weight of the type |
+| `corner_radius`, `cover_radius` | 0 for square corners |
+| `row_height`, `card_size`, `sidebar_width` | From a `sidebar_width` of 150, names stand beside the icons |
+| `lyrics_blur` | How soft the lyrics are that are not sung now, 0 to 2 |
+| `pixel_art` | `true` for the forest, blocky edges and the sprout, in your colours; its font is `Nadavoria Pixel` |
+| `motion` | 0 stops all movement, 2 takes twice as long |
+
+Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade but do not
+travel.
+
+</details>
+
+## Privacy
+
+Nadavoria has no telemetry. It contacts:
+
+- **YouTube and Google** for search, audio and pictures. Audio is always requested without your account, even when
+  you are signed in. While signed in, what you play is reported to your YouTube history.
+- **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
+  artist, album and length. They never receive your cookies.
+
+**Signing in** opens Google's own page in a separate WebView2 window, so Nadavoria does not see your password. It keeps
+the resulting cookies as plain text in `session.json`.
+
+> [!WARNING]
+> Anyone who has your `session.json` has access to your account. Do not share it.
+
+### Files
+
+| What | Where |
+|---|---|
+| Settings, themes, queue and session | `%APPDATA%\Nadavoria` |
+| Music | `%LOCALAPPDATA%\Nadavoria\cache`, or a folder you choose in Settings |
+
+`NADA_DATA=<folder>` keeps everything in one folder, and `NADA_SESSION=<file>` moves only the session.
+
+## Build from source
+
+You need [rustup](https://rustup.rs), which installs the right Rust version by itself, the Visual Studio C++ build
+tools, and `cmake` on the `PATH`.
+
+```powershell
+git clone https://github.com/stakova/nadavoria.git
+cd nadavoria
 cargo build --release
+```
+
+The program is `target\release\nadavoria.exe`. To copy it to `%LOCALAPPDATA%\Programs\Nadavoria` with a Start menu
+shortcut, run this; `-Uninstall` removes both and keeps your data.
+
+```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 ```
 
-This copies the program to `%LOCALAPPDATA%\Programs\Nadavoria` and adds a Start menu shortcut.
-`install.ps1 -Uninstall` removes both and keeps your data. `target\release\nadavoria.exe` also runs
-on its own from any folder.
-
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) on the PATH is optional. It is asked for tracks that
-YouTube's player API refuses; keep it up to date, an old one finds less.
-
-## Use
-
-| Key | |
-|---|---|
-| Space | play or pause |
-| ← → | 5 seconds back or forward |
-| Ctrl+← Ctrl+→ | previous or next track |
-| ↑ ↓ | volume |
-| S, R | shuffle, repeat |
-| F | floating lyrics |
-| Ctrl+F or / | search |
-| Esc | back |
-
-Closing the window keeps the music playing in the tray; Quit is in the tray icon's menu. Settings
-can change that.
-
-**Lyrics timing.** The times come from LRCLIB, where volunteers write them, or from YouTube's captions,
-so some are off. − and + above the lyrics move them a tenth of a second earlier or later, and go on while held. It is
-remembered for each song; a click on the number puts it back.
-
-**Floating lyrics.** F, the button beside Lyrics, or the tray icon's menu opens a small window over
-everything else with the lyrics and the player's buttons. Drag it to move it and its edges to resize
-it; wider makes the words larger, higher shows more lines. At its lowest it shows the sung line alone, and
-the song and the buttons when you point at it. It remembers its place, and clicks on it
-leave the keyboard with the game. A game in exclusive full screen covers it: set the game to
-borderless or windowed.
-
-**Pixel art.** Settings → Theme → Firefly Hollow turns the app into a small game: a forest at night, its
-own pixel letters and icons, and a sprout that walks along the song while it plays and sleeps while it
-does not. The floating lyrics get it, too. Nothing moves on its own, so it costs next to nothing.
-
-**Your own look.** Settings → Theme → New theme writes a file with every setting below and opens it in
-Notepad. Save it, and the window changes at once; what the file gets wrong is named in Settings. A
-theme may also say only what it changes, such as `{"accent": "#ffb454", "corner_radius": 4}`. Themes
-are the `.json` files in `%APPDATA%\Nadavoria\themes`: to use somebody else's, put it there.
-
-| Setting | |
-|---|---|
-| `background`, `background_end` | the ground, from the top left to the bottom right |
-| `surface`, `raised` | the player and fields, messages and missing covers |
-| `text`, `dim`, `accent`, `on_accent`, `error` | words, quieter words, what is on, words on it, problems |
-| `shadow` | under covers, the player and messages; `#00000000` for none |
-| `cover_tint` | how much of the cover's colour the window takes on, 0 to 1; 0 keeps the colours above |
-| `font`, `title_font`, `icon_font` | names of installed fonts; the last one needs the symbols of Segoe Fluent Icons |
-| `text_size`, `title_size`, `title_weight` | |
-| `corner_radius`, `cover_radius` | 0 for square corners |
-| `row_height`, `card_size`, `sidebar_width` | from a `sidebar_width` of 150, names stand beside the icons |
-| `lyrics_blur` | how soft the lyrics are that are not sung now, 0 to 2; 0 keeps them sharp |
-| `pixel_art` | `true` for the forest, blocky edges and the sprout, in your colours; its letters and icons are the font `Nadavoria Pixel` |
-| `motion` | 0 stops all movement, 2 takes twice as long |
-
-Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade
-but do not travel.
-
-**Signing in** is optional: Settings → Sign in opens Google's own page in a small window, which closes
-once you are in. Nadavoria does not see your password; it keeps the cookies YouTube Music hands out, in
-`session.json` as plain text, or in the file `NADA_SESSION` names. Whoever has that file has your
-account, so do not share it. The window is Microsoft's WebView2, which is part of Windows 11; it runs
-only while you sign in, and what it stored is deleted. Where it does not work, Settings also takes the
-`Cookie` header of a browser that is signed in.
-
-**Where things are.** Settings, queue and session: `%APPDATA%\Nadavoria`. Music:
-`%LOCALAPPDATA%\Nadavoria\cache`. A cache folder you
-choose in Settings gets a `Nadavoria cache` folder of its own inside. With `NADA_DATA=<folder>` set, everything is in that folder.
-
-**What leaves your computer.** Requests go to YouTube. The sign-in window opens
-Google's pages. Opening the lyrics of a song also sends its
-title, artist, album and length to [lrclib.net](https://lrclib.net). Nothing else is contacted.
-
-## Develop
+### Development
 
 ```bash
-cargo test                                      # offline
+cargo test                                # offline tests
 cargo clippy --all-targets -- -D warnings
-NADAVORIA_LIVE=1 cargo test --test live         # against YouTube
-cargo run --release -- --selftest               # when something breaks: which client answers, and how
-powershell -NoProfile -File scripts/measure.ps1 # memory, CPU, size
+NADAVORIA_LIVE=1 cargo test --test live   # tests against YouTube
+cargo run --release -- --selftest         # run first when playback breaks
 ```
 
-`CLAUDE.md` has the rules, `IMPLEMENTATION_SPEC.md` how YouTube is spoken to, and
-`docs/superpowers/plans/` the plan the app was built from. `core/` is the Python prototype it was
-ported from, kept as a reference; `python core/server.py 8760` still runs it.
+| Path | |
+|---|---|
+| [`src/`](src), [`ui/`](ui) | The app in Rust and its interface in Slint |
+| [`IMPLEMENTATION_SPEC.md`](IMPLEMENTATION_SPEC.md) | How YouTube and the lyrics services are spoken to |
+| [`DESIGN.md`](DESIGN.md) | The design system |
+| [`core/`](core) | The Python prototype, kept as a reference |
 
-## Licences of what is used
+## Licence and credits
 
-- [Slint](https://slint.dev), under its Royalty-free License 2.0
-- [Symphonia](https://github.com/pdeljanov/Symphonia), MPL-2.0
-- libopus, BSD-3-Clause
+No licence has been chosen for Nadavoria's own code yet, so all rights are reserved.
 
-The other libraries have permissive licences (MIT, Apache-2.0, BSD and the like). Not affiliated with YouTube or
-Google.
+It is built with [Slint](https://slint.dev) (Royalty-free License 2.0),
+[Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0) and [libopus](https://opus-codec.org) (BSD-3-Clause).
+The other libraries have permissive licences such as MIT, Apache-2.0 and BSD.
+
+Nadavoria is an unofficial project and is not affiliated with YouTube or Google.
