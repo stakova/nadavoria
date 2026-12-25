@@ -14,12 +14,18 @@ concurrency:
 
 jobs:
   check:
+    # Side by side, as each builds everything for itself, which takes about 15 minutes.
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+          - cargo test --locked
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # rustup reads the version from rust-toolchain.toml.
       - run: rustup toolchain install
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: ${{ matrix.run }}
+        shell: bash
