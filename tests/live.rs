@@ -57,6 +57,19 @@ fn lyrics_begin_when_the_singer_does() {
 }
 
 #[test]
+fn lyrics_of_a_video_wait_for_its_intro() {
+    let Some(yt) = live() else { return };
+    // The songs begin at 34.3 and 13.3 s; the videos of them 11.7 and 18.2 s later.
+    for (id, artist, title, at) in
+        [("9sBktY09RpU", "Feast", "o,Tuan", 46_000), ("9II3OGZETo4", "Tulus", "Hati-Hati di Jalan", 31_500)]
+    {
+        let t = Track { video_id: id.into(), title: title.into(), artist: artist.into(), ..Track::default() };
+        let l = lyrics::fetch(&yt, &t).unwrap().unwrap();
+        assert!(l.synced && l.lines[0].at_ms.abs_diff(at) < 500, "{title}: {} {:?}", l.source, l.lines[0]);
+    }
+}
+
+#[test]
 fn seeks_in_a_real_file_land_on_target() {
     let Some(yt) = live() else { return };
     let dir = tempfile::tempdir().unwrap();

@@ -1,5 +1,6 @@
 //! The words of a track, from whoever has them best timed.
 
+mod fit;
 mod ttml;
 
 use std::time::Duration;
@@ -11,7 +12,8 @@ use crate::{
     catalog,
     error::{Error, Result},
     innertube::{Client, InnerTube, valid_video_id},
-    model::Track,
+    model::{Filter, Item, Track},
+    parse,
 };
 
 #[derive(Clone, PartialEq, Debug)]
@@ -48,8 +50,8 @@ const PATIENCE: Duration = Duration::from_secs(6);
 /// Two lengths further apart than this are of two recordings.
 const SAME_LENGTH_MS: i64 = 2_000;
 
-/// Best first: timed to this very video, then to the same recording, then whatever there is.
-const LADDER: [fn(&InnerTube, &Track) -> Result<Found>; 6] = [unison, apple, qq, lrclib, captions, tab];
+/// Best first: timed to this very video or moved to fit it, then to the same recording, then the rest.
+const LADDER: [fn(&InnerTube, &Track) -> Result<Found>; 7] = [unison, video, apple, qq, lrclib, captions, tab];
 
 pub fn fetch(yt: &InnerTube, t: &Track) -> Result<Option<Lyrics>> {
     let mut trouble = None;
@@ -121,6 +123,45 @@ fn unison(yt: &InnerTube, t: &Track) -> Result<Found> {
             .map(|(name, key)| Credit { name: name.into(), url: format!("{UNISON}curator/{}", percent(key)) });
     }
     Ok(found)
+}
+
+/// A video of a song has an intro, or scenes in between: takes the song's lyrics and moves them to where
+/// YouTube hears the words.
+fn video(yt: &InnerTube, t: &Track) -> Result<Found> {
+    // Songs come with an album.
+    if !t.album.is_empty() {
+        return Ok(Found::Unknown);
+    }
+    let asked = json!({"query": format!("{} {}", t.artist, t.title), "params": Filter::Songs.params()});
+    let found = parse::search(&catalog::call(yt, vec![], "search", asked)?);
+    let Some(song) = found.into_iter().find_map(|i| if let Item::Track(t) = i { Some(t) } else { None }) else {
+        return Ok(Found::Unknown);
+    };
+    let mut lyrics = None;
+    for ask in [apple, qq, lrclib] {
+        if let Ok(Found::Words(l)) = ask(yt, &song)
+            && l.synced
+        {
+            lyrics = Some(l);
+            break;
+        }
+    }
+    let Some(mut lyrics) = lyrics else { return Ok(Found::Unknown) };
+    let player = yt.player(Client::Vision, &t.video_id)?.json;
+    let mut tracks = caption_tracks(&player).to_vec();
+    // What a machine heard has a time for each word.
+    tracks.sort_by_key(|c| c["kind"] != "asr");
+    for url in tracks.iter().filter_map(|c| caption_url(c, &yt.origins.www)).take(3) {
+        let Ok(captions) = caption(yt, &url) else { continue };
+        if let Some(lines) = fit::fit(&lyrics.lines, &fit::heard(&captions)) {
+            lyrics.lines = lines;
+            return Ok(Found::Words(lyrics));
+        }
+    }
+    let long =
+        player.pointer("/videoDetails/lengthSeconds").and_then(Value::as_str).and_then(|s| s.parse::<i64>().ok());
+    let same = ttml::same_song(&song.title, &t.title) && long.is_some_and(|s| as_long(Some(s * 1000), &song));
+    Ok(if same { Found::Words(lyrics) } else { Found::Unknown })
 }
 
 fn better(yt: &InnerTube, t: &Track, path: &str) -> Result<Option<Value>> {
@@ -196,7 +237,7 @@ fn tab(yt: &InnerTube, t: &Track) -> Result<Found> {
     };
     let page = catalog::call(yt, vec![], "browse", json!({"browseId": id}))?;
     let words = find(&page, &|v| v.get("musicDescriptionShelfRenderer").is_some())
-        .map_or(String::new(), |v| crate::parse::text(&v["musicDescriptionShelfRenderer"]["description"]));
+        .map_or(String::new(), |v| parse::text(&v["musicDescriptionShelfRenderer"]["description"]));
     Ok(found("YouTube Music", false, untimed(&words)))
 }
 
@@ -220,12 +261,8 @@ fn percent(s: &str) -> String {
 /// Captions that people wrote.
 fn captions(yt: &InnerTube, t: &Track) -> Result<Found> {
     let player = yt.player(Client::Vision, &t.video_id)?.json;
-    let Some(url) = caption_url(&player, &yt.origins.www) else { return Ok(Found::Unknown) };
-    let (status, body) = yt.http.get(&url, &Client::Vision.headers(), MAX_ANSWER)?;
-    if status != 200 {
-        return Err(Error::Http(status));
-    }
-    let v: Value = serde_json::from_slice(&body).map_err(|_| Error::Parse("captions"))?;
+    let Some(url) = written(&player, &yt.origins.www) else { return Ok(Found::Unknown) };
+    let v = caption(yt, &url)?;
     let lines = v["events"].as_array().into_iter().flatten().filter_map(|e| {
         let parts = e["segs"].as_array()?.iter().filter_map(|s| s["utf8"].as_str());
         let text = parts.collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -235,14 +272,32 @@ fn captions(yt: &InnerTube, t: &Track) -> Result<Found> {
     Ok(found("YouTube captions", true, lines.collect()))
 }
 
-/// The captions people wrote: in the track's main language, or the first there are.
-fn caption_url(player: &Value, www: &str) -> Option<String> {
-    let list = player.pointer("/captions/playerCaptionsTracklistRenderer")?;
-    let tracks = list["captionTracks"].as_array()?;
-    let main = list.pointer("/audioTracks/0/defaultCaptionTrackIndex").and_then(Value::as_u64);
-    let track = main.and_then(|i| tracks.get(i as usize)).into_iter().chain(tracks).find(|t| t["kind"] != "asr")?;
+fn caption(yt: &InnerTube, url: &str) -> Result<Value> {
+    let (status, body) = yt.http.get(url, &Client::Vision.headers(), MAX_ANSWER)?;
+    if status != 200 {
+        return Err(Error::Http(status));
+    }
+    serde_json::from_slice(&body).map_err(|_| Error::Parse("captions"))
+}
+
+fn caption_tracks(player: &Value) -> &[Value] {
+    let tracks = player.pointer("/captions/playerCaptionsTracklistRenderer/captionTracks");
+    tracks.and_then(Value::as_array).map_or(&[], Vec::as_slice)
+}
+
+fn caption_url(track: &Value, www: &str) -> Option<String> {
     let url = track["baseUrl"].as_str()?;
     (is_youtube(url) || url.starts_with(&format!("{www}/"))).then(|| format!("{url}&fmt=json3"))
+}
+
+/// The captions people wrote: in the track's main language, or the first there are.
+fn written(player: &Value, www: &str) -> Option<String> {
+    let tracks = caption_tracks(player);
+    let main = player
+        .pointer("/captions/playerCaptionsTracklistRenderer/audioTracks/0/defaultCaptionTrackIndex")
+        .and_then(Value::as_u64);
+    let track = main.and_then(|i| tracks.get(i as usize)).into_iter().chain(tracks).find(|t| t["kind"] != "asr")?;
+    caption_url(track, www)
 }
 
 /// Lines of `[mm:ss.xx]words`, in the order they are sung. A line may have several stamps.
@@ -539,6 +594,44 @@ mod tests {
     }
 
     #[test]
+    fn a_videos_lyrics_are_the_songs_where_they_are_heard() {
+        let words = ["one fine", "two more", "three birds", "four winds", "five seas", "six feet"];
+        let long = std::sync::Arc::new(std::sync::Mutex::new("60"));
+        let (video_long, heard) = (long.clone(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)));
+        let is_heard = heard.clone();
+        let (s, yt) = serve(move |r| {
+            let row = |i: usize| (10 + i * 5, words[i]);
+            if r.path.contains("visitor_id") {
+                return None;
+            }
+            Some(Resp::json(&if r.path.contains("/search?") && r.path.contains("youtubei") {
+                assert_eq!(r.json()["query"], "Tulus Hati-Hati & di Jalan?");
+                fixture("search-songs", "")
+            } else if r.path.starts_with("/getLyrics") {
+                let lines = (0..6).map(row).map(|(at, w)| format!("<p begin=\"{at}\">{w}</p>")).collect::<String>();
+                json!({"ttml": lines})
+            } else if r.path.contains("/player") {
+                let url = format!("http://{}/api/timedtext?v=1", r.headers["host"]);
+                json!({"videoDetails": {"lengthSeconds": *video_long.lock().unwrap()}, "captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": url, "kind": "asr"}]}}})
+            } else if r.path.contains("/api/timedtext") && is_heard.load(std::sync::atomic::Ordering::Relaxed) {
+                let event = |(at, w): (usize, &str)| json!({"tStartMs": at * 1000 + 11_600, "segs": [{"utf8": w}]});
+                json!({"events": (0..6).map(row).map(event).collect::<Vec<_>>()})
+            } else {
+                return Some(Resp::new(404, ""));
+            }))
+        });
+        let video = Track { album: String::new(), duration_s: 0, ..track() };
+        let l = fetch(&yt, &video).unwrap().unwrap();
+        assert_eq!((l.source, l.lines.len(), l.lines[0].at_ms), ("Better Lyrics", 6, 21_600));
+        assert!(!s.requests("/getLyrics")[0].path.contains("Hati"), "the song that was found is asked for");
+        // Unheard, they are right only for a video of the song's name and length.
+        heard.store(false, std::sync::atomic::Ordering::Relaxed);
+        *long.lock().unwrap() = "9999";
+        let (before, _) = (s.count("/getLyrics"), fetch(&yt, &video));
+        assert_eq!(s.count("/getLyrics"), before + 2, "it goes on to ask for the video itself");
+    }
+
+    #[test]
     fn captions_stand_in() {
         let (s, yt) = serve(|_| None);
         let l = fetch(&yt, &track()).unwrap().unwrap();
@@ -554,11 +647,11 @@ mod tests {
     #[test]
     fn captions_a_machine_heard_are_not_lyrics() {
         let only = |kind: &str, url: &str| json!({"captions": {"playerCaptionsTracklistRenderer": {"captionTracks": [{"baseUrl": url, "kind": kind}]}}});
-        assert_eq!(caption_url(&only("asr", "https://www.youtube.com/api/timedtext?v=1"), "x"), None);
+        assert_eq!(written(&only("asr", "https://www.youtube.com/api/timedtext?v=1"), "x"), None);
         let ok = "https://www.youtube.com/api/timedtext?v=1";
-        assert_eq!(caption_url(&only("", ok), "x"), Some(format!("{ok}&fmt=json3")));
-        assert_eq!(caption_url(&only("", "https://evil.example/api/timedtext?v=1"), "x"), None);
-        assert_eq!(caption_url(&json!({}), "x"), None);
+        assert_eq!(written(&only("", ok), "x"), Some(format!("{ok}&fmt=json3")));
+        assert_eq!(written(&only("", "https://evil.example/api/timedtext?v=1"), "x"), None);
+        assert_eq!(written(&json!({}), "x"), None);
     }
 
     #[test]

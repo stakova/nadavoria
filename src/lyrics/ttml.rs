@@ -4,7 +4,7 @@ use super::{BREAK_MS, Line};
 
 struct Sung {
     from: u32,
-    to: u32,
+    to: Option<u32>,
     text: String,
 }
 
@@ -81,16 +81,17 @@ fn lines_of(mut sung: Vec<Sung>) -> Vec<Line> {
     sung.retain(|s| !s.text.is_empty());
     sung.sort_by_key(|s| s.from);
     let mut out: Vec<Line> = vec![];
-    let mut over = 0;
+    // When all lines so far are over, if that is known.
+    let mut over = Some(0);
     for s in sung {
-        if !out.is_empty() && s.from.saturating_sub(over) >= BREAK_MS {
-            out.push(Line { at_ms: over, text: String::new() });
+        if let Some(at_ms) = over.filter(|o| !out.is_empty() && s.from.saturating_sub(*o) >= BREAK_MS) {
+            out.push(Line { at_ms, text: String::new() });
         }
-        over = over.max(s.to);
+        over = s.to.map(|to| to.max(over.unwrap_or(0)));
         out.push(Line { at_ms: s.from, text: s.text });
     }
-    if out.last().is_some_and(|l| over > l.at_ms) {
-        out.push(Line { at_ms: over, text: String::new() });
+    if let Some(at_ms) = over.filter(|o| out.last().is_some_and(|l| *o > l.at_ms)) {
+        out.push(Line { at_ms, text: String::new() });
     }
     out
 }
@@ -102,7 +103,7 @@ pub fn lines(ttml: &str) -> Vec<Line> {
             return None;
         }
         let from = ms(attribute(tag, "begin")?)?;
-        let to = attribute(tag, "end").and_then(ms).unwrap_or(from);
+        let to = attribute(tag, "end").and_then(ms);
         Some(Sung { from, to, text: words(rest.split_once("</p>")?.0) })
     });
     lines_of(sung.collect())
@@ -126,7 +127,7 @@ pub fn qrc(xml: &str, title: &str) -> Vec<Line> {
     let sung = body.lines().filter_map(|l| {
         let (head, rest) = l.trim().strip_prefix('[')?.split_once(']')?;
         let (from, long) = pair(head)?;
-        Some(Sung { from, to: from.saturating_add(long), text: lyric(&tidy(&untimed(rest)))?.into() })
+        Some(Sung { from, to: Some(from.saturating_add(long)), text: lyric(&tidy(&untimed(rest)))?.into() })
     });
     let mut sung: Vec<Sung> = sung.collect();
     // The first says which song it is.
@@ -168,7 +169,7 @@ fn lyric(line: &str) -> Option<&str> {
 }
 
 /// "Idol (偶像)" is the song "Idol"; "Yellow (live at Lowlands)" is not "Yellow".
-fn same_song(found: &str, wanted: &str) -> bool {
+pub fn same_song(found: &str, wanted: &str) -> bool {
     let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let (name, note) = found.split_once(['(', '（']).unwrap_or((found, ""));
     plain(found) == plain(wanted) || plain(name) == plain(wanted) && !note.contains(|c: char| c.is_ascii_alphabetic())
@@ -208,6 +209,8 @@ mod tests {
         );
         assert_eq!(length(t), Some(40_500));
         assert_eq!(length("<body><p dur=\"1\">"), None);
+        let endless = "<p begin=\"1\">a</p><p begin=\"9\">b</p>";
+        assert_eq!(shown(&lines(endless)), [(1_000, "a"), (9_000, "b")], "no break where no end is told");
     }
 
     #[test]
