@@ -1,13 +1,16 @@
-//! The words of a track: LRCLIB first, then captions that people wrote.
+//! The words of a track, from whoever has them best timed.
 
 mod ttml;
 
-use serde_json::Value;
+use std::time::Duration;
+
+use serde_json::{Value, json};
 
 use crate::{
     account::is_youtube,
+    catalog,
     error::{Error, Result},
-    innertube::{Client, InnerTube},
+    innertube::{Client, InnerTube, valid_video_id},
     model::Track,
 };
 
@@ -17,28 +20,49 @@ pub struct Line {
     pub text: String,
 }
 
+/// Who wrote the lyrics down, and their page.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Credit {
+    pub name: String,
+    pub url: String,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Lyrics {
     pub source: &'static str,
     /// Whether the times of the lines mean anything.
     pub synced: bool,
     pub lines: Vec<Line>,
+    /// The page of these lyrics, where the source asks for a link.
+    pub page: Option<String>,
+    pub by: Option<Credit>,
 }
 
-const MAX_ANSWER: u64 = 2 << 20;
+/// Where Unison's lyrics and the people who wrote them have their pages.
+pub const UNISON: &str = "https://unison.betterlyrics.org/";
+const AGENT: &str = concat!("Nadavoria/", env!("CARGO_PKG_VERSION"));
+/// LRCLIB sends all lyrics it found at once.
+const MAX_ANSWER: u64 = 4 << 20;
+/// How long one service may take, as others are still to be asked.
+const PATIENCE: Duration = Duration::from_secs(6);
+/// Two lengths further apart than this are of two recordings.
+const SAME_LENGTH_MS: i64 = 2_000;
+
+/// Best first: timed to this very video, then to the same recording, then whatever there is.
+const LADDER: [fn(&InnerTube, &Track) -> Result<Found>; 6] = [unison, apple, qq, lrclib, captions, tab];
 
 pub fn fetch(yt: &InnerTube, t: &Track) -> Result<Option<Lyrics>> {
-    let mut asked = lrclib(yt, t, true);
-    if matches!(asked, Ok(Found::Unknown)) && !t.album.is_empty() {
-        asked = lrclib(yt, t, false);
+    let mut trouble = None;
+    for ask in LADDER {
+        match ask(yt, t) {
+            Ok(Found::Words(l)) => return Ok(Some(l)),
+            Ok(Found::Instrumental) => return Ok(None),
+            Ok(Found::Unknown) => {}
+            Err(e) => trouble = Some(e),
+        }
     }
-    match asked {
-        Ok(Found::Words(l)) => Ok(Some(l)),
-        Ok(Found::Instrumental) => Ok(None),
-        Ok(Found::Unknown) => captions(yt, &t.video_id),
-        // Without captions, too, it stays unknown whether there are words.
-        Err(e) => captions(yt, &t.video_id)?.map(Some).ok_or(e),
-    }
+    // With one of them silent it stays unknown whether there are words.
+    trouble.map_or(Ok(None), Err)
 }
 
 enum Found {
@@ -47,35 +71,145 @@ enum Found {
     Unknown,
 }
 
-fn lrclib(yt: &InnerTube, t: &Track, with_album: bool) -> Result<Found> {
-    let mut url =
-        format!("{}/api/get?artist_name={}&track_name={}", yt.origins.lrclib, percent(&t.artist), percent(&t.title));
-    if with_album && !t.album.is_empty() {
-        url += &format!("&album_name={}", percent(&t.album));
+fn found(source: &'static str, synced: bool, lines: Vec<Line>) -> Found {
+    if lines.iter().all(|l| l.text.is_empty()) {
+        return Found::Unknown;
     }
-    if t.duration_s > 0 {
-        url += &format!("&duration={}", t.duration_s);
-    }
-    let (status, body) = yt.http.get(&url, &[("User-Agent", "nadavoria".into())], MAX_ANSWER)?;
+    Found::Words(Lyrics { source, synced, lines, page: None, by: None })
+}
+
+fn untimed(text: &str) -> Vec<Line> {
+    text.trim().lines().map(|l| Line { at_ms: 0, text: l.trim().into() }).collect()
+}
+
+/// What a service knows. None when it has nothing, wants a key for it, or was asked too often.
+fn ask(yt: &InnerTube, url: &str) -> Result<Option<Value>> {
+    let (status, body) = yt.http.get_within(PATIENCE, url, &[("User-Agent", AGENT.into())], MAX_ANSWER)?;
     match status {
-        200 => {}
-        404 => return Ok(Found::Unknown),
-        code => return Err(Error::Http(code)),
+        200 => serde_json::from_slice(&body).map(Some).map_err(|_| Error::Parse("lyrics")),
+        401 | 404 | 429 => Ok(None),
+        code => Err(Error::Http(code)),
     }
-    let v: Value = serde_json::from_slice(&body).map_err(|_| Error::Parse("lyrics"))?;
-    if v["instrumental"] == true {
-        return Ok(Found::Instrumental);
-    }
-    let words = |synced, lines| Found::Words(Lyrics { source: "LRCLIB", synced, lines });
-    let synced = parse_lrc(v["syncedLyrics"].as_str().unwrap_or_default());
-    if !synced.is_empty() {
-        return Ok(words(true, synced));
-    }
-    let plain = v["plainLyrics"].as_str().unwrap_or_default().trim();
-    if plain.is_empty() {
+}
+
+/// Whether something of this length can be the track. An unknown length can be anything.
+fn as_long(ms: Option<i64>, t: &Track) -> bool {
+    t.duration_s == 0 || ms.is_none_or(|ms| (ms - i64::from(t.duration_s) * 1000).abs() <= SAME_LENGTH_MS)
+}
+
+/// Lyrics that people timed to the video itself.
+fn unison(yt: &InnerTube, t: &Track) -> Result<Found> {
+    if !valid_video_id(&t.video_id) {
         return Ok(Found::Unknown);
     }
-    Ok(words(false, plain.lines().map(|l| Line { at_ms: 0, text: l.trim().into() }).collect()))
+    let Some(v) = ask(yt, &format!("{}/lyrics?v={}", yt.origins.unison, t.video_id))? else {
+        return Ok(Found::Unknown);
+    };
+    let v = &v["data"];
+    let words = v["lyrics"].as_str().unwrap_or_default();
+    let (synced, lines) = match v["format"].as_str() {
+        Some("ttml") => (true, ttml::lines(words)),
+        Some("lrc") => (true, parse_lrc(words)),
+        _ => (false, untimed(words)),
+    };
+    let mut found = found("Unison", synced, lines);
+    if let Found::Words(l) = &mut found {
+        l.page = Some(format!("{UNISON}song/{}", t.video_id));
+        let by = |k: &str| v["submitter"][k].as_str().map(str::trim).filter(|s| !s.is_empty());
+        l.by = by("displayName")
+            .zip(by("keyId"))
+            .map(|(name, key)| Credit { name: name.into(), url: format!("{UNISON}curator/{}", percent(key)) });
+    }
+    Ok(found)
+}
+
+fn better(yt: &InnerTube, t: &Track, path: &str) -> Result<Option<Value>> {
+    let mut url = format!("{}{path}?s={}&a={}", yt.origins.better, percent(&t.title), percent(&t.artist));
+    if !t.album.is_empty() {
+        url += &format!("&al={}", percent(&t.album));
+    }
+    if t.duration_s > 0 {
+        url += &format!("&d={}", t.duration_s);
+    }
+    ask(yt, &url)
+}
+
+/// Apple Music's lyrics.
+fn apple(yt: &InnerTube, t: &Track) -> Result<Found> {
+    let v = better(yt, t, "/getLyrics")?.unwrap_or_default();
+    let sheet = v["ttml"].as_str().unwrap_or_default();
+    if !as_long(ttml::length(sheet).map(i64::from), t) {
+        return Ok(Found::Unknown);
+    }
+    Ok(found("Better Lyrics", true, ttml::lines(sheet)))
+}
+
+fn qq(yt: &InnerTube, t: &Track) -> Result<Found> {
+    let v = better(yt, t, "/qq/getLyrics")?.unwrap_or_default();
+    Ok(found("QQ Music, by Better Lyrics", true, ttml::qrc(v["lyrics"].as_str().unwrap_or_default(), &t.title)))
+}
+
+/// LRCLIB has many sheets for a song. Those of the track's length vote on when the words begin,
+/// for some are another version's; among those that agree, the one with the finest lines is best.
+fn lrclib(yt: &InnerTube, t: &Track) -> Result<Found> {
+    let song = format!("artist_name={}&track_name={}", percent(&t.artist), percent(&t.title));
+    let all = ask(yt, &format!("{}/api/search?{song}", yt.origins.lrclib))?.unwrap_or_default();
+    let ms = |r: &Value| r["duration"].as_f64().map_or(0, |s| (s * 1000.0) as i64);
+    let mut near = all.as_array().cloned().unwrap_or_default();
+    near.retain(|r| as_long(Some(ms(r)), t));
+    if near.is_empty() {
+        // A search ends after 20 of them.
+        let long = if t.duration_s > 0 { format!("&duration={}", t.duration_s) } else { String::new() };
+        near.extend(ask(yt, &format!("{}/api/get?{song}{long}", yt.origins.lrclib))?);
+    }
+    let sung = |l: &Line| !l.text.is_empty();
+    let sheets: Vec<Vec<Line>> = near
+        .iter()
+        .map(|r| parse_lrc(r["syncedLyrics"].as_str().unwrap_or_default()))
+        // One that is silent for half of the track was timed to something shorter.
+        .filter(|s| s.iter().rfind(|l| sung(l)).is_some_and(|l| l.at_ms >= t.duration_s.saturating_mul(500)))
+        .collect();
+    let start = |s: &[Line]| s.iter().find(|l| sung(l)).map_or(0, |l| l.at_ms);
+    // The first of equals, so the order is turned around.
+    let best = sheets.iter().rev().max_by_key(|s| {
+        let votes = sheets.iter().filter(|o| start(o).abs_diff(start(s)) <= 1_000).count();
+        let words: Vec<_> = s.iter().filter(|l| sung(l)).collect();
+        let piled = words.windows(2).any(|w| w[1].at_ms - w[0].at_ms < 300);
+        (votes, !piled, words.len())
+    });
+    if let Some(s) = best {
+        return Ok(found("LRCLIB", true, s.clone()));
+    }
+    let plain = near.iter().filter_map(|r| r["plainLyrics"].as_str()).find(|p| !p.trim().is_empty());
+    Ok(match plain {
+        Some(p) => found("LRCLIB", false, untimed(p)),
+        None if near.iter().any(|r| r["instrumental"] == true) => Found::Instrumental,
+        None => Found::Unknown,
+    })
+}
+
+/// The words YouTube Music itself shows, which come without times.
+fn tab(yt: &InnerTube, t: &Track) -> Result<Found> {
+    let next = catalog::call(yt, vec![], "next", json!({"videoId": t.video_id}))?;
+    let Some(id) = find(&next, &|v| v.as_str().is_some_and(|s| s.starts_with("MPLY"))) else {
+        return Ok(Found::Unknown);
+    };
+    let page = catalog::call(yt, vec![], "browse", json!({"browseId": id}))?;
+    let words = find(&page, &|v| v.get("musicDescriptionShelfRenderer").is_some())
+        .map_or(String::new(), |v| crate::parse::text(&v["musicDescriptionShelfRenderer"]["description"]));
+    Ok(found("YouTube Music", false, untimed(&words)))
+}
+
+/// The first value inside of `v` that fits.
+fn find<'a>(v: &'a Value, fits: &dyn Fn(&Value) -> bool) -> Option<&'a Value> {
+    if fits(v) {
+        return Some(v);
+    }
+    match v {
+        Value::Array(a) => a.iter().find_map(|v| find(v, fits)),
+        Value::Object(o) => o.values().find_map(|v| find(v, fits)),
+        _ => None,
+    }
 }
 
 fn percent(s: &str) -> String {
@@ -83,9 +217,10 @@ fn percent(s: &str) -> String {
     s.bytes().map(|b| if safe(b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-fn captions(yt: &InnerTube, video_id: &str) -> Result<Option<Lyrics>> {
-    let player = yt.player(Client::Vision, video_id)?.json;
-    let Some(url) = caption_url(&player, &yt.origins.www) else { return Ok(None) };
+/// Captions that people wrote.
+fn captions(yt: &InnerTube, t: &Track) -> Result<Found> {
+    let player = yt.player(Client::Vision, &t.video_id)?.json;
+    let Some(url) = caption_url(&player, &yt.origins.www) else { return Ok(Found::Unknown) };
     let (status, body) = yt.http.get(&url, &Client::Vision.headers(), MAX_ANSWER)?;
     if status != 200 {
         return Err(Error::Http(status));
@@ -97,8 +232,7 @@ fn captions(yt: &InnerTube, video_id: &str) -> Result<Option<Lyrics>> {
         let at_ms = e["tStartMs"].as_u64()?.try_into().ok()?;
         (!text.is_empty()).then_some(Line { at_ms, text })
     });
-    let lines: Vec<Line> = lines.collect();
-    Ok((!lines.is_empty()).then_some(Lyrics { source: "YouTube captions", synced: true, lines }))
+    Ok(found("YouTube captions", true, lines.collect()))
 }
 
 /// The captions people wrote: in the track's main language, or the first there are.
@@ -214,24 +348,36 @@ mod tests {
             ..Track::default()
         }
     }
-    /// LRCLIB as given; YouTube with the recorded captions.
-    fn serve(lrclib: impl Fn(&Req) -> Resp + Send + Sync + 'static) -> (TestServer, InnerTube) {
+    /// Services as `hook` has them, which know nothing by themselves; YouTube with the recorded captions.
+    fn serve(hook: impl Fn(&Req) -> Option<Resp> + Send + Sync + 'static) -> (TestServer, InnerTube) {
         let base = std::sync::Arc::new(std::sync::OnceLock::<String>::new());
         let b = base.clone();
         let s = TestServer::start(move |r| {
-            if r.path.starts_with("/api/get") {
-                lrclib(r)
+            if let Some(answer) = hook(r) {
+                answer
             } else if r.path.contains("visitor_id") {
                 Resp::json(&json!({"responseContext": {"visitorData": "V"}}))
             } else if r.path.contains("/player") {
                 Resp::json(&fixture("visionos-player-captions", b.get().unwrap()))
-            } else {
+            } else if r.path.contains("/api/timedtext") {
                 Resp::json(&fixture("timedtext-json3", ""))
+            } else {
+                Resp::new(404, "")
             }
         });
         base.set(s.base.clone()).unwrap();
         let yt = InnerTube::new(Http::new(None).unwrap(), Origins::all(&s.base));
         (s, yt)
+    }
+    /// Answers one path, the start of which is given.
+    fn only(path: &'static str, v: Value) -> impl Fn(&Req) -> Option<Resp> {
+        move |r| r.path.starts_with(path).then(|| Resp::json(&v))
+    }
+    fn sheet(duration: Value, lrc: &str) -> Value {
+        json!({"duration": duration, "syncedLyrics": lrc, "plainLyrics": "plain"})
+    }
+    fn found_by(hook: impl Fn(&Req) -> Option<Resp> + Send + Sync + 'static) -> Lyrics {
+        fetch(&serve(hook).1, &track()).unwrap().unwrap()
     }
 
     #[test]
@@ -283,42 +429,118 @@ mod tests {
     }
 
     #[test]
-    fn lrclib_is_asked_for_exactly_this_track() {
-        let (s, yt) = serve(|_| Resp::json(&json!({"plainLyrics": "p", "syncedLyrics": "[00:01.00]one"})));
+    fn unison_knows_the_video_and_who_to_thank() {
+        let data = |format: &str, words: &str| json!({"data": {"format": format, "lyrics": words, "submitter": {"displayName": "Ann", "keyId": "a/b"}}});
+        let (s, yt) = serve(only("/lyrics?", data("ttml", "<body dur=\"9\"><p begin=\"1\">one</p>")));
         let l = fetch(&yt, &track()).unwrap().unwrap();
-        assert_eq!((l.synced, &l.lines[..], l.source), (true, &[line(1000, "one")][..], "LRCLIB"));
-        let r = &s.requests("/api/get")[0];
-        assert_eq!(
-            r.path,
-            "/api/get?artist_name=Tulus&track_name=Hati-Hati%20%26%20di%20Jalan%3F&album_name=Manusia&duration=242"
-        );
-        assert_eq!(r.headers["user-agent"], "nadavoria");
-        assert_eq!(s.count("/player"), 0);
+        assert_eq!((l.source, l.synced, &l.lines[..]), ("Unison", true, &[line(1000, "one")][..]));
+        assert_eq!(l.page.as_deref(), Some("https://unison.betterlyrics.org/song/3IUqoyTxEU8"));
+        let by = l.by.unwrap();
+        assert_eq!((&*by.name, &*by.url), ("Ann", "https://unison.betterlyrics.org/curator/a%2Fb"));
+        let asked = s.seen.lock().unwrap();
+        assert_eq!((asked.len(), &*asked[0].path), (1, "/lyrics?v=3IUqoyTxEU8"), "nobody else is asked");
+        assert_eq!(asked[0].headers["user-agent"], AGENT);
+        assert_eq!(found_by(only("/lyrics?", data("lrc", "[00:02.00]two"))).lines, [line(2000, "two")]);
+        assert!(!found_by(only("/lyrics?", data("plain", "one\ntwo"))).synced);
+        assert_eq!(found_by(only("/lyrics?", json!({"success": false}))).source, "YouTube captions");
+    }
+
+    #[test]
+    fn apples_lyrics_are_for_a_recording_as_long() {
+        let sung = |dur: &str| only("/getLyrics", json!({"ttml": format!("<body{dur}><p begin=\"1\">one</p></body>")}));
+        let (s, yt) = serve(sung(" dur=\"4:03.9\""));
+        assert_eq!(fetch(&yt, &track()).unwrap().unwrap().source, "Better Lyrics");
+        let path = "/getLyrics?s=Hati-Hati%20%26%20di%20Jalan%3F&a=Tulus&al=Manusia&d=242";
+        assert_eq!(s.requests("/getLyrics")[0].path, path);
+        assert_eq!(found_by(sung("")).source, "Better Lyrics");
+        assert_eq!(found_by(sung(" dur=\"4:04.1\"")).source, "YouTube captions", "another recording");
+        let (s, yt) = serve(sung(" dur=\"9:00\""));
+        let unknown = Track { duration_s: 0, album: String::new(), ..track() };
+        assert_eq!(fetch(&yt, &unknown).unwrap().unwrap().source, "Better Lyrics");
+        assert_eq!(s.requests("/getLyrics")[0].path, "/getLyrics?s=Hati-Hati%20%26%20di%20Jalan%3F&a=Tulus");
+    }
+
+    #[test]
+    fn qqs_lyrics_are_of_the_same_song() {
+        let of = |ti: &str| {
+            let sheet = format!("LyricContent=\"[ti:{ti}]\n[1000,5]one(1000,5)\"/>");
+            only("/qq/getLyrics", json!({"lyrics": sheet}))
+        };
+        assert_eq!(found_by(of("Hati-Hati & di Jalan?")).source, "QQ Music, by Better Lyrics");
+        assert_eq!(found_by(of("Hati-Hati (live)")).source, "YouTube captions");
+    }
+
+    #[test]
+    fn lrclibs_sheets_vote_on_the_time() {
+        let sheets = json!([
+            sheet(json!(242), "[00:50.00]a\n[03:00.00]b\n[03:10.00]c\n[03:20.00]d"),
+            sheet(json!(243), "[00:10.00]a and b\n[03:00.00]c"),
+            sheet(json!(244.0), "[00:10.50]a\n[03:00.00]b\n[03:10.00]c"),
+            sheet(json!(242), "[00:10.40]a\n[03:00.00]b\n[03:00.10]c\n[03:20.00]d"),
+            sheet(json!(260), "[00:50.00]a\n[03:30.00]b"),
+            sheet(json!(null), "[00:50.00]a\n[03:30.00]b"),
+        ]);
+        let (s, yt) = serve(only("/api/search", sheets));
+        let l = fetch(&yt, &track()).unwrap().unwrap();
+        assert_eq!((l.source, l.synced, l.lines[0].at_ms, l.lines.len()), ("LRCLIB", true, 10_500, 3));
+        let r = &s.requests("/api/search")[0];
+        assert_eq!(r.path, "/api/search?artist_name=Tulus&track_name=Hati-Hati%20%26%20di%20Jalan%3F");
+        assert_eq!((s.count("/api/get"), s.count("/player")), (0, 0));
+    }
+
+    #[test]
+    fn a_length_the_search_did_not_show_is_asked_for() {
+        let (s, yt) = serve(|r| {
+            let far = || Resp::json(&json!([sheet(json!(200), "[02:00.00]far")]));
+            let near = || Resp::json(&sheet(json!(242), "[02:30.00]near"));
+            let search = r.path.starts_with("/api/search");
+            if search { Some(far()) } else { r.path.starts_with("/api/get").then(near) }
+        });
+        assert_eq!(fetch(&yt, &track()).unwrap().unwrap().lines, [line(150_000, "near")]);
+        assert!(s.requests("/api/get")[0].path.ends_with("&duration=242"));
+    }
+
+    #[test]
+    fn times_of_a_much_shorter_version_are_not_shown() {
+        let l = found_by(only("/api/search", json!([sheet(json!(242), "[00:10.00]a\n[02:00.00]b")])));
+        assert_eq!((l.synced, l.lines), (false, vec![line(0, "plain")]), "the words are right all the same");
     }
 
     #[test]
     fn plain_words_and_none_at_all() {
-        let (_s, yt) = serve(|_| Resp::json(&json!({"plainLyrics": "one\n\ntwo\n", "syncedLyrics": null})));
-        let l = fetch(&yt, &track()).unwrap().unwrap();
+        let l = found_by(only("/api/search", json!([{"duration": 242, "plainLyrics": "one\n\ntwo\n"}])));
         assert!(!l.synced);
         assert_eq!(l.lines.iter().map(|l| &*l.text).collect::<Vec<_>>(), ["one", "", "two"]);
-        let (s, yt) = serve(|_| Resp::json(&json!({"instrumental": true, "plainLyrics": null, "syncedLyrics": null})));
+        let (s, yt) = serve(only("/api/search", json!([{"duration": 242, "instrumental": true}])));
         assert_eq!(fetch(&yt, &track()).unwrap(), None);
         assert_eq!(s.count("/player"), 0, "an instrumental has no words to look for");
     }
 
     #[test]
-    fn an_unknown_album_is_left_out() {
-        let (s, yt) = serve(|r| {
-            if r.path.contains("album_name") { Resp::new(404, "") } else { Resp::json(&json!({"plainLyrics": "p"})) }
+    fn youtube_musics_own_words_come_last() {
+        let (_s, yt) = serve(|r| {
+            let shelf =
+                json!({"x": [{"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "one\r\ntwo"}]}}}]});
+            let v = match () {
+                _ if r.path.contains("/player") => json!({}),
+                _ if r.path.contains("/next") => json!({"tabs": [{"id": "x"}, {"browseId": "MPLYt_1"}]}),
+                _ if r.path.contains("/browse") && r.json()["browseId"] == "MPLYt_1" => shelf,
+                _ => return None,
+            };
+            Some(Resp::json(&v))
         });
-        assert!(fetch(&yt, &track()).unwrap().is_some());
-        assert_eq!(s.count("/api/get"), 2);
+        let l = fetch(&yt, &track()).unwrap().unwrap();
+        assert_eq!((l.source, l.synced, l.lines), ("YouTube Music", false, vec![line(0, "one"), line(0, "two")]));
+        let nothing = |r: &Req| {
+            let youtube = r.path.contains("/player") || r.path.contains("/next");
+            youtube.then(|| Resp::json(&json!({})))
+        };
+        assert_eq!(fetch(&serve(nothing).1, &track()).unwrap(), None);
     }
 
     #[test]
     fn captions_stand_in() {
-        let (s, yt) = serve(|_| Resp::new(404, ""));
+        let (s, yt) = serve(|_| None);
         let l = fetch(&yt, &track()).unwrap().unwrap();
         assert_eq!((l.synced, l.source), (true, "YouTube captions"));
         assert_eq!(l.lines[0], line(1000, "la la la"));
@@ -341,8 +563,14 @@ mod tests {
 
     #[test]
     fn trouble_is_told_apart_from_no_lyrics() {
-        let (_s, yt) = serve(|_| Resp::new(500, ""));
-        assert!(fetch(&yt, &track()).unwrap().is_some(), "captions help here, too");
+        for trouble in [401, 429, 500] {
+            let silent = move |r: &Req| {
+                (!r.path.contains("youtubei") && !r.path.contains("timed")).then(|| Resp::new(trouble, ""))
+            };
+            assert_eq!(found_by(silent).source, "YouTube captions", "captions help here, too");
+        }
+        let lost = |r: &Req| r.path.starts_with("/lyrics").then(Resp::hang_up);
+        assert_eq!(found_by(lost).source, "YouTube captions");
         let s = TestServer::start(|_| Resp::new(500, ""));
         let yt = InnerTube::new(Http::new(None).unwrap(), Origins::all(&s.base));
         assert!(fetch(&yt, &track()).is_err());

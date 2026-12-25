@@ -25,6 +25,8 @@ pub struct Origins {
     pub www: String,
     pub music: String,
     pub lrclib: String,
+    pub unison: String,
+    pub better: String,
 }
 
 impl Default for Origins {
@@ -33,6 +35,8 @@ impl Default for Origins {
             www: "https://www.youtube.com".into(),
             music: "https://music.youtube.com".into(),
             lrclib: "https://lrclib.net".into(),
+            unison: "https://unison.betterlyrics.org".into(),
+            better: "https://api.betterlyrics.org".into(),
         }
     }
 }
@@ -40,7 +44,8 @@ impl Default for Origins {
 impl Origins {
     /// Everything at one address, for tests.
     pub fn all(base: &str) -> Origins {
-        Origins { www: base.into(), music: base.into(), lrclib: base.into() }
+        let base = || base.to_string();
+        Origins { www: base(), music: base(), lrclib: base(), unison: base(), better: base() }
     }
 }
 
@@ -106,13 +111,23 @@ impl Http {
 
     /// The answer's status and body, which fails past `max` bytes.
     pub fn get(&self, url: &str, headers: &[(&str, String)], max: u64) -> Result<(u16, Vec<u8>)> {
+        self.get_within(Duration::from_secs(20), url, headers, max)
+    }
+
+    pub fn get_within(
+        &self,
+        time: Duration,
+        url: &str,
+        headers: &[(&str, String)],
+        max: u64,
+    ) -> Result<(u16, Vec<u8>)> {
         let mut rq = self.agent.get(url);
         for (k, v) in headers {
             rq = rq.header(*k, v);
         }
         let mut res = rq
             .config()
-            .timeout_global(Some(Duration::from_secs(20)))
+            .timeout_global(Some(time))
             .max_redirects(0)
             .max_redirects_will_error(false)
             .build()

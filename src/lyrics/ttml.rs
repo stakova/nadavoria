@@ -130,7 +130,8 @@ pub fn qrc(xml: &str, title: &str) -> Vec<Line> {
     });
     let mut sung: Vec<Sung> = sung.collect();
     // The first says which song it is.
-    if sung.first().is_some_and(|s| s.text.contains(" - ") && s.text.to_lowercase().starts_with(&title.to_lowercase())) {
+    if sung.first().is_some_and(|s| s.text.contains(" - ") && s.text.to_lowercase().starts_with(&title.to_lowercase()))
+    {
         sung.remove(0);
     }
     lines_of(sung)
@@ -170,8 +171,7 @@ fn lyric(line: &str) -> Option<&str> {
 fn same_song(found: &str, wanted: &str) -> bool {
     let plain = |s: &str| s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
     let (name, note) = found.split_once(['(', '（']).unwrap_or((found, ""));
-    plain(found) == plain(wanted)
-        || plain(name) == plain(wanted) && !note.contains(|c: char| c.is_ascii_alphabetic())
+    plain(found) == plain(wanted) || plain(name) == plain(wanted) && !note.contains(|c: char| c.is_ascii_alphabetic())
 }
 
 #[cfg(test)]
@@ -212,7 +212,17 @@ mod tests {
 
     #[test]
     fn what_is_broken_is_no_lyrics() {
-        for junk in ["", "<", "<p", "<p begin=\"1\">", "<p begin=\"x\">a</p>", "<p begin=\"", "&", "<body dur=\"", "é<p é>é</p>"] {
+        for junk in [
+            "",
+            "<",
+            "<p",
+            "<p begin=\"1\">",
+            "<p begin=\"x\">a</p>",
+            "<p begin=\"",
+            "&",
+            "<body dur=\"",
+            "é<p é>é</p>",
+        ] {
             assert_eq!(lines(junk), [], "{junk}");
             assert_eq!(length(junk), None);
             assert_eq!(qrc(junk, "a"), []);
