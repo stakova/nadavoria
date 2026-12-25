@@ -11,6 +11,7 @@ One 13.6 MB program with no browser inside, no background service and no open po
 
 ![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-34203C)
 ![Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-34203C?logo=rust)
+[![Licence: GPL-3.0](https://img.shields.io/badge/Licence-GPL--3.0-34203C)](LICENSE)
 [![UI: Slint](https://img.shields.io/badge/UI-Slint-34203C)](https://slint.dev)
 
 [**Download**](https://github.com/stakova/nadavoria/releases/latest) ·
@@ -18,7 +19,8 @@ One 13.6 MB program with no browser inside, no background service and no open po
 [Shortcuts](#keyboard-shortcuts) ·
 [Themes](#themes) ·
 [Privacy](#privacy) ·
-[Build](#build-from-source)
+[Build](#build-from-source) ·
+[Contributing](CONTRIBUTING.md)
 
 <img src="docs/screenshots/home.png" alt="The Home page, with the window in the colour of the cover that plays" width="820">
 
@@ -196,12 +198,20 @@ cargo run --release -- --selftest         # run first when playback breaks
 | [`DESIGN.md`](DESIGN.md) | The design system |
 | [`core/`](core) | The Python prototype, kept as a reference |
 
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) has the setup and the rules, and
+[SECURITY.md](SECURITY.md) says how to report a security problem privately.
+
 ## Licence and credits
 
-No licence has been chosen for Nadavoria's own code yet, so all rights are reserved.
+Copyright (C) 2026 stakova. Nadavoria is free software under the [GNU General Public License v3.0](LICENSE), without
+any warranty. You may use, change and share it; if you distribute it or a changed version, its source must be
+available under the same licence.
 
-It is built with [Slint](https://slint.dev) (Royalty-free License 2.0),
+It is built with [Slint](https://slint.dev) (used under GPL-3.0),
 [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0) and [libopus](https://opus-codec.org) (BSD-3-Clause).
-The other libraries have permissive licences such as MIT, Apache-2.0 and BSD.
+The other libraries have permissive licences such as MIT, Apache-2.0 and BSD. All of their texts are in
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Nadavoria is an unofficial project and is not affiliated with YouTube or Google.
