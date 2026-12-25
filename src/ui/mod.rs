@@ -131,6 +131,15 @@ struct Dress {
 /// The place, the colour under it, and the theme that a still picture was painted for.
 type StillOf = (scene::View, theme::Rgba, i32);
 
+/// A still picture of a theme on the player or behind the floating lyrics.
+#[derive(Default)]
+struct Still {
+    /// Width, height and radius of what it lies on.
+    size: Cell<(f32, f32, f32)>,
+    of: Cell<Option<StillOf>>,
+    painting: Cell<bool>,
+}
+
 /// A cover, the size in pixels, and the look of the window.
 type MistOf = (String, (u32, u32), Theme);
 
@@ -146,10 +155,7 @@ struct Ui {
     floating: RefCell<Option<Floating>>,
     float_soon: Timer,
     held: Cell<Option<shell::Held>>,
-    /// How large it is, and what its art was painted for last.
-    float_size: Cell<(f32, f32)>,
-    float_of: Cell<Option<StillOf>>,
-    float_rest: Timer,
+    float_art: Still,
     hidden: Cell<bool>,
     media: RefCell<Option<Media>>,
     /// Where the row lies that has the keyboard.
@@ -189,6 +195,8 @@ struct Ui {
     painting: Cell<bool>,
     /// What the ground of a light theme was painted for last.
     grounded: Cell<Option<StillOf>>,
+    /// The player's ornament in a light theme.
+    panel_art: Still,
     /// The next piece of it, once made.
     ahead: RefCell<Option<Arc<scene::Span>>>,
     making: Cell<bool>,
@@ -310,9 +318,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         floating: RefCell::default(),
         float_soon: Timer::default(),
         held: Cell::default(),
-        float_size: Cell::default(),
-        float_of: Cell::default(),
-        float_rest: Timer::default(),
+        float_art: Still::default(),
         hidden: Cell::new(false),
         media: RefCell::default(),
         focused: Cell::new(None),
@@ -342,6 +348,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         tiles,
         painting: Cell::default(),
         grounded: Cell::default(),
+        panel_art: Still::default(),
         ahead: RefCell::default(),
         making: Cell::default(),
         bar: RefCell::default(),
@@ -601,8 +608,12 @@ impl Ui {
             let Some(ui) = me.upgrade() else { return Default::default() };
             let Some(scene) = ui.dress.borrow().scene.clone() else { return Default::default() };
             let k = ui.window.window().scale_factor();
-            let over = if scene.light() { (scene::OVER * k).round() } else { 0.0 };
-            scene.panel((w * k).round() as u32, (h * k).round() as u32, radius * k, k, over)
+            let panel = scene.panel((w * k).round() as u32, (h * k).round() as u32, radius * k, k, 0.0);
+            slint::Image::from_rgba8_premultiplied(panel)
+        });
+        on!(on_player_sized, |ui, w, h, radius| {
+            ui.panel_art.size.set((w, h, radius));
+            ui.paint_panel();
         });
         on!(on_float, |ui| ui.float());
         on!(on_open_credit, |ui, page| {
@@ -769,6 +780,7 @@ impl Ui {
         self.staged.take();
         self.ahead.take();
         self.tiles.set_vec(vec![]);
+        look.set_panel_art(slint::Image::default());
         let stage = self.dress.borrow().stage.clone();
         put_shape(&Look::get(&self.window), &own, &stage);
         if let Some(f) = &*self.floating.borrow() {
@@ -1943,20 +1955,74 @@ impl Ui {
         );
     }
 
-    /// Paints what lies behind the floating lyrics, when it is not the one there already.
-    fn paint_float(&self) {
-        let floating = self.floating.borrow();
-        let Some(f) = &*floating else { return };
-        let scale = f.window().scale_factor();
+    /// Paints what lies behind the floating lyrics.
+    fn paint_float(self: &Rc<Self>) {
+        let Some(scale) = self.floating.borrow().as_ref().map(|f| f.window().scale_factor()) else { return };
+        let (scene, color) = {
+            let d = self.dress.borrow();
+            (d.scene.clone(), d.to.background)
+        };
+        self.paint_still(
+            |ui| &ui.float_art,
+            (scale, color),
+            move |v, _| scene.map(|s| s.float(v.width, v.height, scale, color)),
+            |ui, art| {
+                if let Some(f) = &*ui.floating.borrow() {
+                    f.global::<Look>().set_float_art(art.map(slint::Image::from_rgb8).unwrap_or_default());
+                }
+            },
+            Self::paint_float,
+        );
+    }
+
+    /// Paints the player's ornament in a light theme. Heavy ones have theirs from `Backend.panel`.
+    fn paint_panel(self: &Rc<Self>) {
+        let Some(scene) = self.dress.borrow().scene.clone().filter(|s| s.light()) else { return };
+        let scale = self.window.window().scale_factor();
+        self.paint_still(
+            |ui| &ui.panel_art,
+            (scale, theme::Rgba::default()),
+            move |v, radius| scene.panel(v.width, v.height, radius * scale, scale, (scene::OVER * scale).round()),
+            |ui, art| Look::get(&ui.window).set_panel_art(slint::Image::from_rgba8_premultiplied(art)),
+            Self::paint_panel,
+        );
+    }
+
+    /// Paints a still picture when it is not the one there already: the first of a theme at once, and
+    /// one for another size or colour on a worker, one at a time. Until then the last one shows.
+    fn paint_still<T: Send + 'static>(
+        self: &Rc<Self>,
+        which: fn(&Ui) -> &Still,
+        (scale, color): (f32, theme::Rgba),
+        paint: impl FnOnce(scene::View, f32) -> T + Send + 'static,
+        show: fn(&Ui, T),
+        again: fn(&Rc<Ui>),
+    ) {
+        let still = which(self);
+        let (w, h, radius) = still.size.get();
         let px = |l: f32| (l * scale).round().clamp(0.0, 8000.0) as u32;
-        let (w, h) = self.float_size.get();
-        let d = self.dress.borrow();
         let view = scene::View { width: px(w), height: px(h), scale, ..Default::default() };
-        let of = Some((view, d.to.background, Look::get(&self.window).get_worn()));
-        if self.float_of.replace(of) != of {
-            let art = d.scene.as_ref().map(|s| s.float(view.width, view.height, scale, d.to.background));
-            f.global::<Look>().set_float_art(art.unwrap_or_default());
+        let of = (view, color, Look::get(&self.window).get_worn());
+        if still.of.get().is_none_or(|o| o.0.width == 0 || o.2 != of.2) {
+            still.of.set(Some(of));
+            return show(self, paint(view, radius));
         }
+        if still.painting.get() || still.of.get() == Some(of) {
+            return;
+        }
+        still.painting.set(true);
+        spawn(
+            move || paint(view, radius),
+            move |ui, art| {
+                which(ui).painting.set(false);
+                if Look::get(&ui.window).get_worn() == of.2 {
+                    which(ui).of.set(Some(of));
+                    show(ui, art);
+                }
+                // It may have another size by now.
+                again(ui);
+            },
+        );
     }
 
     /// Has the next piece of a drawn scene made while there is time.
@@ -2141,22 +2207,14 @@ impl Ui {
             ui.held.set(held);
         });
         on!(on_sized, |ui, w, h| {
-            ui.float_size.set((w, h));
-            if ui.float_of.get().is_none() {
-                ui.paint_float();
-            } else if !ui.float_rest.running() {
-                // Now and then only: a window that is being resized asks for every step.
-                let me = Rc::downgrade(&ui);
-                ui.float_rest.start(TimerMode::SingleShot, Duration::from_millis(80), move || {
-                    me.upgrade().into_iter().for_each(|ui| ui.paint_float())
-                });
-            }
+            ui.float_art.size.set((w, h, 0.0));
+            ui.paint_float();
         });
         on!(on_drag, |ui| ui.pull());
         on!(on_drop, |ui| if ui.held.take().is_some() {
             ui.keep_place();
         });
-        self.float_of.set(None);
+        self.float_art.of.set(None);
         let front = shell::front();
         let was = self.app.settings.lock().unwrap().floating;
         if let Some([x, y, ..]) = was {

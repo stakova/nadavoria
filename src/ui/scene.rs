@@ -941,16 +941,17 @@ impl Scene {
         let k = width / BAR;
         let (w, h) = ((460.0 * k).ceil() as u32, (34.0 * k).ceil() as u32);
         let m = Transform::from_row(k, 0.0, 0.0, k, 10.0 * k, 20.0 * k);
-        to_image(Pixmap::new(w, h).and_then(|p| self.image(&self.bar, moment(at), p, &[(m, 0, w)])))
+        let bar = Pixmap::new(w, h).and_then(|p| self.image(&self.bar, moment(at), p, &[(m, 0, w)]));
+        Image::from_rgba8_premultiplied(to_buffer(bar))
     }
 
     /// The ornament of the player: its left half from the left end of the drawing, the other from the right.
     /// The image is `over` higher than the player, for what rises above it.
-    pub fn panel(&self, width: u32, height: u32, radius: f32, scale: f32, over: f32) -> Image {
-        let Some(panel) = &self.panel else { return Image::default() };
+    pub fn panel(&self, width: u32, height: u32, radius: f32, scale: f32, over: f32) -> SharedPixelBuffer<Rgba8Pixel> {
+        let Some(panel) = &self.panel else { return SharedPixelBuffer::new(0, 0) };
         let image = Pixmap::new(width, height + over as u32)
             .and_then(|p| self.image(panel, 0.0, p, &halves(width, PANEL, scale, over)));
-        to_image(image.and_then(|mut i| {
+        to_buffer(image.and_then(|mut i| {
             let mut mask = Mask::new(i.width(), i.height())?;
             let player = round(width as f32, height as f32, radius)?;
             mask.fill_path(&player, FillRule::Winding, true, Transform::from_translate(0.0, over));
@@ -963,11 +964,11 @@ impl Scene {
 
     /// What lies behind the floating lyrics, over `color`; like the player's ornament from both ends, and
     /// from the lower edge up.
-    pub fn float(&self, width: u32, height: u32, scale: f32, color: Rgba) -> Image {
-        let Some(float) = &self.float else { return Image::default() };
+    pub fn float(&self, width: u32, height: u32, scale: f32, color: Rgba) -> Picture {
+        let Some(float) = &self.float else { return Picture::new(0, 0) };
         let parts = halves(width, FLOAT.0, scale, height as f32 - FLOAT.1 * scale);
         let image = ground_of(color, width, height).and_then(|p| self.image(float, 0.0, p, &parts));
-        image.map_or_else(Image::default, |p| Image::from_rgb8(picture(&p)))
+        image.map_or_else(|| Picture::new(0, 0), |p| picture(&p))
     }
 
     /// What stands still behind the window, over `color`; an empty picture where there is no such drawing.
@@ -1034,19 +1035,19 @@ impl Scene {
         None
     }
 
-    /// Where the floating lyrics cannot be read.
+    /// Where the words of the floating window cannot be read.
     fn faint(&self, look: &Theme) -> Option<String> {
         // The window's edges are free.
         const EDGE: u32 = 12;
         for (width, height) in [(320, 56), (380, 150), (700, 300)] {
-            let image = self.float(width, height, 1.0, look.background).to_rgb8();
-            for (i, c) in image.iter().flat_map(|p| p.as_slice().iter().enumerate()) {
+            for (i, c) in self.float(width, height, 1.0, look.background).as_slice().iter().enumerate() {
                 let (x, y, c) = (i as u32 % width, i as u32 / width, [c.r, c.g, c.b, 255]);
                 let inside = (EDGE..width - EDGE).contains(&x) && (EDGE..height - EDGE).contains(&y);
-                if inside && contrast(look.text, c) < READS {
+                let hidden = [(look.text, "text"), (look.dim, "dim")].into_iter().find(|w| contrast(w.0, c) < READS);
+                if let Some((_, words)) = hidden.filter(|_| inside) {
                     let x = if x < width / 2 { x } else { x + FLOAT.0 as u32 - width };
                     let y = y + FLOAT.1 as u32 - height;
-                    return Some(format!("“float” hides the lyrics: {} at {x}, {y} of the drawing.", hex(c)));
+                    return Some(format!("“float” hides “{words}”: {} at {x}, {y} of the drawing.", hex(c)));
                 }
             }
         }
@@ -1104,14 +1105,11 @@ fn round(w: f32, h: f32, r: f32) -> Option<Path> {
     p.finish()
 }
 
-fn to_image(p: Option<Pixmap>) -> Image {
-    p.map_or_else(Image::default, |p| {
-        Image::from_rgba8_premultiplied(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-            p.data(),
-            p.width(),
-            p.height(),
-        ))
-    })
+fn to_buffer(p: Option<Pixmap>) -> SharedPixelBuffer<Rgba8Pixel> {
+    p.map_or_else(
+        || SharedPixelBuffer::new(0, 0),
+        |p| SharedPixelBuffer::clone_from_slice(p.data(), p.width(), p.height()),
+    )
 }
 
 type Picture = SharedPixelBuffer<Rgb8Pixel>;
@@ -1676,7 +1674,7 @@ mod tests {
         // One without a ground has nothing to keep.
         let s = serde_json::from_str::<Scene>(r#"{"bar": {}, "clips": [], "gradients": []}"#).unwrap();
         assert_eq!(s.ground(&view(760, 700, 1.0), [9; 4]).width(), 0);
-        assert_eq!(s.float(380, 150, 1.0, [9; 4]).size().width, 0);
+        assert_eq!(s.float(380, 150, 1.0, [9; 4]).width(), 0);
     }
 
     #[test]
@@ -1688,8 +1686,7 @@ mod tests {
         for width in [320, 700, 2600] {
             for (scale, long) in [(1.0, 10), (1.5, 15)] {
                 let px = |n: f32| (n * scale) as u32;
-                let ends = |image: Image, y: u32| {
-                    let p = image.to_rgba8().unwrap();
+                let ends = |p: SharedPixelBuffer<Rgba8Pixel>, y: u32| {
                     assert_eq!(p.width(), width);
                     let row = &p.as_slice()[(y * width) as usize..][..width as usize];
                     let on = |p: &&Rgba8Pixel| (p.r, p.a) == (255, 255);
@@ -1697,10 +1694,11 @@ mod tests {
                     (left, right)
                 };
                 let panel = || s.panel(width, px(88.0), px(24.0) as f32, scale, px(24.0) as f32);
-                assert_eq!(panel().size().height, px(112.0));
+                assert_eq!(panel().height(), px(112.0));
                 assert_eq!(ends(panel(), px(24.0 + 45.0)), (long, long), "{width}, {scale}");
                 assert_eq!(ends(panel(), 0), (long, 0), "{width}, {scale}");
                 let float = s.float(width, px(150.0), scale, [9, 9, 9, 255]);
+                let float = Image::from_rgb8(float).to_rgba8().unwrap();
                 assert_eq!(ends(float, px(145.0)), (long, long), "{width}, {scale}");
             }
         }
@@ -1714,6 +1712,10 @@ mod tests {
         assert_eq!(faults(&own), Vec::<String>::new());
         let look = theme::Theme::default;
         let block = |x: i32, y: i32| json!({"d": format!("M{x} {y}h20v20h-20Z"), "f": "#fff"});
+        // Too near to the quieter words only.
+        let gray = json!({"d": "M100 570h20v20h-20Z", "f": "#686868"});
+        let all = faults(&pack(light(json!({}), json!({}), gray), look()));
+        assert!(all.len() == 1 && all[0].contains("“dim”"), "{all:?}");
         let named = |ground, float, what: &str| {
             let all = faults(&pack(light(ground, json!({}), float), look()));
             assert!(all.len() == 1 && all[0].contains(what), "{what}: {all:?}");
@@ -1724,7 +1726,7 @@ mod tests {
         let edges = json!({"d": "M0 0H1200V600H0ZM12 0V588H1188V0Z", "f": "#fff", "e": 1});
         assert_eq!(faults(&pack(light(block(3400, 2100), json!({}), edges), look())), Vec::<String>::new());
         let pale = theme::Theme { dim: look().surface, ..look() };
-        let all = faults(&pack(light(json!({}), json!({}), json!({})), pale));
+        let all = faults(&pack(light(json!({}), json!({}), json!(null)), pale));
         assert!(all.len() == 2 && all.iter().all(|f| f.contains("“dim”")), "{all:?}");
     }
 

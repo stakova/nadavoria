@@ -93,7 +93,10 @@ fn check_themes(files: &[String]) -> bool {
         faults.iter().for_each(|f| println!("{name}: {f}"));
         faults.is_empty()
     };
-    files.iter().filter(|f| !check(f)).count() == 0
+    if files.is_empty() {
+        println!("--check-theme needs one or more .theme files.");
+    }
+    !files.is_empty() && files.iter().filter(|f| !check(f)).count() == 0
 }
 
 fn main() {

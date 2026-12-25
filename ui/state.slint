@@ -229,6 +229,8 @@ export global Backend {
     // The progress line and the player's ornament of a drawn scene; the last number is `Theme.worn`.
     pure callback bar(float, length, int) -> image;
     pure callback panel(length, length, length, int) -> image;
+    // The player's width, height and radius, for `Theme.panel-art`.
+    callback player-sized(length, length, length);
     pure callback time(float) -> string;
 
     // `version` rises when covers arrived, so that the ones in sight are asked for again.

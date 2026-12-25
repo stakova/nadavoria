@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Edge, IconButton, Link, Slider, Swap, Toggle, Verge } from "controls.slint";
+import { Edge, Halves, IconButton, Link, Slider, Swap, Toggle, Verge } from "controls.slint";
 import { Backend, Nav, Now, Page } from "state.slint";
 
 export component PlayBar inherits Rectangle {
@@ -22,6 +22,14 @@ export component PlayBar inherits Rectangle {
             Backend.volume(root.before);
         }
     }
+    property <length> dot: 1phx;
+    property <int> worn: Theme.worn;
+    function tell() { if (Theme.light) { Backend.player-sized(root.width, root.height, root.border-radius); } }
+    changed width => { self.tell(); }
+    changed height => { self.tell(); }
+    changed border-radius => { self.tell(); }
+    changed dot => { self.tell(); }
+    changed worn => { self.tell(); }
     height: Theme.player-height;
     border-radius: min(self.height / 2, Theme.corner-radius * 4 / 3);
     background: Theme.surface;
@@ -42,7 +50,8 @@ export component PlayBar inherits Rectangle {
         background: @linear-gradient(90deg, Theme.raised, Theme.surface);
     }
 
-    if Theme.drawn: Image { y: root.height - self.height; width: 100%; height: root.height + (Theme.light ? 24px : 0px); image-fit: fill; source: Backend.panel(root.width, root.height, root.border-radius, Theme.worn); }
+    if Theme.drawn && !Theme.light: Image { width: 100%; height: 100%; image-fit: fill; source: Backend.panel(root.width, root.height, root.border-radius, Theme.worn); }
+    if Theme.light: Halves { y: -24px; width: 100%; height: root.height + 24px; art: Theme.panel-art; }
     if Theme.pixel: Edge { }
     if Theme.pixel: Verge { x: 0; y: -6px; width: root.width; }
 

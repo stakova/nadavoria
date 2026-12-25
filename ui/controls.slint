@@ -76,6 +76,25 @@ export component Scene inherits Rectangle {
     }
 }
 
+// A theme's picture for a size of this place. Until a resized place has its own, each half of the last
+// one keeps to its own side, as large as it is.
+export component Halves inherits Rectangle {
+    in property <image> art;
+    for right in root.art.width > 0 ? [false, true] : []: Rectangle {
+        x: right ? root.width / 2 : 0px;
+        width: root.width / 2;
+        height: root.height;
+        clip: true;
+        Image {
+            x: right ? parent.width - self.width : 0px;
+            y: parent.height - self.height;
+            width: root.art.width * 1phx;
+            height: root.art.height * 1phx;
+            source: root.art;
+        }
+    }
+}
+
 // What lies on the edge of the player, such as grass, over the ground that its parent draws.
 export component Verge inherits Rectangle {
     height: 16px;

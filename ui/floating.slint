@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Edge, Goal, IconButton, Scene, Verge, Walker } from "controls.slint";
+import { Edge, Goal, Halves, IconButton, Scene, Verge, Walker } from "controls.slint";
 import { WordLine } from "state.slint";
 
 // How high words are at a size and a width.
@@ -125,22 +125,8 @@ export component Floating inherits Window {
         root.arrived = 1;
     }
 
-    property <bool> dressed: Theme.float-art.width > 0;
-    Rectangle { visible: !Theme.pixel && !root.dressed; background: @linear-gradient(160deg, Theme.surface, Theme.background); }
-    // Each half keeps to its own side, so that it lies right while the window is resized, too.
-    for right in root.dressed ? [false, true] : []: Rectangle {
-        x: right ? root.width / 2 : 0px;
-        width: root.width / 2;
-        height: root.height;
-        clip: true;
-        Image {
-            x: right ? parent.width - self.width : 0px;
-            y: parent.height - self.height;
-            width: Theme.float-art.width * 1phx;
-            height: Theme.float-art.height * 1phx;
-            source: Theme.float-art;
-        }
-    }
+    Rectangle { visible: !Theme.pixel && Theme.float-art.width == 0; background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    Halves { width: 100%; height: 100%; art: Theme.float-art; }
     if Theme.pixel: Scene { width: 100%; height: 100%; sunk: root.low ? 70px : 0px; lights: !root.low; beat: Math.floor(root.position); }
     if Theme.pixel: Rectangle {
         property <length> earth: root.low ? 7px : 49px;

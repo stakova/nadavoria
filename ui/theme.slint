@@ -57,6 +57,8 @@ export global Theme {
     in property <[Tile]> tiles;
     // Rises with each change of the theme, for what is painted with it.
     in property <int> worn;
+    // The player's ornament in a light theme; it is 24px higher than the player.
+    in property <image> panel-art;
     // What lies behind the floating lyrics, at the window's size. Empty in most themes.
     in property <image> float-art;
     out property <length> walker-width: root.stage.walker * 2px;
