@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Edge, Grass, IconButton, Link, Slider, Swap, Toggle } from "controls.slint";
+import { Edge, IconButton, Link, Slider, Swap, Toggle, Verge } from "controls.slint";
 import { Backend, Nav, Now, Page } from "state.slint";
 
 export component PlayBar inherits Rectangle {
@@ -43,7 +43,7 @@ export component PlayBar inherits Rectangle {
     }
 
     if Theme.pixel: Edge { }
-    if Theme.pixel: Grass { x: 0; y: -6px; width: root.width; }
+    if Theme.pixel: Verge { x: 0; y: -6px; width: root.width; }
 
     VerticalLayout {
         property <float> closed: Now.any ? root.away : 1;

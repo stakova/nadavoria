@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Spot, Stage, Theme } from "theme.slint";
 import { Cover, Edge, Hint, Icon, IconButton, Ring, Scene } from "controls.slint";
 import { Backend, Nav, Now, Page, Prefs, Tip, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
@@ -6,7 +6,7 @@ import { Content } from "pages.slint";
 export { Tray, TrayMenu } from "tray.slint";
 export { Floating } from "floating.slint";
 
-export { Backend, Now, Page, Prefs, Theme, Words }
+export { Backend, Now, Page, Prefs, Spot, Stage, Theme, Words }
 
 component NavItem inherits Rectangle {
     in property <Nav> to;

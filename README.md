@@ -113,7 +113,14 @@ YouTube, whichever has the best timing for the track.
 
 ## Themes
 
-Choose one in **Settings → Theme**. **New theme** writes a file with every setting and opens it in Notepad; the window
+Choose one in **Settings → Theme**. Three come with the app besides the built-in look, and in each somebody goes along
+with the song and rests while it is paused:
+
+- **Firefly Hollow:** a pixel-art forest at night, with a sprout.
+- **Last Train:** a pixel-art night journey along a bay. The city goes by while the train runs to the next station.
+- **Wayang:** a Javanese shadow play on lamp-lit cloth, with a puppet on its way to the gunungan. A light theme.
+
+**New theme** writes a file with every setting and opens it in Notepad; the window
 changes as soon as you save. A theme can also hold only what it changes:
 
 ```json
@@ -137,7 +144,8 @@ Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's
 | `corner_radius`, `cover_radius` | 0 for square corners |
 | `row_height`, `card_size`, `sidebar_width` | From a `sidebar_width` of 150, names stand beside the icons |
 | `lyrics_blur` | How soft the lyrics are that are not sung now, 0 to 2 |
-| `pixel_art` | `true` for the forest, blocky edges and the sprout, in your colours; its font is `Nadavoria Pixel` |
+| `pixel_art` | `true` for a scene, blocky edges and somebody who goes along with the song, in your colours; `Nadavoria Pixel` is a font for it |
+| `scene` | Which one, with `pixel_art`: `forest`, `train` or `wayang` |
 | `motion` | 0 stops all movement, 2 takes twice as long |
 
 Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade but do not

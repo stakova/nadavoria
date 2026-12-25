@@ -12,7 +12,13 @@ use crate::error::{Error, Result};
 
 pub const BUILT_IN: &str = "Nadavoria";
 /// More themes that come with the app, written like anybody's.
-const BUNDLED: [(&str, &str); 1] = [("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json"))];
+const BUNDLED: [(&str, &str); 3] = [
+    ("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json")),
+    ("Last Train", include_str!("../assets/pixel/Last Train.json")),
+    ("Wayang", include_str!("../assets/pixel/Wayang.json")),
+];
+/// What a pixel-art theme can be played on; `ui::pixel` has the pictures.
+pub const SCENES: [&str; 3] = ["forest", "train", "wayang"];
 const MAX_FILE: u64 = 64 << 10;
 
 /// Red, green, blue, opacity.
@@ -47,16 +53,24 @@ macro_rules! theme {
     };
     (@type color) => { Rgba };
     (@type text) => { String };
+    (@type scene) => { String };
     (@type switch) => { bool };
     (@type number) => { f32 };
     (@default color $d:expr) => { color($d).expect("a built-in colour") };
     (@default text $d:expr) => { $d.into() };
+    (@default scene $d:expr) => { $d.into() };
     (@default switch $d:expr) => { $d };
     (@default number $d:expr) => { $d.0 };
     (@read color $v:ident $d:expr) => {
         $v.as_str().and_then(color).ok_or("needs a colour such as \"#ffb454\"")?
     };
     (@read text $v:ident $d:expr) => { $v.as_str().ok_or("needs a text in quotes")?.trim().into() };
+    (@read scene $v:ident $d:expr) => {
+        $v.as_str()
+            .filter(|s| SCENES.contains(s))
+            .ok_or_else(|| format!("needs one of \"{}\"", SCENES.join("\", \"")))?
+            .into()
+    };
     (@read switch $v:ident $d:expr) => { $v.as_bool().ok_or("needs true or false")? };
     (@read number $v:ident $d:expr) => {{
         let (_, from, to) = $d;
@@ -65,6 +79,7 @@ macro_rules! theme {
     }};
     (@write color $v:expr) => { format!("\"{}\"", hex($v)) };
     (@write text $v:expr) => { Value::from($v.as_str()) };
+    (@write scene $v:expr) => { Value::from($v.as_str()) };
     (@write switch $v:expr) => { $v };
     (@write number $v:expr) => { $v };
 }
@@ -100,8 +115,10 @@ theme! {
     lyrics_blur: number = (1.0, 0.0, 2.0);
     /// 0 stops all motion, 2 takes twice as long.
     motion: number = (1.0, 0.0, 3.0);
-    /// A forest at night behind everything, blocky edges, and a sprout that walks along the song.
+    /// A scene behind everything, blocky edges, and somebody who walks along the song.
     pixel_art: switch = false;
+    /// Which one, with `pixel_art`.
+    scene: scene = "forest";
 }
 
 impl Theme {
@@ -261,14 +278,21 @@ mod tests {
     fn a_new_theme_holds_everything_and_overwrites_nothing() {
         let d = tempfile::tempdir().unwrap();
         let folder = d.path().join("themes");
-        assert_eq!(names(&folder), ["Firefly Hollow"]);
+        assert_eq!(names(&folder), ["Firefly Hollow", "Last Train", "Wayang"]);
         let look = Theme { accent: [1, 2, 3, 4], motion: 0.5, ..Theme::default() };
         assert_eq!(create(&folder, &look).unwrap(), "My theme");
         assert_eq!(create(&folder, &Theme::default()).unwrap(), "My theme 2");
         assert_eq!(load(&folder, "My theme"), (look, vec![]));
         std::fs::write(file(&folder, "Firefly Hollow"), "{}").unwrap();
-        assert_eq!(names(&folder), ["Firefly Hollow", "My theme", "My theme 2"]);
+        assert_eq!(names(&folder), ["Firefly Hollow", "Last Train", "Wayang", "My theme", "My theme 2"]);
         assert!(changed(&folder, "My theme").is_some());
+    }
+
+    #[test]
+    fn a_scene_is_one_that_exists() {
+        assert_eq!(parse(r#"{"pixel_art": true, "scene": "train"}"#).0.scene, "train");
+        let (t, notes) = parse(r#"{"scene": "moon"}"#);
+        assert_eq!((&*t.scene, notes.len()), ("forest", 1));
     }
 
     #[test]

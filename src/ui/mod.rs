@@ -19,8 +19,8 @@ use std::{
 use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Floating, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Theme as Look, Tray,
-    TrayMenu, Who, WordLine, Words,
+    AppWindow, Backend, CardData, Do, Floating, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Spot, Stage,
+    Theme as Look, Tray, TrayMenu, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -110,7 +110,7 @@ struct Dress {
     own: Theme,
     changed: Option<std::time::SystemTime>,
     /// Empty but for pixel-art themes.
-    art: pixel::Art,
+    stage: Stage,
     /// Of the last cover that had one to tell.
     tone: Option<Tone>,
     shown: Theme,
@@ -379,10 +379,9 @@ macro_rules! answer {
 }
 
 /// Hands a theme's fonts and measures to a window.
-fn put_shape(l: &Look, t: &Theme, art: &pixel::Art) {
+fn put_shape(l: &Look, t: &Theme, stage: &Stage) {
     l.set_pixel(t.pixel_art);
-    l.set_scene(art.scene.clone());
-    l.set_sprites(art.sprites.clone());
+    l.set_stage(stage.clone());
     l.set_font(t.font.as_str().into());
     l.set_title_font(t.title_font.as_str().into());
     l.set_icon_font(t.icon_font.as_str().into());
@@ -647,15 +646,15 @@ impl Ui {
         {
             let mut d = self.dress.borrow_mut();
             d.changed = theme::changed(&folder, &name);
-            if own.pixel_art != d.own.pixel_art {
-                d.art = if own.pixel_art { pixel::Art::new() } else { pixel::Art::default() };
+            if (own.pixel_art, &own.scene) != (d.own.pixel_art, &d.own.scene) {
+                d.stage = if own.pixel_art { pixel::stage(&own.scene) } else { Stage::default() };
             }
             d.own = own.clone();
         }
-        let art = self.dress.borrow().art.clone();
-        put_shape(&Look::get(&self.window), &own, &art);
+        let stage = self.dress.borrow().stage.clone();
+        put_shape(&Look::get(&self.window), &own, &stage);
         if let Some(f) = &*self.floating.borrow() {
-            put_shape(&f.global::<Look>(), &own, &art);
+            put_shape(&f.global::<Look>(), &own, &stage);
         }
         self.mist();
         Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
@@ -1687,7 +1686,7 @@ impl Ui {
         };
         {
             let d = self.dress.borrow();
-            put_shape(&m.global::<Look>(), &d.own, &d.art);
+            put_shape(&m.global::<Look>(), &d.own, &d.stage);
             put_colors(&m.global::<Look>(), &d.shown);
         }
         m.set_playing(self.app.player.snapshot().playing);
@@ -1754,7 +1753,7 @@ impl Ui {
         };
         {
             let d = self.dress.borrow();
-            put_shape(&f.global::<Look>(), &d.own, &d.art);
+            put_shape(&f.global::<Look>(), &d.own, &d.stage);
             put_colors(&f.global::<Look>(), &d.shown);
         }
         macro_rules! on {

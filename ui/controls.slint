@@ -49,11 +49,24 @@ export component Scene inherits Rectangle {
         y: root.height - self.height + root.sunk;
         width: 320px * root.k;
         height: 180px * root.k;
-        source: Theme.scene;
+        source: Theme.stage.scene;
         image-fit: fill;
         image-rendering: pixelated;
     }
-    for at[i] in [{ x: 52, y: 118 }, { x: 134, y: 131 }, { x: 206, y: 122 }, { x: 246, y: 135 }, { x: 280, y: 121 }]: Rectangle {
+    // One pixel with each beat. The second one follows the first.
+    if Theme.stage.passing.width > 0: Rectangle {
+        property <int> gone: Theme.still ? 0 : Math.mod(root.beat, 320);
+        for i in 2: Image {
+            x: ground.x + (i * 320 - parent.gone) * root.k * 1px;
+            y: ground.y + Theme.stage.passing-y * root.k * 1px;
+            width: ground.width;
+            height: self.source.height * root.k * 1px;
+            source: Theme.stage.passing;
+            image-fit: fill;
+            image-rendering: pixelated;
+        }
+    }
+    for at[i] in Theme.stage.lights: Rectangle {
         x: ground.x + at.x * root.k * 1px;
         y: ground.y + at.y * root.k * 1px;
         width: root.k * 1px;
@@ -63,8 +76,8 @@ export component Scene inherits Rectangle {
     }
 }
 
-// Grass, over earth that its parent draws.
-export component Grass inherits Rectangle {
+// What lies on the edge of the player, such as grass, over the ground that its parent draws.
+export component Verge inherits Rectangle {
     height: 16px;
     clip: true;
     for i in Math.ceil(root.width / 640px): Image {
@@ -72,26 +85,40 @@ export component Grass inherits Rectangle {
         y: 0;
         width: 640px;
         height: 16px;
-        source: Theme.sprites;
-        source-clip-y: 12;
-        source-clip-width: 320;
-        source-clip-height: 8;
+        source: Theme.stage.sprites;
+        source-clip-y: 12 * Theme.stage.fine;
+        source-clip-width: 320 * Theme.stage.fine;
+        source-clip-height: 8 * Theme.stage.fine;
         image-fit: fill;
         image-rendering: pixelated;
     }
 }
 
-// Hops with the song, and sleeps while nothing plays.
-export component Sprout inherits Image {
+// Goes along with the song, and rests while nothing plays.
+export component Walker inherits Image {
     in property <bool> awake;
     in property <float> position;
+    property <int> pose: !root.awake ? 2 : Theme.still ? 0 : Math.mod(Math.floor(root.position * 2), 2);
+    width: Theme.walker-width;
+    height: 24px;
+    source: Theme.stage.sprites;
+    source-clip-x: root.pose * self.source-clip-width;
+    source-clip-y: 0;
+    source-clip-width: Theme.stage.walker * Theme.stage.fine;
+    source-clip-height: 12 * Theme.stage.fine;
+    image-fit: fill;
+    image-rendering: pixelated;
+}
+
+// Where the walker gets to as the song ends.
+export component Goal inherits Image {
     width: 24px;
     height: 24px;
-    source: Theme.sprites;
-    source-clip-x: !root.awake ? 24 : Theme.still ? 0 : Math.mod(Math.floor(root.position * 2), 2) * 12;
+    source: Theme.stage.sprites;
+    source-clip-x: 3 * Theme.stage.walker * Theme.stage.fine;
     source-clip-y: 0;
-    source-clip-width: 12;
-    source-clip-height: 12;
+    source-clip-width: 12 * Theme.stage.fine;
+    source-clip-height: 12 * Theme.stage.fine;
     image-fit: fill;
     image-rendering: pixelated;
 }
@@ -543,8 +570,13 @@ export component Slider inherits Rectangle {
         opacity: root.near && !(root.walked && Theme.pixel) ? 1 : 0;
         animate opacity { duration: Theme.quick; }
     }
-    if root.walked && Theme.pixel && root.enabled: Sprout {
-        x: (root.width - 12px) * root.shown - 6px;
+    if root.walked && Theme.pixel && root.enabled && Theme.stage.goal: Goal {
+        x: root.width - 18px;
+        y: root.height / 2 - 26px;
+    }
+    // Its front is where the song is; a long one waits at the start until all of it is there.
+    if root.walked && Theme.pixel && root.enabled: Walker {
+        x: max(-6px, (root.width - 12px) * root.shown + 18px - self.width);
         y: root.height / 2 - 26px;
         awake: root.awake;
         position: Now.position;

@@ -1,5 +1,23 @@
 import "../assets/pixel/pixel.ttf";
 
+// A place in a scene, on a grid of 320 x 180.
+export struct Spot { x: int, y: int }
+
+// What a pixel-art theme is played on. `src/ui/pixel.rs` fills it.
+export struct Stage {
+    scene: image,
+    // Goes by in front of the scene while the song plays; its first row lies on row `passing-y`.
+    passing: image,
+    passing-y: int,
+    // Who walks along the song, three times; then the goal; and under them what lies on the player's edge.
+    sprites: image,
+    walker: int,
+    goal: bool,
+    // Pixels of the still pictures to one of the grid.
+    fine: int,
+    lights: [Spot],
+}
+
 // The look, from the user's theme file; `src/theme.rs` holds what is built in.
 export global Theme {
     in property <color> background;
@@ -27,8 +45,8 @@ export global Theme {
     in property <float> lyrics-blur: 1;
     // Pixel art: a scene behind everything, blocky edges, and sprites.
     in property <bool> pixel;
-    in property <image> scene;
-    in property <image> sprites;
+    in property <Stage> stage;
+    out property <length> walker-width: root.stage.walker * 2px;
     // Windows' animation effects are off: things fade, but do not travel.
     in property <bool> still;
 

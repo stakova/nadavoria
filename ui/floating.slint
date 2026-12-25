@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Edge, Grass, IconButton, Scene, Sprout } from "controls.slint";
+import { Edge, Goal, IconButton, Scene, Verge, Walker } from "controls.slint";
 import { WordLine } from "state.slint";
 
 // How high words are at a size and a width.
@@ -71,7 +71,7 @@ export component Floating inherits Window {
     in property <int> active: -1;
     // Why there are no lyrics.
     in property <string> note;
-    // Where the song is, for the sprout of pixel-art themes.
+    // Where the song is, for the walker of pixel-art themes.
     in property <float> position;
     in property <float> duration;
     callback toggle();
@@ -95,11 +95,11 @@ export component Floating inherits Window {
     min-height: 56px;
 
     property <bool> low: root.height < 104px;
-    // In pixel art the buttons lie in the earth, and the sprout walks over it if there is room.
+    // In pixel art the buttons lie in the earth, and the walker goes over it if there is room.
     property <bool> walks: Theme.pixel && root.height >= 140px;
-    // The low window without its grass.
+    // The low window without its verge.
     property <length> over: root.height - (Theme.pixel ? 10px : 0px);
-    property <length> left: Theme.pixel && root.low ? 44px : 16px;
+    property <length> left: Theme.pixel && root.low ? Theme.walker-width + 20px : 16px;
     property <length> size: root.low ? clamp(root.height * 0.36, 18px, 34px) : clamp(root.width / 19, 15px, 40px);
     // The low window belongs to the words; its buttons come with the pointer.
     property <float> tools: !root.low || !root.sings || hold.has-hover ? 1 : 0;
@@ -126,9 +126,11 @@ export component Floating inherits Window {
         y: root.height - self.earth;
         height: self.earth;
         background: Theme.surface;
-        Grass { x: 0; y: -8px; width: root.width; }
-        if root.low || root.walks: Sprout {
-            x: root.low ? 12px : 8px + (root.width - 40px) * (root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0);
+        Verge { x: 0; y: -8px; width: root.width; }
+        if root.walks && Theme.stage.goal: Goal { x: root.width - 32px; y: -25px; }
+        if root.low || root.walks: Walker {
+            property <float> gone: root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0;
+            x: root.low ? 12px : max(8px, 32px + (root.width - 40px) * self.gone - self.width);
             y: -25px;
             awake: root.playing;
             position: root.position;

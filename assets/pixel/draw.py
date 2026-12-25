@@ -413,6 +413,7 @@ def sprites():
     save("sprites.px", SPRITES, px)
 
 
-font()
-hollow()
-sprites()
+if __name__ == "__main__":
+    font()
+    hollow()
+    sprites()
