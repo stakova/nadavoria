@@ -347,7 +347,7 @@ Themes without `pixel_art` whose `scene` is `batik`, `papercut`, `blueprint`, `a
 - **Ground:** under words it stays within a breath of `background`, at every step. A test holds it there.
 - **Size:** the picture lies in a box of 670 x 604 and goes on above and below it, so that no window shows an end.
 - **Line and player:** the progress line is a small picture in the scene's material, and the player has an ornament from its two ends. Both are quiet; the times and buttons are the app's own.
-- **Pace:** it changes with the position only, evenly and never in steps, and nothing moves while the song is paused, the window is minimised or motion is reduced (then it goes on in few steps). While it plays, a clock brings it on 15 times a second, 20 while something travels fast. Large areas must change slowly: what does is painted once in four seconds and faded over, and only small shapes may travel, since they are painted each time.
+- **Pace:** it changes with the position only, evenly and never in steps, and nothing moves while the song is paused, the window is minimised or motion is reduced (then it goes on in few steps). While it plays, a clock brings it on 15 times a second, 20 while something travels fast. Between two visible changes nothing is done. Large areas must change slowly: what does is painted once in four seconds and faded over, and only few and small shapes may travel, since they are painted each time. All of it stays under 10 % of one core.
 - **Colour:** the scene's colours are its own. The mist and the cover's colours stay away; the floating lyrics keep their usual look, in the theme's colours.
 
 ### Lyrics

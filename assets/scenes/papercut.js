@@ -81,9 +81,9 @@ THEMES.push({
     const high=[cloud(1070,-128,1.15),cloud(760,-205,.9),cloud(930,-395,1.25),cloud(700,-520,.8),cloud(1110,-650,1.1),cloud(800,-760,1)];
     const gulls=el('g',{},g),fly=lights(gulls,[[[[800,150,1],[832,136,.8],[856,160,.65],[960,214,.6]].map(([x,y,s])=>`M${x} ${y}q${n(-9*s)} ${n(-11*s)} ${n(-22*s)} ${n(-8*s)}q${n(13*s)} ${n(2*s)} ${n(22*s)} ${n(15*s)}q${n(7*s)} ${n(-13*s)} ${n(21*s)} ${n(-17*s)}q${n(-14*s)} ${n(-s)} ${n(-21*s)} ${n(10*s)}Z`).join(''),'#fffdf5',1]]);
 
-    // Moon and folded stars that come down on threads
+    // Moon and folded stars that appear on threads and sink a little: so slowly that it can be faded
     const hung=[];
-    const hang=(x,y,a,draw)=>{const h=el('g',{},g);P(h,`M${x} -2300V${y}`,0,{stroke:'#ffeec4','stroke-width':.8,opacity:.5});draw(h);hung.push([h,a,y+1000])};
+    const hang=(x,y,a,draw)=>{const h=el('g',{},g);P(h,`M${x} -2300V${y}`,0,{stroke:'#ffeec4','stroke-width':.8,opacity:.5});draw(h);hung.push([h,a])};
     const hangStar=(x,y,r,a)=>hang(x,y-r,a,h=>{const[c,d]=star(x,y,r);el('path',{d:c+d,fill:'#1c0f33','fill-opacity':.25,transform:'translate(3 4)'},h);el('path',{d:c,fill:'#ffe7ae'},h);el('path',{d,fill:'#e9b765'},h)});
     hang(790,76,.8,h=>{const m='M806 80A46 46 0 1 0 836 146A38 38 0 1 1 806 80Z';
       [[8,.12],[3,.18]].forEach(([w,o])=>P(h,m,0,{fill:'none',stroke:'#0a0f26','stroke-width':w,opacity:o,transform:'translate(4 5)'}));
@@ -197,7 +197,7 @@ THEMES.push({
       const u=t/.86*Math.PI;move(sun,678+384*Math.min(1,t/.86),t>.86?328+100*part(t,.86,.98):328-222*Math.sin(u));
       clouds.forEach((c,i)=>move(c,(t-.5)*[70,-90,120][i],0));
       move(gulls,t*90,-t*30);fly(part(t,.04,.14)*(1-part(t,.6,.7)));
-      hung.forEach(([h,a,y])=>move(h,0,-y*(1-ease(part(t,a,a+.1)))));
+      hung.forEach(([h,a])=>{move(h,0,-12*(1-part(t,a,a+.1)));h.setAttribute('opacity',part(t,a,a+.04).toFixed(3))});
       rounds.forEach(([i,r])=>r(part(t,.66+i*.07,.72+i*.07)));
       move(bo,674+316*t,545+1.6*Math.sin(t*75));
     }},

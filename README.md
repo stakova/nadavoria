@@ -60,7 +60,7 @@ Version 0.1.0 on Windows 11, measured on 2026-12-25 with [`scripts/measure.ps1`]
 | CPU, playing in the tray | 1.0 % of one core |
 | CPU, playing with the window open | 1.5 % of one core |
 
-The themes with a picture that grows with the song need more, for it moves all the time: 33 to 43 MB and 4 to 8 % of
+The themes with a picture that grows with the song need more, for it moves all the time: 31 to 49 MB and 3 to 8 % of
 one core with the window open.
 
 Memory is the private working set of the app's single process. It grows as you browse.

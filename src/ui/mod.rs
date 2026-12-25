@@ -1838,7 +1838,7 @@ impl Ui {
         }
         // Another scene or another size has all of it painted.
         let shown = self.staged.borrow_mut().take_if(|n| n.is(&scene, &view));
-        if shown.as_ref().is_some_and(|n| n.is_at(now)) {
+        if shown.as_ref().is_some_and(|n| n.lasts(now)) {
             *self.staged.borrow_mut() = shown;
             return;
         }

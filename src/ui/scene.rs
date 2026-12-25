@@ -13,8 +13,8 @@ use std::{
 use serde::{Deserialize, Deserializer, de::Error as _};
 use slint::{Image, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap,
-    PixmapPaint, Point, RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path, PathBuilder, PathSegment,
+    Pixmap, PixmapPaint, Point, RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
 use crate::theme::Rgba;
@@ -23,6 +23,8 @@ use crate::theme::Rgba;
 const MOMENTS: f32 = 3840.0;
 /// From one picture of the slow changes to the next, about four seconds.
 const SPAN: f32 = 64.0;
+/// How much of it is over when the next one is made.
+const DUE: f32 = 0.4;
 /// What goes further than this in that time, in units of the scene, is painted as it moves.
 const FAST: f32 = 2.2;
 const TILE: u32 = 128;
@@ -53,8 +55,8 @@ trait Way: Clone {
     }
 }
 
-/// Half a pixel, or this much of what else is told in numbers, cannot be seen in what moves.
-const SMALL: f32 = 0.5;
+/// Three quarters of a pixel, or this much of what else is told in numbers, cannot be seen in what moves.
+const SMALL: f32 = 0.75;
 
 fn mix(a: f32, b: f32, u: f32) -> f32 {
     a + (b - a) * u
@@ -108,11 +110,25 @@ impl<T: Way> Track<T> {
             return Some(Cow::Borrowed(a));
         };
         let (from, long) = (t[i] as f32, (t[i + 1] - t[i]) as f32);
-        // At times that suit all others: halves of halves of SPAN.
-        let rest = (long / far).log2().floor().exp2().min(SPAN);
+        let rest = rest(long, far);
         let now = if rests && rest > 0.0 { (now / rest).floor() * rest } else { now };
         let u = (now - from).max(0.0) / long;
         Some(if u > 0.0 { Cow::Owned(a.mix(b, u)) } else { Cow::Borrowed(a) })
+    }
+
+    /// When `at` will next give something else.
+    fn until(&self, now: f32) -> f32 {
+        let Track::Keyed { t, v } = self else { return f32::INFINITY };
+        let next = t.partition_point(|s| *s as f32 <= now);
+        let end = t.get(next).map_or(f32::INFINITY, |t| *t as f32);
+        let pair = next.checked_sub(1).and_then(|i| Some((i, v.get(i)?.as_ref()?, v.get(next)?.as_ref()?)));
+        match pair.and_then(|(i, a, b)| Some((i, a.far(b)?))) {
+            Some((i, far)) => {
+                let rest = rest((t[next] - t[i]) as f32, far);
+                end.min(((now / rest).floor() + 1.0) * rest)
+            }
+            None => end,
+        }
     }
 
     /// How far it goes in that time; endlessly far where it comes or goes at once.
@@ -131,6 +147,16 @@ impl<T: Way> Track<T> {
             })
             .sum()
     }
+}
+
+/// How long something may stay as it is that goes so far in that time. Halves of halves of SPAN, so
+/// that much changes at once.
+fn rest(long: f32, far: f32) -> f32 {
+    (long / far).log2().round().exp2().min(SPAN)
+}
+
+fn until<T: Way>(track: &Option<Track<T>>, now: f32) -> f32 {
+    track.as_ref().map_or(f32::INFINITY, |t| t.until(now))
 }
 
 fn at<T: Way>(track: &Option<Track<T>>, now: f32) -> Option<Cow<'_, T>> {
@@ -175,26 +201,131 @@ impl Node {
     }
 
     /// Says of each shape whether it moves fast in that time, and which it can only be painted with.
-    fn stir(&self, time: (f32, f32), above: f32, inside: bool, out: &mut Vec<(bool, Shapes)>) {
+    /// `within` a clip that each part has for itself, or `inside` of what is painted as one.
+    fn stir(&self, time: (f32, f32), above: f32, (within, inside): (bool, bool), out: &mut Vec<(bool, Shapes)>) {
         let moves = above + way(&self.m, time) + way(&self.hide, time);
-        let (first, layer) = (out.len(), self.layer());
+        let first = out.len();
         if self.k.is_empty() {
             let own = way(&self.d, time) + way(&self.off, time) + way(&self.dash, time);
             out.push((moves + own > FAST, (first, first)));
         }
-        for k in &self.k {
-            let first = out.len();
-            k.stir(time, moves, inside || layer, out);
-            if self.loose() && !inside && out.len() > first {
-                let all = (first, out.len() - 1);
-                out[first..].iter_mut().for_each(|o| o.1 = all);
-            }
-        }
-        if layer && !self.loose() && !inside && out.len() > first {
+        let loose = self.loose() && !within && !inside;
+        let one = self.layer() && !loose;
+        self.k.iter().for_each(|k| k.stir(time, moves, (within || loose, inside || one), out));
+        if one && !inside && out.len() > first {
             let all = (first, out.len() - 1);
             out[first..].iter_mut().for_each(|o| o.1 = all);
         }
     }
+
+    /// When one of the `fast` shapes will next look different, if there is one here.
+    fn until(&self, now: f32, fast: &mut std::slice::Iter<bool>) -> Option<f32> {
+        let first = |a: Option<f32>, b: Option<f32>| a.zip(b).map(|(a, b)| a.min(b)).or(a).or(b);
+        let own = if self.k.is_empty() {
+            let own = [until(&self.d, now), until(&self.off, now), until(&self.dash, now), until(&self.w, now)];
+            fast.next()?.then(|| own.into_iter().fold(f32::INFINITY, f32::min))
+        } else {
+            self.k.iter().fold(None, |all, k| first(all, k.until(now, fast)))
+        };
+        own.map(|own| own.min(until(&self.m, now)).min(until(&self.hide, now)))
+    }
+}
+
+/// What of a line comes here. Where it is cut lies outside.
+fn near(path: &Path, m: Transform, here: &Bounds) -> Option<Path> {
+    use tiny_skia::PathSegment::*;
+    let mut out = PathBuilder::new();
+    let (mut first, mut last, mut second) = (Point::zero(), Point::zero(), None);
+    // Whether the last piece was taken, so that the next goes on from it.
+    let mut on = false;
+    let mut take = |from: Point, s: PathSegment, on: &mut bool| {
+        let by = match s {
+            QuadTo(a, p) => [a, a, p],
+            CubicTo(a, b, p) => [a, b, p],
+            LineTo(p) | MoveTo(p) => [p; 3],
+            Close => return,
+        };
+        let mut all = [from, by[0], by[1], by[2]];
+        m.map_points(&mut all);
+        let b = all.iter().fold(NOWHERE, |b, p| join(&b, &[p.x, p.y, p.x, p.y]));
+        if !meet(&b, here) {
+            *on = false;
+            return;
+        }
+        if !*on {
+            out.move_to(from.x, from.y);
+        }
+        *on = true;
+        match s {
+            QuadTo(a, p) => out.quad_to(a.x, a.y, p.x, p.y),
+            CubicTo(a, b, p) => out.cubic_to(a.x, a.y, b.x, b.y, p.x, p.y),
+            _ => out.line_to(by[2].x, by[2].y),
+        }
+    };
+    for s in path.segments() {
+        match s {
+            MoveTo(p) => {
+                (first, last, second, on) = (p, p, None, false);
+                continue;
+            }
+            Close => {
+                take(last, LineTo(first), &mut on);
+                // Once more, for the corner where it began.
+                if let Some(s) = second {
+                    take(first, s, &mut on);
+                }
+                (last, on) = (first, false);
+                continue;
+            }
+            _ => take(last, s, &mut on),
+        }
+        second = second.or(Some(s));
+        last = match s {
+            LineTo(p) | QuadTo(_, p) | CubicTo(_, _, p) => p,
+            _ => last,
+        };
+    }
+    out.finish()
+}
+
+/// Whether no part of the outline is near and it goes round all of it.
+fn covers(path: &Path, m: Transform, here: &Bounds) -> bool {
+    use tiny_skia::PathSegment::*;
+    let to = |mut p: Point| {
+        m.map_point(&mut p);
+        p
+    };
+    let (mut first, mut last, mut round) = (Point::zero(), Point::zero(), 0);
+    let mut ends = false;
+    // Whether this piece keeps away; those at the right count how often it goes round.
+    let mut away = |a: Point, by: &[Point]| {
+        let b = by[by.len() - 1];
+        let all = by.iter().fold([a.x, a.y, a.x, a.y], |o, p| join(&o, &[p.x, p.y, p.x, p.y]));
+        if all[0] >= here[2] {
+            round += i32::from(a.y <= here[1] && b.y > here[1]) - i32::from(b.y <= here[1] && a.y > here[1]);
+        }
+        all[0] >= here[2] || all[1] >= here[3] || all[2] <= here[0] || all[3] <= here[1]
+    };
+    for s in path.segments() {
+        let by = match s {
+            MoveTo(p) => {
+                // A fill closes what is open.
+                ends |= last != first && !away(last, &[first]);
+                (first, last) = (to(p), to(p));
+                continue;
+            }
+            LineTo(p) => vec![to(p)],
+            QuadTo(a, p) => vec![to(a), to(p)],
+            CubicTo(a, b, p) => vec![to(a), to(b), to(p)],
+            Close => vec![first],
+        };
+        ends |= !away(last, &by);
+        last = by[by.len() - 1];
+        if ends {
+            return false;
+        }
+    }
+    (last == first || away(last, &[first])) && round % 2 != 0
 }
 
 /// `None` where there is nothing to see.
@@ -356,8 +487,10 @@ type Mark = (u64, Bounds);
 /// From the first shape to the last; none lies between two of them that are not in it.
 type Shapes = (usize, usize);
 
+type Clip<'a> = (&'a [Node], Transform);
+
 enum Op<'a> {
-    Enter { clip: Option<(&'a [Node], Transform)>, opacity: f32 },
+    Enter { clip: Option<Clip<'a>>, opacity: f32 },
     Leave,
     Draw { node: &'a Node, path: Cow<'a, Outline>, m: Transform, opacity: f32, bounds: Bounds },
 }
@@ -392,11 +525,12 @@ fn hash_outline(o: Option<&Cow<Outline>>, h: &mut DefaultHasher) {
 impl<'a> Frame<'a> {
     fn new(scene: &'a Scene, root: &'a Node, (now, tint): (f32, f32), view: Transform) -> Self {
         let mut f = Frame { scene, now, tint, ops: vec![], marks: vec![], units: vec![], deep: 0 };
-        f.walk(root, view, 0, true);
+        f.walk(root, view, 0, true, None);
         f
     }
 
-    fn walk(&mut self, n: &'a Node, m: Transform, above: u64, shown: bool) {
+    /// `within` is a clip that each part has for itself.
+    fn walk(&mut self, n: &'a Node, m: Transform, above: u64, shown: bool, within: Option<Clip<'a>>) {
         let now = self.now;
         let shown = shown && at(&n.hide, now).is_none();
         if !shown {
@@ -404,7 +538,12 @@ impl<'a> Frame<'a> {
             if n.k.is_empty() {
                 self.marks.push((0, NOWHERE));
             }
-            return n.k.iter().for_each(|k| self.walk(k, m, above, false));
+            return n.k.iter().for_each(|k| self.walk(k, m, above, false, None));
+        }
+        if within.is_some() && (n.k.is_empty() || n.layer()) {
+            let first = self.enter(within, 1.0);
+            self.walk(n, m, above, true, None);
+            return self.leave(first);
         }
         let m = m.pre_concat(row(at(&n.m, now)));
         let tint = |t: &'a Option<Track<Ink>>| t.as_ref()?.at(self.tint, false);
@@ -422,14 +561,9 @@ impl<'a> Frame<'a> {
         // Two paints over each other fade as one.
         let layer = n.layer();
         let clip = clip.map(|c| (c.as_slice(), m));
-        if n.loose() {
+        if n.loose() && self.deep == 0 {
             let here = h.finish();
-            for k in &n.k {
-                let first = self.enter(clip, 1.0);
-                self.walk(k, m, here, true);
-                self.leave(first);
-            }
-            return;
+            return n.k.iter().for_each(|k| self.walk(k, m, here, true, clip));
         }
         let first = if layer { self.enter(clip, opacity) } else { self.marks.len() };
         if n.k.is_empty() {
@@ -456,14 +590,14 @@ impl<'a> Frame<'a> {
             }
         } else {
             let here = h.finish();
-            n.k.iter().for_each(|k| self.walk(k, m, here, true));
+            n.k.iter().for_each(|k| self.walk(k, m, here, true, within));
         }
         if layer {
             self.leave(first);
         }
     }
 
-    fn enter(&mut self, clip: Option<(&'a [Node], Transform)>, opacity: f32) -> usize {
+    fn enter(&mut self, clip: Option<Clip<'a>>, opacity: f32) -> usize {
         self.deep += 1;
         self.ops.push(Op::Enter { clip, opacity });
         self.marks.len()
@@ -537,17 +671,20 @@ impl<'a> Frame<'a> {
         let mut layers = vec![(base, 1.0)];
         let mut clips: Vec<Option<Mask>> = vec![None];
         // The parts of a group come one after the other with the same clip.
-        let mut last: Option<(&[Node], Transform, Mask)> = None;
+        let mut last: Option<(&[Node], Transform, Option<Mask>)> = None;
+        let ops = &ops[self.lowest(ops, &here)..];
         for (i, op) in ops.iter().enumerate() {
             match op {
                 Op::Enter { clip, opacity } => {
                     let mut mask = match clip {
                         Some((shapes, m)) if Self::seen(&ops[i..], &here) => match &last {
-                            Some(l) if std::ptr::eq(l.0, *shapes) && l.1 == *m => Some(l.2.clone()),
+                            Some(l) if std::ptr::eq(l.0, *shapes) && l.1 == *m => l.2.clone(),
                             _ => {
                                 let mask = self.mask(shapes, m.post_translate(-x, -y), (w, h))?;
+                                // Without one that hides nothing here it is much less work.
+                                let mask = Some(mask).filter(|m| m.data().iter().any(|a| *a < 255));
                                 last = Some((shapes, *m, mask.clone()));
-                                Some(mask)
+                                mask
                             }
                         },
                         _ => None,
@@ -604,13 +741,42 @@ impl<'a> Frame<'a> {
                                 .and_then(|d| StrokeDash::new(d.into_owned(), at(&n.off, now).map_or(0.0, |o| *o))),
                             ..Stroke::default()
                         };
-                        to.stroke_path(path, &p, &stroke, m, clip);
+                        // A sharp corner goes out by twice the width.
+                        let wide = stroke.width * m.get_scale().0.max(m.get_scale().1) * 2.0 + 2.0;
+                        let all = [-wide, -wide, w as f32 + wide, h as f32 + wide];
+                        let near = if stroke.dash.is_none() { near(path, m, &all) } else { Some(path.clone()) };
+                        if let Some(path) = near {
+                            to.stroke_path(&path, &p, &stroke, m, clip);
+                        }
                     }
                 }
                 Op::Draw { .. } => {}
             }
         }
         layers.pop().map(|l| l.0)
+    }
+
+    /// The first that can be seen here: the last that hides all under it, if there is one.
+    fn lowest(&self, ops: &[Op], here: &Bounds) -> usize {
+        let (mut deep, mut lowest) = (0, 0);
+        for (i, op) in ops.iter().enumerate() {
+            match op {
+                Op::Enter { .. } => deep += 1,
+                Op::Leave => deep -= 1,
+                Op::Draw { node, path, m, opacity, bounds } => {
+                    let flat = || node.f.as_ref()?.at(self.tint, false);
+                    if deep == 0
+                        && *opacity >= 1.0
+                        && join(bounds, here) == *bounds
+                        && flat().is_some_and(|f| matches!(*f, Ink::Flat([_, _, _, 255])))
+                        && path.0.as_ref().is_some_and(|p| covers(p, *m, here))
+                    {
+                        lowest = i;
+                    }
+                }
+            }
+        }
+        lowest
     }
 
     /// The layer that takes the paint: the last that is a real one.
@@ -770,7 +936,7 @@ impl Span {
         let frame = |now: f32| Frame::new(scene, &scene.scene, (now, now), view.transform());
         let (first, last) = (frame(time.0), frame(time.1));
         let mut stirred = vec![];
-        scene.scene.stir(time, 0.0, false, &mut stirred);
+        scene.scene.stir(time, 0.0, (false, false), &mut stirred);
         // Where the fast ones come by.
         let mut paths: Vec<(Shapes, Bounds)> = vec![];
         if stirred.iter().any(|s| s.0) {
@@ -837,17 +1003,24 @@ impl Span {
                 };
                 fast.push((*run, pair));
             }
-            let most = |a: &[u8], b: &[u8]| {
-                if std::ptr::eq(a, b) { 0 } else { a.iter().zip(b).fold(0, |m, (a, b)| m.max(a.abs_diff(*b))) }
+            // How many of the bytes change by how much.
+            let mut changes_by = [0usize; 256];
+            let mut count = |a: &[u8], b: &[u8]| {
+                if !std::ptr::eq(a, b) {
+                    a.iter().zip(b).for_each(|(a, b)| changes_by[a.abs_diff(*b) as usize] += 1);
+                }
             };
-            let far = fast.iter().filter_map(|f| f.1.as_ref()).map(|o| most(o.0.data(), o.1.data()));
-            let far = far.fold(most(begin.as_bytes(), end.as_bytes()), u8::max);
-            let steps = match far {
+            count(begin.as_bytes(), end.as_bytes());
+            fast.iter().filter_map(|f| f.1.as_ref()).for_each(|o| count(o.0.data(), o.1.data()));
+            let more_than = |far: usize| changes_by[far + 1..].iter().sum::<usize>();
+            let some = changes_by.iter().sum::<usize>() / 20;
+            let steps = match more_than(0) {
                 0 if runs.iter().any(|r| changes(r.0, r.1 + 1)) => 4,
                 0 => 1,
-                // More work, for all layers are laid over each other each time.
-                far if !runs.is_empty() => (far as u32 / 3).next_power_of_two().clamp(2, 8),
-                far => (far as u32 / 3).next_power_of_two().clamp(2, 16),
+                // Three of 255 at once cannot be told, nor half a pixel at the edges.
+                _ if more_than(12) > some => 8,
+                _ if more_than(6) > 0 => 4,
+                _ => 2,
             };
             Some(Slab { begin, end, fast, steps })
         };
@@ -900,6 +1073,8 @@ pub struct Shown {
     view: View,
     ground: Rgba,
     now: f32,
+    /// Until then it looks the same.
+    until: f32,
     span: Arc<Span>,
     marks: Vec<Mark>,
     /// The step of each tile, and how it looks.
@@ -914,7 +1089,8 @@ impl Shown {
         let span = Arc::new(Span::new(&scene, &view, ground, Span::number(now), None, threads()));
         let tiles: Vec<_> = span.slabs.iter().map(|s| s.begin.clone()).collect();
         let steps = vec![u32::MAX; tiles.len()];
-        let mut s = Shown { scene, view, ground, now: -1.0, span, marks: vec![], steps, tiles, hurries: false };
+        let mut s =
+            Shown { scene, view, ground, now: -1.0, until: 0.0, span, marks: vec![], steps, tiles, hurries: false };
         s.go(now, None);
         s
     }
@@ -923,14 +1099,15 @@ impl Shown {
         Arc::ptr_eq(&self.scene, scene) && self.view == *view
     }
 
-    pub fn is_at(&self, now: f32) -> bool {
-        self.now == now
+    /// Whether it looks then as it does now.
+    pub fn lasts(&self, now: f32) -> bool {
+        (self.now..self.until.max(self.now + f32::EPSILON)).contains(&now)
     }
 
     /// What makes the next span, once that is due.
     pub fn next(&self) -> Option<impl FnOnce() -> Arc<Span> + Send + use<>> {
         let number = self.span.number + 1;
-        let due = self.now / SPAN - self.span.number as f32 > 0.4 && number < (MOMENTS / SPAN) as u32;
+        let due = self.now / SPAN - self.span.number as f32 > DUE && number < (MOMENTS / SPAN) as u32;
         let (scene, view, ground, span) = (self.scene.clone(), self.view, self.ground, self.span.clone());
         due.then_some(move || Arc::new(Span::new(&scene, &view, ground, number, Some(&span), 1)))
     }
@@ -1008,6 +1185,12 @@ impl Shown {
             // One that came by between the looks of `Span::new` is in none of its pictures.
             let lost =
                 there.iter().any(|(n, b)| meet(b, &here) && !slab.fast.iter().any(|f| (f.0.0..=f.0.1).contains(n)));
+            if slab.fast.is_empty() && !lost {
+                self.tiles[i] = slab.fade(step);
+                changed.push(i);
+                continue;
+            }
+            let mut differs = false;
             for b in pieces {
                 let done = match &frame {
                     Some(f) if lost => ground_of(self.ground, (b[2] - b[0]) as u32, (b[3] - b[1]) as u32)
@@ -1015,11 +1198,25 @@ impl Shown {
                     f => slab.piece(f.as_ref(), step, place, &b),
                 };
                 if let Some(done) = done {
-                    put(&mut self.tiles[i], &done, (b[0] as u32 - place.0) as usize, (b[1] as u32 - place.1) as usize);
+                    differs |= put(
+                        &mut self.tiles[i],
+                        &done,
+                        (b[0] as u32 - place.0) as usize,
+                        (b[1] as u32 - place.1) as usize,
+                    );
                 }
             }
-            changed.push(i);
+            if differs {
+                changed.push(i);
+            }
         }
+        // The next one is due before the end; see `next`.
+        let due = if far < DUE { (number as f32 + DUE) * SPAN + 0.1 } else { f32::INFINITY };
+        let steps =
+            span.slabs.iter().map(|s| s.steps).max().unwrap_or(1).max(if frame.is_some() { 8 } else { 1 }) as f32;
+        let step = (number as f32 + ((far * steps).floor() + 1.0) / steps) * SPAN;
+        let fast = self.scene.scene.until(now, &mut span.fast.iter()).unwrap_or(f32::INFINITY);
+        self.until = due.min(step).min(fast);
         if let Some(f) = frame {
             self.marks = f.marks;
         }
@@ -1031,17 +1228,33 @@ fn same(a: &Picture, b: &Picture) -> bool {
     std::ptr::eq(a.as_slice(), b.as_slice())
 }
 
-fn put(to: &mut Picture, from: &Pixmap, left: usize, top: usize) {
-    let wide = to.width() as usize;
-    let rows = to.make_mut_slice().chunks_mut(wide).skip(top);
-    for (to, from) in rows.zip(from.pixels().chunks(from.width() as usize)) {
-        for (to, p) in to[left..].iter_mut().zip(from) {
-            *to = Rgb8Pixel { r: p.red(), g: p.green(), b: p.blue() };
-        }
+/// Whether that changes anything. The window paints only what does.
+fn put(to: &mut Picture, from: &Pixmap, left: usize, top: usize) -> bool {
+    let (wide, w) = (to.width() as usize, from.width() as usize);
+    let as_is = |p: &tiny_skia::PremultipliedColorU8| Rgb8Pixel { r: p.red(), g: p.green(), b: p.blue() };
+    let rows = to.as_slice().chunks(wide).skip(top).zip(from.pixels().chunks(w));
+    if rows.into_iter().all(|(to, from)| to[left..].iter().zip(from).all(|(to, p)| *to == as_is(p))) {
+        return false;
     }
+    let rows = to.make_mut_slice().chunks_mut(wide).skip(top);
+    for (to, from) in rows.zip(from.pixels().chunks(w)) {
+        to[left..].iter_mut().zip(from).for_each(|(to, p)| *to = as_is(p));
+    }
+    true
 }
 
 impl Slab {
+    /// All of it at that step, where nothing moves.
+    fn fade(&self, step: u32) -> Picture {
+        let u = (step * 256 / self.steps) as u16;
+        let mut out = Picture::new(self.begin.width(), self.begin.height());
+        let both = self.begin.as_bytes().iter().zip(self.end.as_bytes());
+        for (to, (a, b)) in out.make_mut_bytes().iter_mut().zip(both) {
+            *to = ((*a as u16 * (256 - u) + *b as u16 * u) >> 8) as u8;
+        }
+        out
+    }
+
     /// How a piece of it looks at that step.
     fn piece(&self, frame: Option<&Frame>, step: u32, (x, y, wide, _): Place, b: &Bounds) -> Option<Pixmap> {
         let (w, h) = ((b[2] - b[0]) as usize, (b[3] - b[1]) as usize);
@@ -1104,7 +1317,7 @@ mod tests {
         for name in theme::DRAWN {
             let s = Arc::new(Scene::load(name).unwrap());
             let mut shown = Shown::new(s.clone(), VIEW, [9, 9, 9, 255], 0.0);
-            let mut few = 0;
+            let (mut few, mut lasts) = (0, 0);
             for part in [0.0, 640.0, 1280.0, 2560.0, 3200.0, 3776.0] {
                 let mut next = None;
                 for now in (0..=80).map(|i| (part + i as f32 * 0.8).min(MOMENTS)) {
@@ -1114,6 +1327,17 @@ mod tests {
                     let follows = next.take_if(|n| Span::number(now) == n.number);
                     let changed = shown.go(now, follows).len();
                     few += usize::from(changed < shown.tiles.len());
+                    // Nothing is missed while it is said to last.
+                    let soon = (now + shown.until.min(now + 4.0)) / 2.0;
+                    if soon > now && shown.lasts(soon) {
+                        let was = shown.tiles.clone();
+                        shown.go(soon, None);
+                        assert!(
+                            was.iter().zip(&shown.tiles).all(|(a, b)| a.as_bytes() == b.as_bytes()),
+                            "{name}: {now}"
+                        );
+                        lasts += 1;
+                    }
                 }
                 // Only a fade can look otherwise, and not by much: most of it is the same.
                 let far: Vec<u8> = shown
@@ -1128,8 +1352,24 @@ mod tests {
                 let off = far.iter().filter(|d| **d > 24).count() as f32 / far.len() as f32;
                 assert!(off < 0.002, "{name}: {off} of it is wrong at {}", shown.now);
             }
+            assert!(lasts > 100, "{name}: lasts {lasts}");
             assert!(few > 300, "{name}: paints all of it {few}");
         }
+    }
+
+    #[test]
+    fn what_hides_a_tile() {
+        let round = |r: f32| PathBuilder::from_circle(0.0, 0.0, r).unwrap();
+        let here = [-10.0, -10.0, 10.0, 10.0];
+        let m = Transform::identity();
+        assert!(covers(&round(20.0), m, &here));
+        assert!(!covers(&round(12.0), m, &here));
+        assert!(!covers(&round(20.0), m.post_translate(100.0, 0.0), &here));
+        // A ring leaves its middle open.
+        let mut ring = PathBuilder::new();
+        ring.push_path(&round(200.0));
+        ring.push_path(&round(100.0));
+        assert!(!covers(&ring.finish().unwrap(), m, &here));
     }
 
     #[test]
