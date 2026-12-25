@@ -7,7 +7,7 @@
 
 **A small, native YouTube Music player for Windows.**
 
-One 13.6 MB program with no browser inside, no background service and no open port.
+One 14.7 MB program with no browser inside, no background service and no open port.
 
 ![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-34203C)
 ![Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-34203C?logo=rust)
@@ -39,11 +39,11 @@ One 13.6 MB program with no browser inside, no background service and no open po
 <table>
   <tr>
     <td><img src="docs/screenshots/queue.png" alt="Now playing, with the queue beside the cover"></td>
-    <td><img src="docs/screenshots/pixel.png" alt="The same page in the Firefly Hollow pixel-art theme"></td>
+    <td><img src="docs/screenshots/batik.png" alt="The queue in the Batik Tulis theme, beside a cloth that is dyed as the song plays"></td>
   </tr>
   <tr>
     <td align="center">Now playing and the queue</td>
-    <td align="center">Firefly Hollow, the pixel-art theme</td>
+    <td align="center">Batik Tulis, one of eight [themes](#themes)</td>
   </tr>
 </table>
 
@@ -58,6 +58,9 @@ Version 0.1.0 on Windows 11, measured on 2026-12-25 with [`scripts/measure.ps1`]
 | Memory, playing | 19.7 MB |
 | CPU, playing in the tray | 1.0 % of one core |
 | CPU, playing with the window open | 1.5 % of one core |
+
+The themes with a picture that grows with the song need more: 29 to 35 MB and 2 to 7 % of one core with the window
+open, in version 0.1.4.
 
 Memory is the private working set of the app's single process. It grows as you browse.
 
@@ -129,6 +132,41 @@ In the other five, a picture beside your music grows with the song, and is finis
 - **Terrarium:** ferns unroll in a jar. A light theme.
 
 They need a window at least 930 pixels wide at 100 % scaling; a smaller one leaves the picture out.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/batik.png" alt="Batik Tulis: a cloth half dyed in indigo and brown"></td>
+    <td><img src="docs/screenshots/papercut.png" alt="Papercut: a bay of layered paper at dusk"></td>
+  </tr>
+  <tr>
+    <td align="center">Batik Tulis</td>
+    <td align="center">Papercut</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/blueprint.png" alt="Blueprint: a gramophone, nearly drafted"></td>
+    <td><img src="docs/screenshots/night-atlas.png" alt="Night Atlas: a star chart with engraved figures"></td>
+  </tr>
+  <tr>
+    <td align="center">Blueprint</td>
+    <td align="center">Night Atlas</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/terrarium.png" alt="Terrarium: ferns in a jar"></td>
+    <td><img src="docs/screenshots/pixel.png" alt="Firefly Hollow: a pixel-art forest at night"></td>
+  </tr>
+  <tr>
+    <td align="center">Terrarium</td>
+    <td align="center">Firefly Hollow</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/last-train.png" alt="Last Train: a train on its way through a pixel-art city"></td>
+    <td><img src="docs/screenshots/wayang.png" alt="Wayang: shadow puppets on lamp-lit cloth"></td>
+  </tr>
+  <tr>
+    <td align="center">Last Train</td>
+    <td align="center">Wayang</td>
+  </tr>
+</table>
 
 **New theme** writes a file with every setting and opens it in Notepad; the window
 changes as soon as you save. A theme can also hold only what it changes:
