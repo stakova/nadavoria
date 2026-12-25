@@ -12,20 +12,37 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # Cargo.toml optimises the libraries for people who run the app; here that only costs time.
+  FAST: --config profile.dev.package."*".opt-level=0
+
 jobs:
   check:
-    # Side by side, as each builds everything for itself, which takes about 15 minutes.
     strategy:
       fail-fast: false
       matrix:
-        run:
-          - cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
-          - cargo test --locked
+        include:
+          - name: clippy
+            run: cargo fmt --check && cargo clippy --locked --all-targets $FAST -- -D warnings
+          - name: test
+            run: cargo test --locked $FAST
+    name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # rustup reads the version from rust-toolchain.toml.
       - run: rustup toolchain install
+      # The compiled libraries, until one of them, the compiler or this file changes.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ matrix.name }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.github/workflows/ci.yml') }}
+          restore-keys: ${{ matrix.name }}-
       - run: ${{ matrix.run }}
         shell: bash
