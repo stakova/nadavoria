@@ -10,7 +10,7 @@ macro_rules! art {
     };
 }
 
-/// The stage of one of `theme::SCENES`.
+/// The stage of one of `theme::PIXEL`.
 pub fn stage(scene: &str) -> Stage {
     match scene {
         "train" => Stage {
@@ -61,11 +61,11 @@ fn picture(file: &[u8], width: usize) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::SCENES;
+    use crate::theme::PIXEL;
 
     #[test]
     fn the_pictures_have_the_size_that_the_interface_cuts_them_by() {
-        for name in SCENES {
+        for name in PIXEL {
             let s = stage(name);
             let (fine, walker) = (s.fine as u32, s.walker as u32);
             let size = |i: &Image| (i.size().width, i.size().height);

@@ -547,7 +547,19 @@ export component Slider inherits Rectangle {
             accept
         }
     }
+    property <bool> drawn: root.walked && Theme.drawn;
+    if root.drawn && root.width > 60px: Image {
+        property <length> unit: (root.width - 12px) / 440;
+        x: 6px - 10 * self.unit;
+        y: root.height / 2 - 20 * self.unit;
+        width: 460 * self.unit;
+        height: 34 * self.unit;
+        image-fit: fill;
+        opacity: root.enabled ? 1 : 0.5;
+        source: Backend.bar(root.shown, root.width - 12px, Theme.worn);
+    }
     Rectangle {
+        visible: !root.drawn;
         x: 6px;
         width: root.width - 12px;
         height: root.near || Theme.pixel ? 6px : 4px;
@@ -567,7 +579,7 @@ export component Slider inherits Rectangle {
         height: 12px;
         border-radius: Theme.pixel ? 0px : 6px;
         background: Theme.text;
-        opacity: root.near && !(root.walked && Theme.pixel) ? 1 : 0;
+        opacity: root.near && !(root.walked && (Theme.pixel || Theme.drawn)) ? 1 : 0;
         animate opacity { duration: Theme.quick; }
     }
     if root.walked && Theme.pixel && root.enabled && Theme.stage.goal: Goal {

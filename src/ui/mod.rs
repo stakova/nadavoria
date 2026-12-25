@@ -3,6 +3,7 @@
 
 pub mod images;
 mod pixel;
+mod scene;
 pub mod shell;
 pub mod views;
 
@@ -20,7 +21,7 @@ use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, Share
 
 use crate::{
     AppWindow, Backend, CardData, Do, Floating, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Spot, Stage,
-    Theme as Look, Tray, TrayMenu, Who, WordLine, Words,
+    Theme as Look, Tile, Tray, TrayMenu, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -111,6 +112,8 @@ struct Dress {
     changed: Option<std::time::SystemTime>,
     /// Empty but for pixel-art themes.
     stage: Stage,
+    /// Of a theme whose scene changes with the song.
+    scene: Option<Arc<scene::Scene>>,
     /// Of the last cover that had one to tell.
     tone: Option<Tone>,
     shown: Theme,
@@ -166,6 +169,13 @@ struct Ui {
     misty: Cell<(u32, u32)>,
     mist_of: RefCell<Option<MistOf>>,
     mist_soon: Timer,
+    /// Where a drawn scene goes, and what is there now.
+    view: Cell<scene::View>,
+    staged: RefCell<Option<scene::Shown>>,
+    tiles: Rc<VecModel<Tile>>,
+    painting: Cell<bool>,
+    /// The last progress line, for it is asked for more often than it changes.
+    bar: RefCell<((u16, u32, i32), slint::Image)>,
     /// Until the window has painted and may be seen.
     reveal: Timer,
     save: Timer,
@@ -260,6 +270,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
     });
     let rows = Rc::new(VecModel::default());
     Page::get(&window).set_rows(ModelRc::from(rows.clone()));
+    let tiles = Rc::new(VecModel::default());
+    Look::get(&window).set_tiles(ModelRc::from(tiles.clone()));
     let first = app.player.saved();
     let ui = Rc::new(Ui {
         app,
@@ -294,6 +306,11 @@ pub fn run(app: Arc<App>) -> Result<()> {
         misty: Cell::default(),
         mist_of: RefCell::default(),
         mist_soon: Timer::default(),
+        view: Cell::default(),
+        staged: RefCell::default(),
+        tiles,
+        painting: Cell::default(),
+        bar: RefCell::default(),
         reveal: Timer::default(),
         save: Timer::default(),
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
@@ -518,6 +535,32 @@ impl Ui {
             ui.misty.set((px(w), px(h)));
             ui.mist();
         });
+        on!(on_staged, |ui, w, h, column, above| {
+            let scale = ui.window.window().scale_factor();
+            let px = |l: f32| (l * scale).round().clamp(0.0, 8000.0);
+            let (width, height) = (px(w) as u32, px(h) as u32);
+            ui.view.set(scene::View { width, height, column: px(column), above: px(above), scale });
+            ui.paint();
+        });
+        let me = Rc::downgrade(self);
+        b.on_bar(move |at, width, worn| {
+            let Some(ui) = me.upgrade() else { return Default::default() };
+            let Some(scene) = ui.dress.borrow().scene.clone() else { return Default::default() };
+            let width = (width * ui.window.window().scale_factor()).round();
+            let of = (scene::step_of(at), width as u32, worn);
+            let mut last = ui.bar.borrow_mut();
+            if last.0 != of {
+                *last = (of, scene.bar(at, width));
+            }
+            last.1.clone()
+        });
+        let me = Rc::downgrade(self);
+        b.on_panel(move |w, h, radius, _| {
+            let Some(ui) = me.upgrade() else { return Default::default() };
+            let Some(scene) = ui.dress.borrow().scene.clone() else { return Default::default() };
+            let k = ui.window.window().scale_factor();
+            scene.panel((w * k).round() as u32, (h * k).round() as u32, radius * k, k)
+        });
         on!(on_float, |ui| ui.float());
         on!(on_open_credit, |ui, page| {
             if page.starts_with(lyrics::UNISON) {
@@ -649,8 +692,17 @@ impl Ui {
             if (own.pixel_art, &own.scene) != (d.own.pixel_art, &d.own.scene) {
                 d.stage = if own.pixel_art { pixel::stage(&own.scene) } else { Stage::default() };
             }
+            if own.drawn() != d.own.drawn() {
+                d.scene = own.drawn().and_then(scene::Scene::load).map(Arc::new);
+            }
             d.own = own.clone();
         }
+        let look = Look::get(&self.window);
+        look.set_drawn(self.dress.borrow().scene.is_some());
+        look.set_worn(look.get_worn().wrapping_add(1));
+        self.staged.take();
+        self.tiles.set_vec(vec![]);
+        self.paint();
         let stage = self.dress.borrow().stage.clone();
         put_shape(&Look::get(&self.window), &own, &stage);
         if let Some(f) = &*self.floating.borrow() {
@@ -1575,6 +1627,7 @@ impl Ui {
             let Some(ui) = me.upgrade() else { return };
             let shows = !ui.hidden.get()
                 && !ui.dress.borrow().own.pixel_art
+                && ui.dress.borrow().scene.is_none()
                 && ui.views.borrow().now().place == Place::NowPlaying;
             if !shows {
                 if ui.mist_of.take().is_some() {
@@ -1615,8 +1668,63 @@ impl Ui {
         });
     }
 
+    /// Brings a drawn scene to where the song is. One picture at a time is under way.
+    fn paint(self: &Rc<Self>) {
+        let (scene, ground) = {
+            let d = self.dress.borrow();
+            let Some(scene) = d.scene.clone() else { return };
+            (scene, d.own.background)
+        };
+        let view = self.view.get();
+        if self.hidden.get() || self.painting.get() || view.width == 0 || view.height == 0 {
+            return;
+        }
+        let s = self.app.player.snapshot();
+        let step = if s.duration_s > 0.0 { scene::step_of((s.position_s / s.duration_s) as f32) } else { 0 };
+        let before = {
+            let mut now = self.staged.borrow_mut();
+            // Another scene or another size has all of it painted.
+            let same = now.take_if(|n| Arc::ptr_eq(&n.scene, &scene) && n.view == view);
+            if same.as_ref().is_some_and(|n| n.step == step) {
+                *now = same;
+                return;
+            }
+            same.map(|n| n.marks)
+        };
+        self.painting.set(true);
+        let worn = Look::get(&self.window).get_worn();
+        spawn(
+            move || {
+                let all = before.is_none();
+                let (painted, marks) = scene.paint(&view, step, ground, before.as_deref());
+                (painted, all, scene::Shown { scene, view, step, marks })
+            },
+            move |ui, (painted, all, shown)| {
+                ui.painting.set(false);
+                // Another theme, or this one edited, has all painted anew.
+                if Look::get(&ui.window).get_worn() == worn {
+                    let places = shown.view.tiles();
+                    let tile = |(i, p): scene::Painted| {
+                        let (x, y, w, h) = places[i];
+                        let picture = slint::Image::from_rgb8(p);
+                        (i, Tile { x: x as i32, y: y as i32, width: w as i32, height: h as i32, picture })
+                    };
+                    let painted = painted.into_iter().map(tile);
+                    if all {
+                        ui.tiles.set_vec(painted.map(|t| t.1).collect::<Vec<_>>());
+                    } else {
+                        painted.for_each(|(i, t)| ui.tiles.set_row_data(i, t));
+                    }
+                    *ui.staged.borrow_mut() = Some(shown);
+                }
+                ui.paint();
+            },
+        );
+    }
+
     fn show_player(self: &Rc<Self>) {
         let s = self.app.player.snapshot();
+        self.paint();
         self.show_outside(&s);
         // Soon after a change, and now and then for the position.
         let mark = (s.queue_version, s.volume, s.shuffle, s.repeat);

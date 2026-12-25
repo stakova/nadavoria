@@ -30,6 +30,8 @@ docs/superpowers/plans/   the implementation plan
 scripts/                  measure.ps1 (memory, CPU, size), install.ps1, notices.py (THIRD-PARTY-NOTICES.txt),
                           release.ps1 (the exe and installer/nadavoria.iss, into target/dist)
 assets/pixel/             the art and font of pixel-art themes, drawn by its scripts (draw.py, train.py, wayang.py)
+assets/scenes/            the scenes that change with the song: <name>.js draws, record.py records it into <name>.scene
+src/ui/scene.rs           paints a recorded scene, only the tiles that changed
 assets/logo/              the logo; icons/ holds the app icon, icon-64.rgba is it as raw pixels
 core/server.py            working resolver + Range proxy + HTTP API (frozen reference)
 core/account.py           signed-in layer: cookie import, SAPISIDHASH, account index, history ping

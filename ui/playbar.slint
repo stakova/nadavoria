@@ -34,7 +34,7 @@ export component PlayBar inherits Rectangle {
     // The cover lights the end that it lies at. It stops short of the position, which is drawn
     // often: a gradient costs more than a plain colour.
     Rectangle {
-        visible: !Theme.pixel;
+        visible: !Theme.pixel && !Theme.drawn;
         x: 0;
         width: root.wing;
         border-top-left-radius: root.border-radius;
@@ -42,6 +42,7 @@ export component PlayBar inherits Rectangle {
         background: @linear-gradient(90deg, Theme.raised, Theme.surface);
     }
 
+    if Theme.drawn: Image { width: 100%; height: 100%; image-fit: fill; source: Backend.panel(root.width, root.height, root.border-radius, Theme.worn); }
     if Theme.pixel: Edge { }
     if Theme.pixel: Verge { x: 0; y: -6px; width: root.width; }
 

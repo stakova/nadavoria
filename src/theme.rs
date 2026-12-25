@@ -12,13 +12,20 @@ use crate::error::{Error, Result};
 
 pub const BUILT_IN: &str = "Nadavoria";
 /// More themes that come with the app, written like anybody's.
-const BUNDLED: [(&str, &str); 3] = [
+const BUNDLED: [(&str, &str); 8] = [
     ("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json")),
     ("Last Train", include_str!("../assets/pixel/Last Train.json")),
     ("Wayang", include_str!("../assets/pixel/Wayang.json")),
+    ("Batik Tulis", include_str!("../assets/scenes/Batik Tulis.json")),
+    ("Papercut", include_str!("../assets/scenes/Papercut.json")),
+    ("Blueprint", include_str!("../assets/scenes/Blueprint.json")),
+    ("Night Atlas", include_str!("../assets/scenes/Night Atlas.json")),
+    ("Terrarium", include_str!("../assets/scenes/Terrarium.json")),
 ];
-/// What a pixel-art theme can be played on; `ui::pixel` has the pictures.
-pub const SCENES: [&str; 3] = ["forest", "train", "wayang"];
+/// What themes can be played on: those with `pixel_art`, whose pictures `ui::pixel` has, and those without,
+/// which change with the song and are painted by `ui::scene`.
+pub const PIXEL: [&str; 3] = ["forest", "train", "wayang"];
+pub const DRAWN: [&str; 5] = ["batik", "papercut", "blueprint", "atlas", "terrarium"];
 const MAX_FILE: u64 = 64 << 10;
 
 /// Red, green, blue, opacity.
@@ -67,8 +74,8 @@ macro_rules! theme {
     (@read text $v:ident $d:expr) => { $v.as_str().ok_or("needs a text in quotes")?.trim().into() };
     (@read scene $v:ident $d:expr) => {
         $v.as_str()
-            .filter(|s| SCENES.contains(s))
-            .ok_or_else(|| format!("needs one of \"{}\"", SCENES.join("\", \"")))?
+            .filter(|s| PIXEL.contains(s) || DRAWN.contains(s))
+            .ok_or_else(|| format!("needs one of \"{}\"", [&PIXEL[..], &DRAWN].concat().join("\", \"")))?
             .into()
     };
     (@read switch $v:ident $d:expr) => { $v.as_bool().ok_or("needs true or false")? };
@@ -117,11 +124,16 @@ theme! {
     motion: number = (1.0, 0.0, 3.0);
     /// A scene behind everything, blocky edges, and somebody who walks along the song.
     pixel_art: switch = false;
-    /// Which one, with `pixel_art`.
+    /// Which one: of `PIXEL` with `pixel_art`, of `DRAWN` without.
     scene: scene = "forest";
 }
 
 impl Theme {
+    /// The scene that changes with the song, if it has one.
+    pub fn drawn(&self) -> Option<&str> {
+        Some(&*self.scene).filter(|s| !self.pixel_art && DRAWN.contains(s))
+    }
+
     pub fn colors(&mut self) -> [&mut Rgba; 10] {
         let t = self;
         [
@@ -235,6 +247,9 @@ pub fn changed(folder: &Path, name: &str) -> Option<std::time::SystemTime> {
 mod tests {
     use super::*;
 
+    const COME: [&str; 8] =
+        ["Firefly Hollow", "Last Train", "Wayang", "Batik Tulis", "Papercut", "Blueprint", "Night Atlas", "Terrarium"];
+
     #[test]
     fn a_theme_says_only_what_it_changes() {
         let (t, notes) = parse("\u{feff}{\"accent\": \"#0af\", \"row_height\": 72, \"font\": \"Georgia\"}");
@@ -278,13 +293,13 @@ mod tests {
     fn a_new_theme_holds_everything_and_overwrites_nothing() {
         let d = tempfile::tempdir().unwrap();
         let folder = d.path().join("themes");
-        assert_eq!(names(&folder), ["Firefly Hollow", "Last Train", "Wayang"]);
+        assert_eq!(names(&folder), COME);
         let look = Theme { accent: [1, 2, 3, 4], motion: 0.5, ..Theme::default() };
         assert_eq!(create(&folder, &look).unwrap(), "My theme");
         assert_eq!(create(&folder, &Theme::default()).unwrap(), "My theme 2");
         assert_eq!(load(&folder, "My theme"), (look, vec![]));
         std::fs::write(file(&folder, "Firefly Hollow"), "{}").unwrap();
-        assert_eq!(names(&folder), ["Firefly Hollow", "Last Train", "Wayang", "My theme", "My theme 2"]);
+        assert_eq!(names(&folder), [&COME[..], &["My theme", "My theme 2"]].concat());
         assert!(changed(&folder, "My theme").is_some());
     }
 

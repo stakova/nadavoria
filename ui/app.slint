@@ -1,4 +1,4 @@
-import { Spot, Stage, Theme } from "theme.slint";
+import { Spot, Stage, Theme, Tile } from "theme.slint";
 import { Cover, Edge, Hint, Icon, IconButton, Ring, Scene } from "controls.slint";
 import { Backend, Nav, Now, Page, Prefs, Tip, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
@@ -6,7 +6,7 @@ import { Content } from "pages.slint";
 export { Tray, TrayMenu } from "tray.slint";
 export { Floating } from "floating.slint";
 
-export { Backend, Now, Page, Prefs, Spot, Stage, Theme, Words }
+export { Backend, Now, Page, Prefs, Spot, Stage, Theme, Tile, Words }
 
 component NavItem inherits Rectangle {
     in property <Nav> to;
@@ -59,7 +59,7 @@ component NavItem inherits Rectangle {
 // The cover's colours behind the lyrics. A new picture replaces the last one softly.
 component Mist inherits Rectangle {
     in property <image> want: Words.mist;
-    property <bool> shows: Page.nav == Nav.now-playing && Now.any && !Theme.pixel;
+    property <bool> shows: Page.nav == Nav.now-playing && Now.any && !Theme.pixel && !Theme.drawn;
     property <image> last;
     property <image> now;
     property <bool> cut;
@@ -139,7 +139,7 @@ export component AppWindow inherits Window {
     preferred-height: 720px;
     min-width: 720px;
     min-height: 480px;
-    background: mist.covers || Theme.pixel ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
+    background: mist.covers || Theme.pixel || Theme.drawn ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
     default-font-family: Theme.font;
     default-font-size: Theme.text-size;
 
@@ -175,10 +175,37 @@ export component AppWindow inherits Window {
             reject
         }
         mist := Mist { width: 100%; height: 100%; }
+        backdrop := Rectangle {
+            // The words keep to the left of it. As in `assets/scenes/stage.html`.
+            property <length> room: min((root.width - Theme.sidebar-width) * 0.45, (root.height - Theme.player-height - 28px) * 670 / 604);
+            out property <length> column: Theme.drawn && self.room >= 380px ? self.room : 0px;
+            property <bool> drawn: Theme.drawn;
+            width: 100%;
+            height: 100%;
+            clip: true;
+            function tell() { if (Theme.drawn) { Backend.staged(self.width, self.height, self.column, root.height - Theme.player-height - 28px); } }
+            changed width => { self.tell(); }
+            changed height => { self.tell(); }
+            changed column => { self.tell(); }
+            changed drawn => { self.tell(); }
+            init => { self.tell(); }
+            if Theme.drawn: Rectangle {
+                for t in Theme.tiles: Image {
+                    x: t.x * 1phx;
+                    y: t.y * 1phx;
+                    width: t.width * 1phx;
+                    height: t.height * 1phx;
+                    image-fit: fill;
+                    source: t.picture;
+                }
+            }
+        }
         if Theme.pixel: Scene { width: 100%; height: 100%; beat: Math.floor(Now.position); }
         // The title bar has the colour of the upper left corner, all along.
         Rectangle {
+            x: 0;
             y: 0;
+            width: root.width - backdrop.column;
             height: 96px;
             visible: !Theme.pixel;
             background: @linear-gradient(180deg, Theme.background, Theme.background.with-alpha(0));
@@ -187,7 +214,7 @@ export component AppWindow inherits Window {
         content := Content {
             x: Theme.sidebar-width;
             y: 0;
-            width: root.width - self.x;
+            width: root.width - self.x - backdrop.column;
             height: player.y + player.height / 2;
             clip: true;
             landed: art.landed;

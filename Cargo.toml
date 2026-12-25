@@ -21,6 +21,10 @@ sha1_smol = "1"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 webview2-com = "0.39"
+# These three are in the app already, for the window.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+svgtypes = "0.16"
+flate2 = "1"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_HiDpi"] }
 [build-dependencies]
 slint-build = "1.19.1"
@@ -38,4 +42,8 @@ strip = true
 opt-level = 2
 # Draws every frame, so speed counts there for more than size.
 [profile.release.package.i-slint-renderer-software]
+opt-level = 3
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
 opt-level = 3

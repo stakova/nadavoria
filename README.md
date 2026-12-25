@@ -113,12 +113,22 @@ YouTube, whichever has the best timing for the track.
 
 ## Themes
 
-Choose one in **Settings → Theme**. Three come with the app besides the built-in look, and in each somebody goes along
+Choose one in **Settings → Theme**. Eight come with the app besides the built-in look. In three, somebody goes along
 with the song and rests while it is paused:
 
 - **Firefly Hollow:** a pixel-art forest at night, with a sprout.
 - **Last Train:** a pixel-art night journey along a bay. The city goes by while the train runs to the next station.
 - **Wayang:** a Javanese shadow play on lamp-lit cloth, with a puppet on its way to the gunungan. A light theme.
+
+In the other five, a picture beside your music grows with the song, and is finished when the song is:
+
+- **Batik Tulis:** a cloth is waxed, then dyed indigo and brown. A light theme.
+- **Papercut:** a bay of layered paper goes from morning to a night of hanging stars. A light theme.
+- **Blueprint:** a gramophone is drafted line by line, down to its title block.
+- **Night Atlas:** stars join into constellations, and these into engraved figures.
+- **Terrarium:** ferns unroll in a jar. A light theme.
+
+They need a window at least 930 pixels wide at 100 % scaling; a smaller one leaves the picture out.
 
 **New theme** writes a file with every setting and opens it in Notepad; the window
 changes as soon as you save. A theme can also hold only what it changes:
@@ -145,7 +155,7 @@ Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's
 | `row_height`, `card_size`, `sidebar_width` | From a `sidebar_width` of 150, names stand beside the icons |
 | `lyrics_blur` | How soft the lyrics are that are not sung now, 0 to 2 |
 | `pixel_art` | `true` for a scene, blocky edges and somebody who goes along with the song, in your colours; `Nadavoria Pixel` is a font for it |
-| `scene` | Which one, with `pixel_art`: `forest`, `train` or `wayang` |
+| `scene` | Which picture. With `pixel_art`: `forest`, `train` or `wayang`. Without: `batik`, `papercut`, `blueprint`, `atlas` or `terrarium`, in colours of their own; choose yours to match |
 | `motion` | 0 stops all movement, 2 takes twice as long |
 
 Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade but do not

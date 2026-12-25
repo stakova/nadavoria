@@ -18,6 +18,9 @@ export struct Stage {
     lights: [Spot],
 }
 
+// A part of a drawn scene; all in pixels of the screen.
+export struct Tile { x: int, y: int, width: int, height: int, picture: image }
+
 // The look, from the user's theme file; `src/theme.rs` holds what is built in.
 export global Theme {
     in property <color> background;
@@ -46,6 +49,11 @@ export global Theme {
     // Pixel art: a scene behind everything, blocky edges, and sprites.
     in property <bool> pixel;
     in property <Stage> stage;
+    // A drawn scene that changes with the song. `src/ui/scene.rs` paints it.
+    in property <bool> drawn;
+    in property <[Tile]> tiles;
+    // Rises with each change of the theme, for what is painted with it.
+    in property <int> worn;
     out property <length> walker-width: root.stage.walker * 2px;
     // Windows' animation effects are off: things fade, but do not travel.
     in property <bool> still;
