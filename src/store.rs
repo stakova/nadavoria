@@ -68,14 +68,18 @@ pub fn read_json<T: DeserializeOwned + Default>(p: &Path) -> T {
     })
 }
 
-/// Writes beside the file, then swaps it in: a crash leaves the old or the new one, whole.
 pub fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<()> {
+    write(p, &serde_json::to_vec(v).map_err(std::io::Error::other)?)
+}
+
+/// Writes beside the file, then swaps it in: a crash leaves the old or the new one, whole.
+pub fn write(p: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = p.parent() {
         fs::create_dir_all(dir)?;
     }
     let tmp = beside(p, ".tmp");
     let mut f = File::create(&tmp)?;
-    f.write_all(&serde_json::to_vec(v).map_err(std::io::Error::other)?)?;
+    f.write_all(bytes)?;
     f.sync_all()?;
     drop(f);
     fs::rename(&tmp, p)?;

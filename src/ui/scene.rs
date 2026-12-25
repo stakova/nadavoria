@@ -6,6 +6,7 @@
 
 use std::{
     borrow::Cow,
+    cell::Cell,
     hash::{DefaultHasher, Hash, Hasher},
     sync::Arc,
 };
@@ -35,6 +36,9 @@ const HIGH: f32 = 604.0;
 /// As wide as the progress lines and the player's ornament are drawn.
 const BAR: f32 = 440.0;
 const PANEL: f32 = 2600.0;
+
+/// Nothing in a scene lies further away or is larger than this, however its groups move it.
+const FAR: f32 = 100_000.0;
 
 /// What stays, or what is there at some moments.
 #[derive(Deserialize)]
@@ -95,6 +99,22 @@ impl Way for [f32; 6] {
     fn mix(&self, to: &Self, u: f32) -> Self {
         std::array::from_fn(|i| mix(self[i], to[i], u))
     }
+}
+
+impl<T> Track<T> {
+    /// Whether the moments follow each other, each with its value, and all the values are `ok`.
+    fn sound(&self, ok: impl Fn(&T) -> bool) -> bool {
+        match self {
+            Track::Always(v) => ok(v),
+            Track::Keyed { t, v } => {
+                !t.is_empty() && t.len() == v.len() && t.is_sorted_by(|a, b| a < b) && v.iter().flatten().all(ok)
+            }
+        }
+    }
+}
+
+fn sound<T>(track: &Option<Track<T>>, ok: impl Fn(&T) -> bool) -> bool {
+    track.as_ref().is_none_or(|t| t.sound(ok))
 }
 
 impl<T: Way> Track<T> {
@@ -190,6 +210,35 @@ struct Node {
 }
 
 impl Node {
+    /// See `Scene::sound`. The groups around it make it at most so much `larger` and move it so far `off`.
+    fn sound(&self, scene: &Scene, larger: f32, off: f32) -> bool {
+        let (grows, moves) = (Cell::new(1.0_f32), Cell::new(0.0_f32));
+        let ink = |i: &Ink| !matches!(i, Ink::Gradient(i) if *i >= scene.gradients.len());
+        let moved = sound(&self.m, |m| {
+            grows.set(grows.get().max(m[0].abs() + m[2].abs()).max(m[1].abs() + m[3].abs()));
+            moves.set(moves.get().max(m[4].abs()).max(m[5].abs()));
+            m.iter().all(|n| n.is_finite())
+        });
+        let (off, larger) = (off + larger * moves.get(), larger * grows.get());
+        let near = |n: f32| larger * n.abs() + off <= FAR;
+        moved
+            && near(0.0)
+            && sound(&self.hide, |_| true)
+            && sound(&self.e, |_| true)
+            && sound(&self.cap, |_| true)
+            && sound(&self.join, |_| true)
+            && sound(&self.o, |o| o.is_finite())
+            && sound(&self.off, |n| n.abs() <= FAR)
+            && sound(&self.c, |c| *c < scene.clips.len())
+            && sound(&self.f, ink)
+            && sound(&self.s, ink)
+            && sound(&self.w, |w| *w >= 0.0 && near(*w))
+            // Dashes too small to see would be a million.
+            && sound(&self.dash, |d| d.iter().all(|n| (0.0..=FAR).contains(n)) && d.iter().sum::<f32>() >= 1.0)
+            && sound(&self.d, |d| d.0.iter().flat_map(|p| p.points()).all(|p| near(p.x) && near(p.y)))
+            && self.k.iter().all(|k| k.sound(scene, larger, off))
+    }
+
     /// Whether it may have to be painted for itself first. The same at all times.
     fn layer(&self) -> bool {
         self.c.is_some() || self.o.is_some() && (!self.k.is_empty() || self.f.is_some() && self.s.is_some())
@@ -335,8 +384,13 @@ struct Outline(Option<Path>);
 impl<'de> Deserialize<'de> for Outline {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         use svgtypes::SimplePathSegment::*;
+        let text = String::deserialize(d)?;
+        // An arc that is large beyond all measure would become endlessly many curves.
+        if text.contains(['e', 'E']) || text.split(|c: char| !c.is_ascii_digit()).any(|n| n.len() > 7) {
+            return Err(D::Error::custom("too large a number"));
+        }
         let mut p = PathBuilder::new();
-        for s in svgtypes::SimplifyingPathParser::from(String::deserialize(d)?.as_str()) {
+        for s in svgtypes::SimplifyingPathParser::from(text.as_str()) {
             match s.map_err(D::Error::custom)? {
                 MoveTo { x, y } => p.move_to(x as f32, y as f32),
                 LineTo { x, y } => p.line_to(x as f32, y as f32),
@@ -423,6 +477,8 @@ struct Gradient {
 
 #[derive(Deserialize)]
 pub struct Scene {
+    /// Nothing, in a theme without a picture beside the page.
+    #[serde(default)]
     scene: Node,
     bar: Node,
     panel: Option<Node>,
@@ -808,19 +864,15 @@ impl<'a> Frame<'a> {
 }
 
 impl Scene {
-    pub fn load(name: &str) -> Option<Scene> {
-        macro_rules! scenes {
-            ($($name:literal)*) => {
-                match name {
-                    $($name => include_bytes!(concat!("../../assets/scenes/", $name, ".scene")).as_slice(),)*
-                    _ => return None,
-                }
-            };
-        }
-        let file = scenes!("batik" "papercut" "blueprint" "atlas" "terrarium");
-        serde_json::from_reader(std::io::BufReader::new(flate2::read::ZlibDecoder::new(file)))
-            .inspect_err(|e| crate::log::line(&format!("scene {name}: {e}")))
-            .ok()
+    /// Whether nothing in it could stop the painter, which asks no more: no number is out of reach, no
+    /// clip or gradient is missing, and the moments follow each other.
+    pub fn sound(&self) -> bool {
+        let shapes = [&self.scene, &self.bar].into_iter().chain(&self.panel).chain(self.clips.iter().flatten());
+        let gradient = |g: &Gradient| {
+            let m = g.m.iter().chain(&g.at).all(|n| n.abs() <= FAR);
+            m && matches!(g.at.len(), 3 | 4) && !g.stops.is_empty() && g.stops.iter().all(|s| s.0.is_finite())
+        };
+        self.gradients.iter().all(gradient) && shapes.into_iter().all(|n| n.sound(self, 1.0, 0.0))
     }
 
     fn image(&self, root: &Node, now: f32, (w, h): (u32, u32), parts: &[(Transform, u32, u32)]) -> Option<Pixmap> {
@@ -1301,9 +1353,26 @@ fn threads() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme;
+    use crate::{
+        pack::{self, Art},
+        theme,
+    };
 
     const VIEW: View = View { width: 900, height: 640, column: 390.0, above: 520.0, scale: 1.0 };
+
+    /// The scenes that come with the app, and one from a theme's file; each with the ground it is made for.
+    fn scenes() -> Vec<(&'static str, Arc<Scene>, Rgba)> {
+        let nowhere = std::path::Path::new("nowhere");
+        let looks: Vec<_> = theme::names(nowhere).iter().map(|n| theme::load(nowhere, n).0).collect();
+        let own = pack::read(include_bytes!("../../TESTDATA/themes/papercut.theme")).unwrap();
+        let mut all = vec![("a file", own.art, own.look.background)];
+        for name in theme::DRAWN {
+            let look = looks.iter().find(|t| t.drawn() == Some(name)).unwrap();
+            all.push((name, pack::art(nowhere, name).unwrap(), look.background));
+        }
+        let scene = |art| if let Art::Drawn(s) = art { s } else { panic!("not drawn") };
+        all.into_iter().map(|(name, art, ground)| (name, scene(art), ground)).collect()
+    }
 
     /// All of it at once, as it should look.
     fn whole(s: &Scene, view: &View, now: f32, ground: Rgba) -> Vec<Picture> {
@@ -1314,8 +1383,8 @@ mod tests {
 
     #[test]
     fn going_on_looks_like_painting_all_of_it() {
-        for name in theme::DRAWN {
-            let s = Arc::new(Scene::load(name).unwrap());
+        for (name, s, _) in scenes() {
+            assert!(s.sound(), "{name}");
             let mut shown = Shown::new(s.clone(), VIEW, [9, 9, 9, 255], 0.0);
             let (mut few, mut lasts) = (0, 0);
             for part in [0.0, 640.0, 1280.0, 2560.0, 3200.0, 3776.0] {
@@ -1391,11 +1460,7 @@ mod tests {
 
     #[test]
     fn a_scene_fills_every_window_and_leaves_the_words_quiet() {
-        for name in theme::DRAWN {
-            let s = Scene::load(name).unwrap();
-            let file = theme::names(std::path::Path::new("nowhere"));
-            let t = file.iter().map(|n| theme::load(std::path::Path::new("nowhere"), n).0);
-            let ground = t.into_iter().find(|t| t.drawn() == Some(name)).unwrap().background;
+        for (name, s, ground) in scenes() {
             for (width, height, column) in
                 [(900, 640, 390.0), (1000, 1300, 412.0), (1920, 1000, 826.0), (700, 600, 0.0)]
             {
@@ -1423,7 +1488,7 @@ mod tests {
     fn speed() {
         for name in theme::DRAWN {
             let began = std::time::Instant::now();
-            let s = Arc::new(Scene::load(name).unwrap());
+            let Art::Drawn(s) = pack::art(std::path::Path::new("nowhere"), name).unwrap() else { continue };
             let load = began.elapsed();
             let view = View { width: 1920, height: 1080, column: 826.0, above: 964.0, scale: 1.0 };
             let began = std::time::Instant::now();

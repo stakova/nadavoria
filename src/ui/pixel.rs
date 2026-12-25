@@ -3,6 +3,7 @@
 use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer};
 
 use super::{Spot, Stage};
+use crate::{pack::PixelArt, theme::FOREST};
 
 macro_rules! art {
     ($name:literal) => {
@@ -10,35 +11,50 @@ macro_rules! art {
     };
 }
 
-/// The stage of one of `theme::PIXEL`.
-pub fn stage(scene: &str) -> Stage {
-    match scene {
-        "train" => Stage {
-            scene: picture(art!("train"), 320),
-            passing: picture(art!("train-passing"), 320),
+/// The art of the forest, and of the others of `theme::PIXEL`.
+pub fn bundled(scene: &str) -> Option<PixelArt> {
+    Some(match scene {
+        FOREST => PixelArt {
+            scene: art!("hollow").to_vec(),
+            sprites: art!("sprites").to_vec(),
+            walker: 12,
+            fine: 1,
+            lights: vec![(52, 118), (134, 131), (206, 122), (246, 135), (280, 121)],
+            ..PixelArt::default()
+        },
+        "train" => PixelArt {
+            scene: art!("train").to_vec(),
+            passing: art!("train-passing").to_vec(),
             passing_y: 74,
-            sprites: picture(art!("train-sprites"), 320),
+            sprites: art!("train-sprites").to_vec(),
             walker: 36,
             goal: true,
             fine: 1,
-            lights: spots(&[(30, 119), (92, 119), (126, 134), (150, 121), (204, 119), (276, 120)]),
+            lights: vec![(30, 119), (92, 119), (126, 134), (150, 121), (204, 119), (276, 120)],
         },
-        "wayang" => Stage {
-            scene: picture(art!("wayang"), 640),
-            sprites: picture(art!("wayang-sprites"), 640),
+        "wayang" => PixelArt {
+            scene: art!("wayang").to_vec(),
+            sprites: art!("wayang-sprites").to_vec(),
             walker: 12,
             goal: true,
             fine: 2,
-            ..Stage::default()
+            ..PixelArt::default()
         },
-        _ => Stage {
-            scene: picture(art!("hollow"), 320),
-            sprites: picture(art!("sprites"), 320),
-            walker: 12,
-            fine: 1,
-            lights: spots(&[(52, 118), (134, 131), (206, 122), (246, 135), (280, 121)]),
-            ..Stage::default()
-        },
+        _ => return None,
+    })
+}
+
+pub fn stage(p: &PixelArt) -> Stage {
+    let wide = 320 * p.fine as usize;
+    Stage {
+        scene: picture(&p.scene, wide),
+        passing: if p.passing.is_empty() { Image::default() } else { picture(&p.passing, 320) },
+        passing_y: p.passing_y,
+        sprites: picture(&p.sprites, wide),
+        walker: p.walker,
+        goal: p.goal,
+        fine: p.fine,
+        lights: spots(&p.lights),
     }
 }
 
@@ -61,12 +77,18 @@ fn picture(file: &[u8], width: usize) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::PIXEL;
+    use crate::{
+        pack::{self, Art},
+        theme::PIXEL,
+    };
 
     #[test]
     fn the_pictures_have_the_size_that_the_interface_cuts_them_by() {
-        for name in PIXEL {
-            let s = stage(name);
+        let Art::Pixel(own) = pack::read(include_bytes!("../../TESTDATA/themes/wayang.theme")).unwrap().art else {
+            panic!("no pixel art")
+        };
+        let all = PIXEL.map(|name| (name, stage(&bundled(name).unwrap())));
+        for (name, s) in all.into_iter().chain([("a file", stage(&own))]) {
             let (fine, walker) = (s.fine as u32, s.walker as u32);
             let size = |i: &Image| (i.size().width, i.size().height);
             assert_eq!(size(&s.scene), (320 * fine, 180 * fine), "{name}");
@@ -83,7 +105,7 @@ mod tests {
             assert_eq!(solid(3 * walker, 3 * walker + 12), s.goal, "{name}: the goal");
             assert!(!solid(3 * walker + 12, 320), "{name}: nothing beside them");
         }
-        let s = stage("train");
+        let s = stage(&bundled("train").unwrap());
         assert_eq!(s.passing.size().width, 320);
         assert!(s.passing_y as u32 + s.passing.size().height <= 180);
     }

@@ -6,9 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    pack,
+};
 
 pub const BUILT_IN: &str = "Nadavoria";
 /// More themes that come with the app, written like anybody's.
@@ -22,8 +25,10 @@ const BUNDLED: [(&str, &str); 8] = [
     ("Night Atlas", include_str!("../assets/scenes/Night Atlas.json")),
     ("Terrarium", include_str!("../assets/scenes/Terrarium.json")),
 ];
-/// What themes can be played on: those with `pixel_art`, whose pictures `ui::pixel` has, and those without,
-/// which change with the song and are painted by `ui::scene`.
+/// The pixel art that is always there. Any other `scene` is the id of an installed theme.
+pub const FOREST: &str = "forest";
+/// The scenes that come with the app: those with `pixel_art`, whose pictures `ui::pixel` has, and those
+/// without, which change with the song and are painted by `ui::scene`.
 pub const PIXEL: [&str; 3] = ["forest", "train", "wayang"];
 pub const DRAWN: [&str; 5] = ["batik", "papercut", "blueprint", "atlas", "terrarium"];
 const MAX_FILE: u64 = 64 << 10;
@@ -74,8 +79,8 @@ macro_rules! theme {
     (@read text $v:ident $d:expr) => { $v.as_str().ok_or("needs a text in quotes")?.trim().into() };
     (@read scene $v:ident $d:expr) => {
         $v.as_str()
-            .filter(|s| PIXEL.contains(s) || DRAWN.contains(s))
-            .ok_or_else(|| format!("needs one of \"{}\"", [&PIXEL[..], &DRAWN].concat().join("\", \"")))?
+            .filter(|s| pack::is_id(s))
+            .ok_or("needs \"forest\" or the id of a theme, such as \"papercut\"")?
             .into()
     };
     (@read switch $v:ident $d:expr) => { $v.as_bool().ok_or("needs true or false")? };
@@ -124,14 +129,22 @@ theme! {
     motion: number = (1.0, 0.0, 3.0);
     /// A scene behind everything, blocky edges, and somebody who walks along the song.
     pixel_art: switch = false;
-    /// Which one: of `PIXEL` with `pixel_art`, of `DRAWN` without.
-    scene: scene = "forest";
+    /// Which one: `FOREST`, or the id of the theme that has it.
+    scene: scene = FOREST;
 }
 
 impl Theme {
-    /// The scene that changes with the song, if it has one.
+    /// The theme whose drawn art it has, if any.
     pub fn drawn(&self) -> Option<&str> {
-        Some(&*self.scene).filter(|s| !self.pixel_art && DRAWN.contains(s))
+        Some(&*self.scene).filter(|s| !self.pixel_art && *s != FOREST)
+    }
+
+    /// Takes the settings, and says which of them could not be used.
+    pub fn read(all: &Map<String, Value>) -> (Theme, Vec<String>) {
+        let mut t = Theme::default();
+        let notes = all.iter().filter_map(|(k, v)| t.set(k, v).err().map(|why| format!("“{k}” {why}.")));
+        let notes = notes.collect();
+        (t, notes)
     }
 
     pub fn colors(&mut self) -> [&mut Rgba; 10] {
@@ -172,50 +185,66 @@ fn hex([r, g, b, a]: Rgba) -> String {
 
 /// Reads a theme, and says what in it could not be used.
 pub fn parse(json: &str) -> (Theme, Vec<String>) {
-    let mut t = Theme::default();
     // Notepad may begin a file with a mark.
-    let all = match serde_json::from_str::<Value>(json.trim_start_matches('\u{feff}')) {
-        Ok(Value::Object(all)) => all,
-        Ok(_) => return (t, vec!["The file must begin with { and end with }.".into()]),
-        Err(e) => return (t, vec![format!("Line {}: {e}", e.line())]),
-    };
-    let notes = all.iter().filter_map(|(k, v)| t.set(k, v).err().map(|why| format!("“{k}” {why}.")));
-    let notes = notes.collect();
-    (t, notes)
+    match serde_json::from_str::<Value>(json.trim_start_matches('\u{feff}')) {
+        Ok(Value::Object(all)) => Theme::read(&all),
+        Ok(_) => (Theme::default(), vec!["The file must begin with { and end with }.".into()]),
+        Err(e) => (Theme::default(), vec![format!("Line {}: {e}", e.line())]),
+    }
+}
+
+fn comes_along(name: &str) -> bool {
+    name.is_empty() || name == BUILT_IN || BUNDLED.iter().any(|b| b.0 == name)
 }
 
 /// Whether the theme is a file of its own, which can be edited.
-pub fn is_file(name: &str) -> bool {
-    !name.is_empty() && name != BUILT_IN && BUNDLED.iter().all(|b| b.0 != name)
+pub fn is_file(folder: &Path, name: &str) -> bool {
+    !comes_along(name) && pack::installed(folder).iter().all(|p| p.1 != name)
 }
 
 pub fn file(folder: &Path, name: &str) -> PathBuf {
     folder.join(format!("{name}.json"))
 }
 
-/// The themes that come with the app, then those in the folder, by file name.
+/// The themes that come with the app, then the installed ones, then those in the folder, by file name.
 pub fn names(folder: &Path) -> Vec<String> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
     let themes = files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("json")));
     let mut names: Vec<String> = themes.filter_map(|p| Some(p.file_stem()?.to_str()?.to_string())).collect();
-    names.retain(|n| is_file(n));
+    let mut installed: Vec<String> = pack::installed(folder).into_iter().map(|p| p.1).collect();
+    installed.dedup();
+    installed.retain(|n| !comes_along(n));
+    names.retain(|n| !comes_along(n) && !installed.contains(n));
     names.sort_by_key(|n| n.to_lowercase());
-    BUNDLED.iter().map(|b| b.0.to_string()).chain(names).collect()
+    BUNDLED.iter().map(|b| b.0.to_string()).chain(installed).chain(names).collect()
 }
 
 pub fn load(folder: &Path, name: &str) -> (Theme, Vec<String>) {
     if let Some((_, json)) = BUNDLED.iter().find(|b| b.0 == name) {
         return parse(json);
     }
+    if comes_along(name) {
+        return (Theme::default(), vec![]);
+    }
+    if let Some(look) = pack::look(folder, name) {
+        return (look, vec![]);
+    }
     // A name is a file of this folder, not a way out of it.
-    if name.is_empty() || name == BUILT_IN || name.contains(['/', '\\', ':']) {
+    if name.contains(['/', '\\', ':']) {
         return (Theme::default(), vec![]);
     }
     let p = file(folder, name);
     match fs::metadata(&p) {
         Ok(m) if m.len() > MAX_FILE => (Theme::default(), vec!["The file is too big for a theme.".into()]),
         _ => match fs::read_to_string(&p) {
-            Ok(json) => parse(&json),
+            Ok(json) => {
+                let (t, mut notes) = parse(&json);
+                let there = [&PIXEL[..], &DRAWN].concat().contains(&&*t.scene);
+                if !there && !pack::is_installed(folder, &t.scene) {
+                    notes.push(format!("“scene” needs the theme “{}”. Get it under More themes.", t.scene));
+                }
+                (t, notes)
+            }
             Err(e) => (Theme::default(), vec![format!("The file does not open: {e}")]),
         },
     }
@@ -247,6 +276,7 @@ pub fn changed(folder: &Path, name: &str) -> Option<std::time::SystemTime> {
 mod tests {
     use super::*;
 
+    const LIGHT: &[u8] = include_bytes!("../TESTDATA/themes/papercut-light.theme");
     const COME: [&str; 8] =
         ["Firefly Hollow", "Last Train", "Wayang", "Batik Tulis", "Papercut", "Blueprint", "Night Atlas", "Terrarium"];
 
@@ -277,7 +307,7 @@ mod tests {
             let (t, notes) = load(Path::new("nowhere"), name);
             assert_eq!(notes, Vec::<String>::new(), "{name}");
             assert_ne!(t, Theme::default());
-            assert!(!is_file(name));
+            assert!(!is_file(Path::new("nowhere"), name));
         }
     }
 
@@ -304,10 +334,34 @@ mod tests {
     }
 
     #[test]
-    fn a_scene_is_one_that_exists() {
-        assert_eq!(parse(r#"{"pixel_art": true, "scene": "train"}"#).0.scene, "train");
-        let (t, notes) = parse(r#"{"scene": "moon"}"#);
-        assert_eq!((&*t.scene, notes.len()), ("forest", 1));
+    fn a_scene_is_that_of_an_installed_theme() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(file(d.path(), "Mine"), r#"{"scene": "papercut-light"}"#).unwrap();
+        let (t, notes) = load(d.path(), "Mine");
+        assert_eq!(t.drawn(), Some("papercut-light"));
+        assert_eq!(notes, ["“scene” needs the theme “papercut-light”. Get it under More themes."]);
+        pack::install(d.path(), "papercut-light", LIGHT).unwrap();
+        assert_eq!(load(d.path(), "Mine").1, Vec::<String>::new());
+        let (t, notes) = parse(r#"{"scene": "../moon"}"#);
+        assert_eq!((&*t.scene, t.drawn(), notes.len()), (FOREST, None, 1));
+    }
+
+    #[test]
+    fn installed_themes_go_before_files_of_their_name() {
+        let d = tempfile::tempdir().unwrap();
+        for name in ["Papercut Light", "Mine"] {
+            std::fs::write(file(d.path(), name), r##"{"accent": "#fff"}"##).unwrap();
+        }
+        assert!(is_file(d.path(), "Papercut Light"));
+        pack::install(d.path(), "papercut-light", LIGHT).unwrap();
+        // One that comes with the app stays as it is.
+        pack::install(d.path(), "papercut", include_bytes!("../TESTDATA/themes/papercut.theme")).unwrap();
+        assert_eq!(names(d.path()), [&COME[..], &["Papercut Light", "Mine"]].concat());
+        assert!(!is_file(d.path(), "Papercut Light") && is_file(d.path(), "Mine"));
+        let (t, notes) = load(d.path(), "Papercut Light");
+        assert_eq!((t.accent, t.drawn(), notes), ([0xa5, 0x32, 0x1f, 255], Some("papercut-light"), vec![]));
+        pack::remove(d.path(), "papercut-light").unwrap();
+        assert_eq!(load(d.path(), "Papercut Light").0.accent, [255; 4]);
     }
 
     #[test]

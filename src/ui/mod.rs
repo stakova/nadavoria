@@ -2,8 +2,8 @@
 //! It runs on the main thread; whatever waits runs on a worker and comes back with `later`.
 
 pub mod images;
-mod pixel;
-mod scene;
+pub(crate) mod pixel;
+pub mod scene;
 pub mod shell;
 pub mod views;
 
@@ -32,6 +32,7 @@ use crate::{
     lyrics::{self, Lyrics, Part},
     model::{CardKind, Filter, Item, Track},
     net::Http,
+    pack::{self, Art},
     player::{Player, Snapshot},
     queue::Repeat,
     resolver::Resolver,
@@ -724,16 +725,27 @@ impl Ui {
     fn dress(self: &Rc<Self>) {
         let name = self.app.settings.lock().unwrap().theme.clone();
         let folder = self.app.paths.themes();
-        let (own, notes) = theme::load(&folder, &name);
+        let (own, mut notes) = theme::load(&folder, &name);
+        let art = (own.pixel_art || own.drawn().is_some()).then(|| pack::art(&folder, &own.scene));
+        // A missing one is in the notes already.
+        if let Some(Err(e)) = &art
+            && pack::is_installed(&folder, &own.scene)
+        {
+            notes.push(format!("The theme “{}” does not open: {e}", own.scene));
+        }
+        // Without its own pictures pixel art has the forest.
+        let forest = || pixel::bundled(theme::FOREST).map(|f| pixel::stage(&f)).unwrap_or_default();
+        let (stage, scene) = match art {
+            Some(Ok(Art::Pixel(p))) if own.pixel_art => (pixel::stage(&p), None),
+            Some(Ok(Art::Drawn(s))) if !own.pixel_art => (Stage::default(), Some(s)),
+            _ if own.pixel_art => (forest(), None),
+            _ => (Stage::default(), None),
+        };
         {
             let mut d = self.dress.borrow_mut();
             d.changed = theme::changed(&folder, &name);
-            if (own.pixel_art, &own.scene) != (d.own.pixel_art, &d.own.scene) {
-                d.stage = if own.pixel_art { pixel::stage(&own.scene) } else { Stage::default() };
-            }
-            if own.drawn() != d.own.drawn() {
-                d.scene = own.drawn().and_then(scene::Scene::load).map(Arc::new);
-            }
+            d.stage = stage;
+            d.scene = scene;
             d.own = own.clone();
         }
         let look = Look::get(&self.window);
@@ -752,7 +764,7 @@ impl Ui {
         Prefs::get(&self.window).set_theme_note(notes.join("\n").into());
         self.recolor(true);
         self.lay_out();
-        if !theme::is_file(&name) {
+        if !theme::is_file(&folder, &name) {
             return self.watch.stop();
         }
         let me = Rc::downgrade(self);
@@ -1499,8 +1511,8 @@ impl Ui {
         let p = Prefs::get(&self.window);
         let s = self.app.settings.lock().unwrap();
         p.set_theme(s.theme.as_str().into());
-        p.set_own_theme(theme::is_file(&s.theme));
         let folder = self.app.paths.themes();
+        p.set_own_theme(theme::is_file(&folder, &s.theme));
         let looks: Vec<_> = std::iter::once(String::new())
             .chain(theme::names(&folder))
             .map(|name| {
