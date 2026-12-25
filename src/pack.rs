@@ -385,6 +385,7 @@ mod tests {
         assert!(read(&shape(deep(12))).is_ok());
         for bad in [
             json!({"d": "M0 0H9V9Z", "f": 1}),
+            json!({"cap": "square", "d": "M0 0Z", "m": [21230842388_u64, 0, 0, 1, 0, 0], "s": "#fff"}),
             json!({"c": 1}),
             json!({"k": [{"s": {"t": [0, 9], "v": ["#fff", 7]}}]}),
             json!({"o": 1e300}),
@@ -406,6 +407,15 @@ mod tests {
             let what: String = bad.to_string().chars().take(80).collect();
             assert!(matches!(read(&shape(bad)), Err(Error::Refused(_))), "{what}");
         }
+        // A clip goes where the shape does that it is for.
+        let clipped = |clip: &str, m: Value| {
+            with(&shape(json!({"c": 0, "d": "M0 0Z", "m": m, "s": "#fff"})), |v| {
+                v["drawn"]["clips"][0][0]["d"] = clip.into()
+            })
+        };
+        assert!(read(&clipped("M0 0L0 -9999Q0 0 -9999 9999", json!([1, 0, 0, 1, 0, 0]))).is_ok());
+        assert!(read(&clipped("M0 0L0 -9999Q0 0 -9999 9999", json!([0, 1, 9999, 0, 0, 0]))).is_err());
+        assert!(read(&clipped("M0 0L0 -99999Q0 0 -99999 99999", json!([0, 1, 99999, 0, 0, 0]))).is_err());
     }
 
     #[test]

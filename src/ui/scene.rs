@@ -6,7 +6,6 @@
 
 use std::{
     borrow::Cow,
-    cell::Cell,
     hash::{DefaultHasher, Hash, Hasher},
     sync::Arc,
 };
@@ -37,8 +36,9 @@ const HIGH: f32 = 604.0;
 const BAR: f32 = 440.0;
 const PANEL: f32 = 2600.0;
 
-/// Nothing in a scene lies further away or is larger than this, however its groups move it.
-const FAR: f32 = 100_000.0;
+/// Nothing in a scene lies further away or is larger than this, however its groups move it; ours reach
+/// 2600. A wide window makes it up to twenty times as large, and tiny-skia panics from some 100 million on.
+const FAR: f32 = 10_000.0;
 
 /// What stays, or what is there at some moments.
 #[derive(Deserialize)]
@@ -102,14 +102,18 @@ impl Way for [f32; 6] {
 }
 
 impl<T> Track<T> {
+    fn values(&self) -> impl Iterator<Item = &T> {
+        let (always, keyed) = match self {
+            Track::Always(v) => (Some(v), [].as_slice()),
+            Track::Keyed { v, .. } => (None, v.as_slice()),
+        };
+        always.into_iter().chain(keyed.iter().flatten())
+    }
+
     /// Whether the moments follow each other, each with its value, and all the values are `ok`.
     fn sound(&self, ok: impl Fn(&T) -> bool) -> bool {
-        match self {
-            Track::Always(v) => ok(v),
-            Track::Keyed { t, v } => {
-                !t.is_empty() && t.len() == v.len() && t.is_sorted_by(|a, b| a < b) && v.iter().flatten().all(ok)
-            }
-        }
+        let follow = |t: &[u16], n: usize| !t.is_empty() && t.len() == n && t.is_sorted_by(|a, b| a < b);
+        !matches!(self, Track::Keyed { t, v } if !follow(t, v.len())) && self.values().all(ok)
     }
 }
 
@@ -210,33 +214,43 @@ struct Node {
 }
 
 impl Node {
-    /// See `Scene::sound`. The groups around it make it at most so much `larger` and move it so far `off`.
-    fn sound(&self, scene: &Scene, larger: f32, off: f32) -> bool {
-        let (grows, moves) = (Cell::new(1.0_f32), Cell::new(0.0_f32));
+    /// How much larger its own `m` makes it at most, and how far off that moves it.
+    fn spread(&self) -> (f32, f32) {
+        self.m.iter().flat_map(Track::values).fold((1.0, 0.0), |(grows, moves), m| {
+            let grows = f32::max(grows, m[0].abs() + m[2].abs()).max(m[1].abs() + m[3].abs());
+            (grows, f32::max(moves, m[4].abs()).max(m[5].abs()))
+        })
+    }
+
+    /// How far its points lie off, and at least 1: a line at 0, 0 has its width, too.
+    fn far(&self) -> f32 {
+        let points = self.d.iter().flat_map(Track::values).flat_map(|d| &d.0).flat_map(|p| p.points());
+        points.fold(1.0, |far, p| far.max(p.x.abs()).max(p.y.abs()))
+    }
+
+    /// See `Scene::sound`. The groups around it make it at most so much `larger` and move it so far `off`;
+    /// `clips` says of each how far it reaches.
+    fn sound(&self, scene: &Scene, clips: &[f32], larger: f32, off: f32) -> bool {
         let ink = |i: &Ink| !matches!(i, Ink::Gradient(i) if *i >= scene.gradients.len());
-        let moved = sound(&self.m, |m| {
-            grows.set(grows.get().max(m[0].abs() + m[2].abs()).max(m[1].abs() + m[3].abs()));
-            moves.set(moves.get().max(m[4].abs()).max(m[5].abs()));
-            m.iter().all(|n| n.is_finite())
-        });
-        let (off, larger) = (off + larger * moves.get(), larger * grows.get());
-        let near = |n: f32| larger * n.abs() + off <= FAR;
-        moved
-            && near(0.0)
+        let (grows, moves) = self.spread();
+        let (off, larger) = (off + larger * moves, larger * grows);
+        let near = |n: f32| larger * n + off <= FAR;
+        near(self.far())
+            && sound(&self.m, |_| true)
             && sound(&self.hide, |_| true)
             && sound(&self.e, |_| true)
             && sound(&self.cap, |_| true)
             && sound(&self.join, |_| true)
             && sound(&self.o, |o| o.is_finite())
             && sound(&self.off, |n| n.abs() <= FAR)
-            && sound(&self.c, |c| *c < scene.clips.len())
+            && sound(&self.c, |c| clips.get(*c).is_some_and(|far| near(*far)))
             && sound(&self.f, ink)
             && sound(&self.s, ink)
             && sound(&self.w, |w| *w >= 0.0 && near(*w))
             // Dashes too small to see would be a million.
             && sound(&self.dash, |d| d.iter().all(|n| (0.0..=FAR).contains(n)) && d.iter().sum::<f32>() >= 1.0)
-            && sound(&self.d, |d| d.0.iter().flat_map(|p| p.points()).all(|p| near(p.x) && near(p.y)))
-            && self.k.iter().all(|k| k.sound(scene, larger, off))
+            && sound(&self.d, |_| true)
+            && self.k.iter().all(|k| k.sound(scene, clips, larger, off))
     }
 
     /// Whether it may have to be painted for itself first. The same at all times.
@@ -868,11 +882,13 @@ impl Scene {
     /// clip or gradient is missing, and the moments follow each other.
     pub fn sound(&self) -> bool {
         let shapes = [&self.scene, &self.bar].into_iter().chain(&self.panel).chain(self.clips.iter().flatten());
+        let reach = |n: &Node| n.spread().0 * n.far() + n.spread().1;
+        let clips: Vec<f32> = self.clips.iter().map(|c| c.iter().map(reach).fold(1.0, f32::max)).collect();
         let gradient = |g: &Gradient| {
             let m = g.m.iter().chain(&g.at).all(|n| n.abs() <= FAR);
             m && matches!(g.at.len(), 3 | 4) && !g.stops.is_empty() && g.stops.iter().all(|s| s.0.is_finite())
         };
-        self.gradients.iter().all(gradient) && shapes.into_iter().all(|n| n.sound(self, 1.0, 0.0))
+        self.gradients.iter().all(gradient) && shapes.into_iter().all(|n| n.sound(self, &clips, 1.0, 0.0))
     }
 
     fn image(&self, root: &Node, now: f32, (w, h): (u32, u32), parts: &[(Transform, u32, u32)]) -> Option<Pixmap> {
