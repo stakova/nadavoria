@@ -42,7 +42,7 @@ export component PlayBar inherits Rectangle {
         background: @linear-gradient(90deg, Theme.raised, Theme.surface);
     }
 
-    if Theme.drawn: Image { width: 100%; height: 100%; image-fit: fill; source: Backend.panel(root.width, root.height, root.border-radius, Theme.worn); }
+    if Theme.drawn: Image { y: root.height - self.height; width: 100%; height: root.height + (Theme.light ? 24px : 0px); image-fit: fill; source: Backend.panel(root.width, root.height, root.border-radius, Theme.worn); }
     if Theme.pixel: Edge { }
     if Theme.pixel: Verge { x: 0; y: -6px; width: root.width; }
 

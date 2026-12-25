@@ -14,11 +14,12 @@ use nadavoria::{
     log, lyrics,
     model::{Filter, Item, Track},
     net::{Http, Origins, usable_proxy},
+    pack,
     player::Player,
     resolver::Resolver,
     selftest, signin,
     store::{Paths, Settings, read_json},
-    ui::{self, App, shell},
+    ui::{self, App, scene, shell},
     update,
 };
 
@@ -79,6 +80,22 @@ fn lyrics(song: &str) -> bool {
     })
 }
 
+/// Says of each theme's file whether something is wrong with it.
+fn check_themes(files: &[String]) -> bool {
+    let check = |file: &String| {
+        let (name, faults) = match std::fs::read(file).map_err(Error::from).and_then(|b| pack::read(&b)) {
+            Ok(p) => (p.name.clone(), scene::faults(&p)),
+            Err(e) => (file.clone(), vec![e.to_string()]),
+        };
+        if faults.is_empty() {
+            println!("{name}: fine");
+        }
+        faults.iter().for_each(|f| println!("{name}: {f}"));
+        faults.is_empty()
+    };
+    files.iter().filter(|f| !check(f)).count() == 0
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--selftest") {
@@ -93,6 +110,10 @@ fn main() {
     if args.first().map(String::as_str) == Some("--lyrics") {
         attach_console();
         std::process::exit(if lyrics(&args[1..].join(" ")) { 0 } else { 1 });
+    }
+    if args.first().map(String::as_str) == Some("--check-theme") {
+        attach_console();
+        std::process::exit(if check_themes(&args[1..]) { 0 } else { 1 });
     }
     if args.first().map(String::as_str) == Some("--sign-in") {
         std::process::exit(if signin::window().is_ok() { 0 } else { 1 });

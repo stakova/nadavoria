@@ -405,7 +405,12 @@ mod tests {
             deep(16),
         ] {
             let what: String = bad.to_string().chars().take(80).collect();
-            assert!(matches!(read(&shape(bad)), Err(Error::Refused(_))), "{what}");
+            assert!(matches!(read(&shape(bad.clone())), Err(Error::Refused(_))), "{what}");
+            // Nor in what a light theme has instead.
+            for key in ["ground", "float"] {
+                let file = with(&shape(json!({})), |v| v["drawn"][key] = bad.clone());
+                assert!(matches!(read(&file), Err(Error::Refused(_))), "{key}: {what}");
+            }
         }
         // A clip goes where the shape does that it is for.
         let clipped = |clip: &str, m: Value| {

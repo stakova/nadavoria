@@ -197,6 +197,19 @@ pub fn between(from: &Theme, to: &Theme, way: f32) -> Theme {
     out
 }
 
+/// How well one can be read on the other: 1 not at all, 21 best.
+pub fn contrast(a: Rgba, b: Rgba) -> f32 {
+    let light = |c: Rgba| {
+        let line = |c: u8| {
+            let c = f32::from(c) / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * line(c[0]) + 0.7152 * line(c[1]) + 0.0722 * line(c[2]) + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,18 +243,6 @@ mod tests {
         let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
         assert!((0..3).all(|i| near(m[i], own.background[i])), "{:?}", &m[..3]);
         assert!(mist(&[], 0, &t, 4, 4).len() == 48 && mist(&cover, side, &t, 0, 9).is_empty());
-    }
-
-    fn contrast(a: Rgba, b: Rgba) -> f32 {
-        let light = |c: Rgba| {
-            let line = |c: u8| {
-                let c = f32::from(c) / 255.0;
-                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-            };
-            0.2126 * line(c[0]) + 0.7152 * line(c[1]) + 0.0722 * line(c[2]) + 0.05
-        };
-        let (a, b) = (light(a), light(b));
-        a.max(b) / a.min(b)
     }
 
     #[test]

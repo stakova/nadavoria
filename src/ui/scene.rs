@@ -3,6 +3,7 @@
 //! they are painted at the window's size, in tiles, and as little of that as possible: every few seconds a
 //! picture of how it will look is made, and what changes slowly fades from one to the next. Only what
 //! moves so far that this would show is painted again and again, between what lies under it and over it.
+//! A light theme has no such picture, but some that stand still and are painted once for a size.
 
 use std::{
     borrow::Cow,
@@ -17,7 +18,11 @@ use tiny_skia::{
     Pixmap, PixmapPaint, Point, RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
 };
 
-use crate::theme::Rgba;
+use crate::{
+    pack::{Art, Pack},
+    theme::{Rgba, Theme, hex},
+    tone::contrast,
+};
 
 /// Into so many moments a recording divides the song.
 const MOMENTS: f32 = 3840.0;
@@ -35,6 +40,15 @@ const HIGH: f32 = 604.0;
 /// As wide as the progress lines and the player's ornament are drawn.
 const BAR: f32 = 440.0;
 const PANEL: f32 = 2600.0;
+/// So far an ornament of a light theme rises above the player, as `ui/playbar.slint` has it.
+pub const OVER: f32 = 24.0;
+/// The drawings behind a light theme's window, and in its floating one.
+const GROUND: (f32, f32) = (3840.0, 2160.0);
+const FLOAT: (f32, f32) = (1200.0, 600.0);
+/// Under words each part of a colour lies nearer to the ground's than this.
+const QUIET: u8 = 40;
+/// How well words can be read, at the least.
+const READS: f32 = 4.5;
 
 /// Nothing in a scene lies further away or is larger than this, however its groups move it; ours reach
 /// 2600. A wide window makes it up to twenty times as large, and tiny-skia panics from some 100 million on.
@@ -491,11 +505,14 @@ struct Gradient {
 
 #[derive(Deserialize)]
 pub struct Scene {
-    /// Nothing, in a theme without a picture beside the page.
-    #[serde(default)]
-    scene: Node,
+    /// Nothing in a light theme, which has no picture beside the page.
+    scene: Option<Node>,
     bar: Node,
     panel: Option<Node>,
+    /// What stands still behind a light theme's window.
+    ground: Option<Node>,
+    /// What lies behind the floating lyrics.
+    float: Option<Node>,
     clips: Vec<Vec<Node>>,
     gradients: Vec<Gradient>,
 }
@@ -513,6 +530,12 @@ pub struct View {
 }
 
 impl View {
+    /// That of a light theme's ground: its lower right corner is the window's.
+    fn corner(&self) -> Transform {
+        let k = self.scale;
+        Transform::from_row(k, 0.0, 0.0, k, self.width as f32 - GROUND.0 * k, self.height as f32 - GROUND.1 * k)
+    }
+
     fn transform(&self) -> Transform {
         let (k, right) = if self.column > 0.0 { (self.column / PART, WIDE) } else { (self.scale, WIDE - PART - 10.0) };
         Transform::from_row(k, 0.0, 0.0, k, self.width as f32 - right * k, (self.above - HIGH * k) / 2.0)
@@ -593,9 +616,11 @@ fn hash_outline(o: Option<&Cow<Outline>>, h: &mut DefaultHasher) {
 }
 
 impl<'a> Frame<'a> {
-    fn new(scene: &'a Scene, root: &'a Node, (now, tint): (f32, f32), view: Transform) -> Self {
+    fn new(scene: &'a Scene, root: Option<&'a Node>, (now, tint): (f32, f32), view: Transform) -> Self {
         let mut f = Frame { scene, now, tint, ops: vec![], marks: vec![], units: vec![], deep: 0 };
-        f.walk(root, view, 0, true, None);
+        if let Some(root) = root {
+            f.walk(root, view, 0, true, None);
+        }
         f
     }
 
@@ -881,7 +906,8 @@ impl Scene {
     /// Whether nothing in it could stop the painter, which asks no more: no number is out of reach, no
     /// clip or gradient is missing, and the moments follow each other.
     pub fn sound(&self) -> bool {
-        let shapes = [&self.scene, &self.bar].into_iter().chain(&self.panel).chain(self.clips.iter().flatten());
+        let some = [&self.scene, &self.panel, &self.ground, &self.float].into_iter().flatten();
+        let shapes = some.chain([&self.bar]).chain(self.clips.iter().flatten());
         let reach = |n: &Node| n.spread().0 * n.far() + n.spread().1;
         let clips: Vec<f32> = self.clips.iter().map(|c| c.iter().map(reach).fold(1.0, f32::max)).collect();
         let gradient = |g: &Gradient| {
@@ -891,11 +917,17 @@ impl Scene {
         self.gradients.iter().all(gradient) && shapes.into_iter().all(|n| n.sound(self, &clips, 1.0, 0.0))
     }
 
-    fn image(&self, root: &Node, now: f32, (w, h): (u32, u32), parts: &[(Transform, u32, u32)]) -> Option<Pixmap> {
-        let mut all = Pixmap::new(w, h)?;
+    /// Whether it has no picture that changes beside the page.
+    pub fn light(&self) -> bool {
+        self.scene.is_none()
+    }
+
+    /// Paints the parts of a drawing over `all`.
+    fn image(&self, root: &Node, now: f32, mut all: Pixmap, parts: &[(Transform, u32, u32)]) -> Option<Pixmap> {
+        let h = all.height();
         for (m, from, to) in parts.iter().filter(|p| p.2 > p.1) {
             let part = {
-                let f = Frame::new(self, root, (now, now), *m);
+                let f = Frame::new(self, Some(root), (now, now), *m);
                 f.draw(Pixmap::new(to - from, h)?, *from as f32, 0.0, &f.ops)?
             };
             all.draw_pixmap(*from as i32, 0, part.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
@@ -907,29 +939,145 @@ impl Scene {
     /// to the left and is 460 x 34 of them large, with its middle at 20.
     pub fn bar(&self, at: f32, width: f32) -> Image {
         let k = width / BAR;
-        let size = ((460.0 * k).ceil() as u32, (34.0 * k).ceil() as u32);
+        let (w, h) = ((460.0 * k).ceil() as u32, (34.0 * k).ceil() as u32);
         let m = Transform::from_row(k, 0.0, 0.0, k, 10.0 * k, 20.0 * k);
-        to_image(self.image(&self.bar, moment(at), size, &[(m, 0, size.0)]))
+        to_image(Pixmap::new(w, h).and_then(|p| self.image(&self.bar, moment(at), p, &[(m, 0, w)])))
     }
 
     /// The ornament of the player: its left half from the left end of the drawing, the other from the right.
-    pub fn panel(&self, width: u32, height: u32, radius: f32, scale: f32) -> Image {
+    /// The image is `over` higher than the player, for what rises above it.
+    pub fn panel(&self, width: u32, height: u32, radius: f32, scale: f32, over: f32) -> Image {
         let Some(panel) = &self.panel else { return Image::default() };
-        let k = Transform::from_scale(scale, scale);
-        let right = k.post_translate(width as f32 - PANEL * scale, 0.0);
-        let image = self.image(panel, 0.0, (width, height), &[(k, 0, width / 2), (right, width / 2, width)]);
+        let image = Pixmap::new(width, height + over as u32)
+            .and_then(|p| self.image(panel, 0.0, p, &halves(width, PANEL, scale, over)));
         to_image(image.and_then(|mut i| {
-            let mut mask = Mask::new(width, height)?;
-            mask.fill_path(
-                &round(width as f32, height as f32, radius)?,
-                FillRule::Winding,
-                true,
-                Transform::identity(),
-            );
+            let mut mask = Mask::new(i.width(), i.height())?;
+            let player = round(width as f32, height as f32, radius)?;
+            mask.fill_path(&player, FillRule::Winding, true, Transform::from_translate(0.0, over));
+            // Above the player nothing is cut off.
+            mask.data_mut()[..(width * over as u32) as usize].fill(255);
             i.apply_mask(&mask);
             Some(i)
         }))
     }
+
+    /// What lies behind the floating lyrics, over `color`; like the player's ornament from both ends, and
+    /// from the lower edge up.
+    pub fn float(&self, width: u32, height: u32, scale: f32, color: Rgba) -> Image {
+        let Some(float) = &self.float else { return Image::default() };
+        let parts = halves(width, FLOAT.0, scale, height as f32 - FLOAT.1 * scale);
+        let image = ground_of(color, width, height).and_then(|p| self.image(float, 0.0, p, &parts));
+        image.map_or_else(Image::default, |p| Image::from_rgb8(picture(&p)))
+    }
+
+    /// What stands still behind the window, over `color`; an empty picture where there is no such drawing.
+    pub fn ground(&self, view: &View, color: Rgba) -> Picture {
+        if self.ground.is_none() {
+            return Picture::new(0, 0);
+        }
+        let mut all = Picture::new(view.width, view.height);
+        self.pieces(self.ground.as_ref(), 0.0, view, view.corner(), color, |(x, y, ..), p| {
+            put(&mut all, p, x as usize, y as usize);
+        });
+        all
+    }
+
+    /// Paints a drawing as it fills the window, tile by tile.
+    fn pieces(
+        &self,
+        root: Option<&Node>,
+        now: f32,
+        view: &View,
+        m: Transform,
+        color: Rgba,
+        mut take: impl FnMut(Place, &Pixmap),
+    ) {
+        let f = Frame::new(self, root, (now, now), m);
+        for t in view.tiles() {
+            if let Some(p) = ground_of(color, t.2, t.3).and_then(|p| f.draw(p, t.0 as f32, t.1 as f32, &f.ops)) {
+                take(t, &p);
+            }
+        }
+    }
+
+    /// Where the picture behind the page is too loud for the words over it.
+    fn loud(&self, color: Rgba) -> Option<String> {
+        let sizes = [(900, 640, 390.0), (1000, 1300, 412.0), (1920, 1000, 826.0), (700, 600, 0.0)];
+        for (width, height, column) in sizes {
+            let column = if self.light() { 0.0 } else { column };
+            let view = View { width, height, column, above: height as f32 - 116.0, scale: 1.0 };
+            let (root, m, what, low, times) = match &self.scene {
+                Some(s) => (Some(s), view.transform(), "scene", height, &[0.0, 0.25, 0.5, 0.75, 1.0][..]),
+                None => (self.ground.as_ref(), view.corner(), "ground", view.above as u32, &[0.0][..]),
+            };
+            let words = width - column as u32;
+            for at in times {
+                let mut found = None;
+                self.pieces(root, moment(*at), &view, m, color, |(x, y, w, _), p| {
+                    for (i, c) in p.pixels().iter().enumerate() {
+                        let (x, y, c) = (x + i as u32 % w, y + i as u32 / w, [c.red(), c.green(), c.blue()]);
+                        let here = found.is_none() && x < words && y < low;
+                        if here && c.iter().zip(&color).any(|(c, g)| c.abs_diff(*g) >= QUIET) {
+                            let (x, y) = ((x as f32 - m.tx) / m.sx, (y as f32 - m.ty) / m.sy);
+                            found = Some(format!(
+                                "“{what}” is too loud under the words: {} at {x:.0}, {y:.0} of the drawing.",
+                                hex([c[0], c[1], c[2], 255])
+                            ));
+                        }
+                    }
+                });
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+        None
+    }
+
+    /// Where the floating lyrics cannot be read.
+    fn faint(&self, look: &Theme) -> Option<String> {
+        // The window's edges are free.
+        const EDGE: u32 = 12;
+        for (width, height) in [(320, 56), (380, 150), (700, 300)] {
+            let image = self.float(width, height, 1.0, look.background).to_rgb8();
+            for (i, c) in image.iter().flat_map(|p| p.as_slice().iter().enumerate()) {
+                let (x, y, c) = (i as u32 % width, i as u32 / width, [c.r, c.g, c.b, 255]);
+                let inside = (EDGE..width - EDGE).contains(&x) && (EDGE..height - EDGE).contains(&y);
+                if inside && contrast(look.text, c) < READS {
+                    let x = if x < width / 2 { x } else { x + FLOAT.0 as u32 - width };
+                    let y = y + FLOAT.1 as u32 - height;
+                    return Some(format!("“float” hides the lyrics: {} at {x}, {y} of the drawing.", hex(c)));
+                }
+            }
+        }
+        None
+    }
+}
+
+/// What is wrong with a theme for people to read; empty when all is well.
+pub fn faults(p: &Pack) -> Vec<String> {
+    let l = &p.look;
+    let mut all = vec![];
+    for (ink, name) in [(l.text, "text"), (l.dim, "dim")] {
+        for (under, ground) in [(l.background, "background"), (l.surface, "surface")] {
+            let c = contrast(ink, under);
+            if c < READS {
+                all.push(format!("“{name}” is hard to read on “{ground}”: {c:.2}:1, and it needs {READS}:1."));
+            }
+        }
+    }
+    if let Art::Drawn(s) = &p.art {
+        all.extend(s.loud(l.background));
+        all.extend(s.faint(l));
+    }
+    all
+}
+
+/// Where the two halves of a drawing go that is `long`: one from the left, one from the right.
+fn halves(width: u32, long: f32, scale: f32, down: f32) -> [(Transform, u32, u32); 2] {
+    let left = Transform::from_scale(scale, scale).post_translate(0.0, down);
+    let right = left.post_translate(width as f32 - long * scale, 0.0);
+    [(left, 0, width / 2), (right, width / 2, width)]
 }
 
 pub fn moment(at: f32) -> f32 {
@@ -1001,10 +1149,10 @@ impl Span {
     /// `before` is the span that ends where this one begins.
     fn new(scene: &Scene, view: &View, ground: Rgba, number: u32, before: Option<&Span>, threads: usize) -> Span {
         let time = (number as f32 * SPAN, (number + 1) as f32 * SPAN);
-        let frame = |now: f32| Frame::new(scene, &scene.scene, (now, now), view.transform());
+        let frame = |now: f32| Frame::new(scene, scene.scene.as_ref(), (now, now), view.transform());
         let (first, last) = (frame(time.0), frame(time.1));
         let mut stirred = vec![];
-        scene.scene.stir(time, 0.0, (false, false), &mut stirred);
+        scene.scene.iter().for_each(|s| s.stir(time, 0.0, (false, false), &mut stirred));
         // Where the fast ones come by.
         let mut paths: Vec<(Shapes, Bounds)> = vec![];
         if stirred.iter().any(|s| s.0) {
@@ -1203,7 +1351,7 @@ impl Shown {
         let frame = span
             .fast
             .contains(&true)
-            .then(|| Frame::new(&self.scene, &self.scene.scene, (now, tint), self.view.transform()));
+            .then(|| Frame::new(&self.scene, self.scene.scene.as_ref(), (now, tint), self.view.transform()));
         // Which of the fast ones are where, and what they leave and take.
         let (mut there, mut moved) = (vec![], vec![]);
         self.hurries = false;
@@ -1283,7 +1431,8 @@ impl Shown {
         let steps =
             span.slabs.iter().map(|s| s.steps).max().unwrap_or(1).max(if frame.is_some() { 8 } else { 1 }) as f32;
         let step = (number as f32 + ((far * steps).floor() + 1.0) / steps) * SPAN;
-        let fast = self.scene.scene.until(now, &mut span.fast.iter()).unwrap_or(f32::INFINITY);
+        let root = self.scene.scene.as_ref();
+        let fast = root.and_then(|s| s.until(now, &mut span.fast.iter())).unwrap_or(f32::INFINITY);
         self.until = due.min(step).min(fast);
         if let Some(f) = frame {
             self.marks = f.marks;
@@ -1368,6 +1517,8 @@ fn threads() -> usize {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+
     use super::*;
     use crate::{
         pack::{self, Art},
@@ -1376,25 +1527,25 @@ mod tests {
 
     const VIEW: View = View { width: 900, height: 640, column: 390.0, above: 520.0, scale: 1.0 };
 
-    /// The scenes that come with the app, and one from a theme's file; each with the ground it is made for.
-    fn scenes() -> Vec<(&'static str, Arc<Scene>, Rgba)> {
+    /// The scenes that come with the app, and one from a theme's file; each with the look it is made for.
+    fn scenes() -> Vec<(&'static str, Arc<Scene>, theme::Theme)> {
         let nowhere = std::path::Path::new("nowhere");
         let looks: Vec<_> = theme::names(nowhere).iter().map(|n| theme::load(nowhere, n).0).collect();
         let own = pack::read(include_bytes!("../../TESTDATA/themes/papercut.theme")).unwrap();
-        let mut all = vec![("a file", own.art, own.look.background)];
+        let mut all = vec![("a file", own.art, own.look)];
         for name in theme::DRAWN {
             let look = looks.iter().find(|t| t.drawn() == Some(name)).unwrap();
-            all.push((name, pack::art(nowhere, name).unwrap(), look.background));
+            all.push((name, pack::art(nowhere, name).unwrap(), look.clone()));
         }
         let scene = |art| if let Art::Drawn(s) = art { s } else { panic!("not drawn") };
-        all.into_iter().map(|(name, art, ground)| (name, scene(art), ground)).collect()
+        all.into_iter().map(|(name, art, look)| (name, scene(art), look)).collect()
     }
 
     /// All of it at once, as it should look.
     fn whole(s: &Scene, view: &View, now: f32, ground: Rgba) -> Vec<Picture> {
-        let f = Frame::new(s, &s.scene, (now, now), view.transform());
-        let one = |(x, y, w, h): Place| f.draw(ground_of(ground, w, h).unwrap(), x as f32, y as f32, &f.ops);
-        view.tiles().into_iter().map(|t| picture(&one(t).unwrap())).collect()
+        let mut all = vec![];
+        s.pieces(s.scene.as_ref(), now, view, view.transform(), ground, |_, p| all.push(picture(p)));
+        all
     }
 
     #[test]
@@ -1476,26 +1627,105 @@ mod tests {
 
     #[test]
     fn a_scene_fills_every_window_and_leaves_the_words_quiet() {
-        for (name, s, ground) in scenes() {
-            for (width, height, column) in
-                [(900, 640, 390.0), (1000, 1300, 412.0), (1920, 1000, 826.0), (700, 600, 0.0)]
-            {
-                let view = View { width, height, column, above: height as f32 - 116.0, scale: 1.0 };
-                for now in [0.0, 960.0, 1920.0, 2880.0, 3840.0] {
-                    let words = width - column as u32;
-                    for ((x, _, w, _), p) in view.tiles().into_iter().zip(whole(&s, &view, now, ground)) {
-                        for (i, c) in p.as_slice().iter().enumerate() {
-                            let far = [c.r.abs_diff(ground[0]), c.g.abs_diff(ground[1]), c.b.abs_diff(ground[2])];
-                            let quiet = x + i as u32 % w >= words || far.iter().all(|f| *f < 40);
-                            assert!(quiet, "{name}: {c:?} under the words at {width} x {height}, {now}");
-                        }
-                    }
-                }
-            }
+        for (name, s, look) in scenes() {
             for at in [0.0, 0.5, 1.0] {
                 assert_eq!(s.bar(at, 440.0).size().width, 460, "{name}");
             }
+            assert_eq!(faults(&pack(s, look)), Vec::<String>::new(), "{name}");
         }
+    }
+
+    fn pack(scene: Arc<Scene>, look: theme::Theme) -> Pack {
+        Pack { id: "a".into(), name: "A".into(), heavy: false, look, art: Art::Drawn(scene) }
+    }
+
+    /// A light theme with these drawings.
+    fn light(ground: Value, panel: Value, float: Value) -> Arc<Scene> {
+        let all = json!({"bar": {}, "panel": panel, "ground": ground, "float": float, "clips": [], "gradients": []});
+        let s: Scene = serde_json::from_value(all).unwrap();
+        assert!(s.light() && s.sound());
+        Arc::new(s)
+    }
+
+    fn view(width: u32, height: u32, scale: f32) -> View {
+        View { width, height, column: 0.0, above: height as f32 - 116.0 * scale, scale }
+    }
+
+    const WHITE: Rgb8Pixel = Rgb8Pixel { r: 255, g: 255, b: 255 };
+    const NINE: Rgb8Pixel = Rgb8Pixel { r: 9, g: 9, b: 9 };
+
+    #[test]
+    fn a_light_ground_reaches_every_edge() {
+        let s = light(json!({"d": "M1 1H3839V2159H1Z", "s": "#fff", "w": 2}), json!({}), json!({}));
+        let at = |w: u32, h: u32, scale: f32, x: u32, y: u32| {
+            let p = s.ground(&view(w, h, scale), [9, 9, 9, 255]);
+            assert_eq!((p.width(), p.height()), (w, h));
+            p.as_slice()[(y * w + x) as usize]
+        };
+        for (w, h) in [(760, 700), (1344, 892), (3840, 2160)] {
+            for scale in [1.0, 1.5] {
+                let p = s.ground(&view(w, h, scale), [9, 9, 9, 255]);
+                let p = |x: u32, y: u32| p.as_slice()[(y * w + x) as usize];
+                assert!((0..h).all(|y| p(w - 1, y) == WHITE), "{w} x {h}, {scale}");
+                assert!((0..w).all(|x| p(x, h - 1) == WHITE), "{w} x {h}, {scale}");
+                assert_eq!(p(w - 5, h - 5), NINE);
+            }
+        }
+        // A larger window has its colour around it.
+        assert_eq!([at(4000, 2200, 1.0, 159, 99), at(4000, 2200, 1.0, 160, 100)], [NINE, WHITE]);
+        // One without a ground has nothing to keep.
+        let s = serde_json::from_str::<Scene>(r#"{"bar": {}, "clips": [], "gradients": []}"#).unwrap();
+        assert_eq!(s.ground(&view(760, 700, 1.0), [9; 4]).width(), 0);
+        assert_eq!(s.float(380, 150, 1.0, [9; 4]).size().width, 0);
+    }
+
+    #[test]
+    fn an_ornament_keeps_its_size() {
+        // At both ends, and on the player at its left end one that rises above it.
+        let panel = json!({"d": "M0 40H10V50H0ZM2590 40H2600V50H2590ZM0 -24H10V-14H0Z", "f": "#fff"});
+        let float = json!({"d": "M0 590H10V600H0ZM1190 590H1200V600H1190Z", "f": "#fff"});
+        let s = light(json!({}), panel, float);
+        for width in [320, 700, 2600] {
+            for (scale, long) in [(1.0, 10), (1.5, 15)] {
+                let px = |n: f32| (n * scale) as u32;
+                let ends = |image: Image, y: u32| {
+                    let p = image.to_rgba8().unwrap();
+                    assert_eq!(p.width(), width);
+                    let row = &p.as_slice()[(y * width) as usize..][..width as usize];
+                    let on = |p: &&Rgba8Pixel| (p.r, p.a) == (255, 255);
+                    let (left, right) = (row.iter().take_while(on).count(), row.iter().rev().take_while(on).count());
+                    (left, right)
+                };
+                let panel = || s.panel(width, px(88.0), px(24.0) as f32, scale, px(24.0) as f32);
+                assert_eq!(panel().size().height, px(112.0));
+                assert_eq!(ends(panel(), px(24.0 + 45.0)), (long, long), "{width}, {scale}");
+                assert_eq!(ends(panel(), 0), (long, 0), "{width}, {scale}");
+                let float = s.float(width, px(150.0), scale, [9, 9, 9, 255]);
+                assert_eq!(ends(float, px(145.0)), (long, long), "{width}, {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_quiet_ground_passes_and_a_loud_one_is_named() {
+        let own = pack::read(include_bytes!("../../TESTDATA/themes/papercut-light.theme")).unwrap();
+        let Art::Drawn(s) = &own.art else { panic!("not drawn") };
+        assert!(s.light() && s.ground.is_some() && s.float.is_some());
+        assert_eq!(faults(&own), Vec::<String>::new());
+        let look = theme::Theme::default;
+        let block = |x: i32, y: i32| json!({"d": format!("M{x} {y}h20v20h-20Z"), "f": "#fff"});
+        let named = |ground, float, what: &str| {
+            let all = faults(&pack(light(ground, json!({}), float), look()));
+            assert!(all.len() == 1 && all[0].contains(what), "{what}: {all:?}");
+        };
+        named(block(3400, 1700), json!({}), "ground");
+        named(json!({}), block(100, 570), "float");
+        // Behind the player and along the edges anything may lie.
+        let edges = json!({"d": "M0 0H1200V600H0ZM12 0V588H1188V0Z", "f": "#fff", "e": 1});
+        assert_eq!(faults(&pack(light(block(3400, 2100), json!({}), edges), look())), Vec::<String>::new());
+        let pale = theme::Theme { dim: look().surface, ..look() };
+        let all = faults(&pack(light(json!({}), json!({}), json!({})), pale));
+        assert!(all.len() == 2 && all.iter().all(|f| f.contains("“dim”")), "{all:?}");
     }
 
     /// `cargo test --release speed -- --ignored --nocapture`

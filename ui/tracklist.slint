@@ -320,7 +320,7 @@ component StripView inherits Rectangle {
         x: -8px;
         y: root.head;
         property <length> whole: root.data.fits * root.step;
-        width: !Theme.drawn ? root.width + 32px : root.width - self.whole < 60px ? self.whole - Theme.card-gap + 16px : root.width + 16px;
+        width: !Theme.drawn || Theme.light ? root.width + 32px : root.width - self.whole < 60px ? self.whole - Theme.card-gap + 16px : root.width + 16px;
         height: root.height - root.head;
         clip: true;
         TouchArea {
@@ -357,7 +357,7 @@ component StripView inherits Rectangle {
                 }
             }
         }
-        if Theme.drawn && root.slides && !root.at-end: Rectangle {
+        if Theme.drawn && !Theme.light && root.slides && !root.at-end: Rectangle {
             x: 8px + parent.whole;
             width: max(0px, parent.width - self.x);
             background: @linear-gradient(90deg, Theme.background.with-alpha(0.1), Theme.background 85%);

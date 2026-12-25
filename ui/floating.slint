@@ -83,6 +83,12 @@ export component Floating inherits Window {
     callback grab(int, int);
     callback drag();
     callback drop();
+    // Its art is painted for a size, and for the pixels of its screen.
+    callback sized(length, length);
+    property <length> dot: 1phx;
+    changed width => { root.sized(root.width, root.height); }
+    changed height => { root.sized(root.width, root.height); }
+    changed dot => { root.sized(root.width, root.height); }
 
     title: "Nadavoria floating lyrics";
     no-frame: true;
@@ -119,7 +125,22 @@ export component Floating inherits Window {
         root.arrived = 1;
     }
 
-    Rectangle { visible: !Theme.pixel; background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    property <bool> dressed: Theme.float-art.width > 0;
+    Rectangle { visible: !Theme.pixel && !root.dressed; background: @linear-gradient(160deg, Theme.surface, Theme.background); }
+    // Each half keeps to its own side, so that it lies right while the window is resized, too.
+    for right in root.dressed ? [false, true] : []: Rectangle {
+        x: right ? root.width / 2 : 0px;
+        width: root.width / 2;
+        height: root.height;
+        clip: true;
+        Image {
+            x: right ? parent.width - self.width : 0px;
+            y: parent.height - self.height;
+            width: Theme.float-art.width * 1phx;
+            height: Theme.float-art.height * 1phx;
+            source: Theme.float-art;
+        }
+    }
     if Theme.pixel: Scene { width: 100%; height: 100%; sunk: root.low ? 70px : 0px; lights: !root.low; beat: Math.floor(root.position); }
     if Theme.pixel: Rectangle {
         property <length> earth: root.low ? 7px : 49px;

@@ -179,7 +179,7 @@ pub fn color(s: &str) -> Option<Rgba> {
     }
 }
 
-fn hex([r, g, b, a]: Rgba) -> String {
+pub fn hex([r, g, b, a]: Rgba) -> String {
     if a == 255 { format!("#{r:02x}{g:02x}{b:02x}") } else { format!("#{r:02x}{g:02x}{b:02x}{a:02x}") }
 }
 

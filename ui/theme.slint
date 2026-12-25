@@ -51,9 +51,14 @@ export global Theme {
     in property <Stage> stage;
     // A drawn scene that changes with the song. `src/ui/scene.rs` paints it.
     in property <bool> drawn;
+    // One without a picture beside the page: its only tile is a still ground, which stands on the lower
+    // right corner, and the player's ornament rises above the player.
+    in property <bool> light;
     in property <[Tile]> tiles;
     // Rises with each change of the theme, for what is painted with it.
     in property <int> worn;
+    // What lies behind the floating lyrics, at the window's size. Empty in most themes.
+    in property <image> float-art;
     out property <length> walker-width: root.stage.walker * 2px;
     // Windows' animation effects are off: things fade, but do not travel.
     in property <bool> still;
