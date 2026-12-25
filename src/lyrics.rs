@@ -1,5 +1,7 @@
 //! The words of a track: LRCLIB first, then captions that people wrote.
 
+mod ttml;
+
 use serde_json::Value;
 
 use crate::{
@@ -141,7 +143,7 @@ pub struct Part {
 }
 
 /// A break shorter than this is only a breath.
-const BREAK_MS: u32 = 3_000;
+pub(crate) const BREAK_MS: u32 = 3_000;
 /// Lines as they are sung, and the breaks between them. The duration may be 0 for unknown.
 pub fn stage(lines: &[Line], duration_ms: u32) -> Vec<Part> {
     // "♪" and the like stand for a break.
