@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never post `session.json` or a cookie.** Whoever has them has your Google account.
+        For a security problem, follow the [security policy](../security/policy) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again
+      description: For a problem with one song, add its YouTube Music link.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Nadavoria and Windows version
+      description: Nadavoria's is in Settings → About.
+      placeholder: Nadavoria 0.1.0, Windows 11 24H2
+    validations:
+      required: true
+  - type: textarea
+    id: selftest
+    attributes:
+      label: Self-test
+      description: If music does not play, paste what `nadavoria.exe --selftest` prints in a terminal.
+      render: text

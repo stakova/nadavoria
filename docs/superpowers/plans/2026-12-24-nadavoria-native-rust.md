@@ -147,7 +147,7 @@ opt-level = 2
 - [ ] **Step 3: Fixtures.** Write synthetic `TESTDATA/*.json` fixtures by hand for the shapes the parser and resolver tests need (search shelves, home with continuation, album/artist/playlist/podcast pages, account menu, visionos player answers, timedtext, yt-dlp omv). Every value is made up; media URLs use `{{media}}`/`{{expire}}` placeholders. Generate two 12 s audio fixtures:
 
 ```bash
-cd /d/Tugas/Project/nadavoria/TESTDATA
+cd TESTDATA
 SRC='sine=440:d=12:r=48000'
 ffmpeg -v error -y -f lavfi -i "$SRC" -ac 2 -c:a libopus -b:a 96k -cluster_time_limit 5000 -cues_to_front 1 -reserve_index_space 1024 tone.webm
 ffmpeg -v error -y -f lavfi -i "$SRC" -ar 44100 -ac 2 -c:a aac -b:a 96k -movflags +faststart tone.m4a

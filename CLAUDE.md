@@ -14,7 +14,7 @@ constants from memory.
 - `python` is 3.14 (use `python`, not `python3`). Node 26 / npm 11, Go 1.27, Rust 1.100.1
   (pinned in `rust-toolchain.toml`; libopus needs `cmake`), ffmpeg
   and ffprobe available on PATH.
-- Work in `D:/Tugas/Project/nadavoria`. Deliverables stay in the project; never write to Desktop.
+- Work in the repository. Deliverables stay in the project; never write to Desktop.
 
 ## Layout
 
@@ -27,7 +27,7 @@ src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the w
 TESTDATA/                 synthetic test fixtures and test tones (no real media URLs)
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
 docs/superpowers/plans/   the implementation plan
-scripts/                  measure.ps1 (memory, CPU, size), install.ps1
+scripts/                  measure.ps1 (memory, CPU, size), install.ps1, notices.py (THIRD-PARTY-NOTICES.txt)
 assets/pixel/             the art and font of pixel-art themes, drawn by draw.py
 assets/logo/              the logo; icons/ holds the app icon, icon-64.rgba is it as raw pixels
 core/server.py            working resolver + Range proxy + HTTP API (frozen reference)
@@ -42,7 +42,6 @@ IMPLEMENTATION_SPEC.md    the contract — single source of truth
 ## Run and verify
 
 ```bash
-cd /d/Tugas/Project/nadavoria
 cargo test                                      # offline
 cargo clippy --all-targets -- -D warnings
 NADAVORIA_LIVE=1 cargo test --test live         # against YouTube
@@ -54,7 +53,7 @@ cargo run --release                             # the app
 The Python reference:
 
 ```bash
-cd /d/Tugas/Project/nadavoria/core
+cd core                          # from the repository's root
 python server.py 8760            # serves the UI + API on http://127.0.0.1:8760/
 python smoke.py                  # resolver matrix: client / itag / bitrate / lastbyte / adKeys
 python selftest_auth.py          # offline signing + parsing checks
@@ -69,7 +68,7 @@ The repo as handed over contains **no credentials**. Signed-in mode is opt-in: t
 fresh `Cookie` header from music.youtube.com into the UI (Sign in button) or `POST
 /api/auth/cookie`. The session file is `$NADA_SESSION` if set, else `core/data/session.json`;
 both are gitignored. Run with it set if the user keeps one outside the project, e.g.
-`NADA_SESSION="D:/Tugas/Project/nadavoria-secrets/session.json" python server.py 8760`.
+`NADA_SESSION="<folder outside the project>/session.json" python server.py 8760`.
 
 ## Rules
 
