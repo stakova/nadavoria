@@ -63,21 +63,26 @@ Memory is the private working set of the app's single process. It grows as you b
 
 ## Install
 
-1. Download `nadavoria.exe` from the [latest release](https://github.com/stakova/nadavoria/releases/latest).
-2. Put it in any folder and run it. There is no installer.
+Download one of these from the [latest release](https://github.com/stakova/nadavoria/releases/latest):
 
-The program is not signed, so SmartScreen may warn you the first time. Each release lists the file's SHA-256;
-compare it with:
+- **`nadavoria-setup.exe`** installs Nadavoria for you alone, without administrator rights. You then find it in
+  Windows search and the Start menu.
+- **`nadavoria.exe`** is the program by itself. Put it in any folder and run it.
+
+To update, quit Nadavoria from its tray icon and run the new setup, or replace the file.
+
+Neither is signed, so SmartScreen may warn you the first time. Each release lists their SHA-256; compare it with:
 
 ```powershell
-Get-FileHash nadavoria.exe
+Get-FileHash nadavoria-setup.exe
 ```
 
 **Requirements:** 64-bit Windows 11. Windows 10 is untested.
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) on the `PATH` is optional and helps with tracks that YouTube's player
 API refuses. Keep it up to date.
 
-To remove Nadavoria, quit it from the tray and delete the program and the folders under [Files](#files).
+To remove Nadavoria, quit it from the tray and uninstall it in Windows' Settings, or delete `nadavoria.exe`. Your music,
+settings and sign-in stay until you delete the folders under [Files](#files).
 
 ## Keyboard shortcuts
 

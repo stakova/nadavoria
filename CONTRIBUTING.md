@@ -37,6 +37,8 @@ $env:NADAVORIA_LIVE = "1"; cargo test --test live
 
 If you changed a dependency, run `python scripts/notices.py`, which updates `THIRD-PARTY-NOTICES.txt`.
 
+`scripts\release.ps1` builds the program and the installer of a release. It needs Inno Setup 6.
+
 ## Where things are
 
 | Path | |
@@ -44,6 +46,7 @@ If you changed a dependency, run `python scripts/notices.py`, which updates `THI
 | `src/` | The app, one module for each concern |
 | `src/ui/`, `ui/*.slint` | The window: Rust side and Slint side |
 | `tests/live.rs`, `TESTDATA/` | Tests against YouTube, and made-up fixtures for the offline tests |
+| `installer/` | The Inno Setup script of `nadavoria-setup.exe` |
 | `core/`, `research/` | The Python prototype and probes, kept as a reference and not changed |
 
 Read [IMPLEMENTATION_SPEC.md](IMPLEMENTATION_SPEC.md) before you touch how the app speaks to YouTube or the lyrics

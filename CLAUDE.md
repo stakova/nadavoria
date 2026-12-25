@@ -27,7 +27,8 @@ src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the w
 TESTDATA/                 synthetic test fixtures and test tones (no real media URLs)
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
 docs/superpowers/plans/   the implementation plan
-scripts/                  measure.ps1 (memory, CPU, size), install.ps1, notices.py (THIRD-PARTY-NOTICES.txt)
+scripts/                  measure.ps1 (memory, CPU, size), install.ps1, notices.py (THIRD-PARTY-NOTICES.txt),
+                          release.ps1 (the exe and installer/nadavoria.iss, into target/dist)
 assets/pixel/             the art and font of pixel-art themes, drawn by draw.py
 assets/logo/              the logo; icons/ holds the app icon, icon-64.rgba is it as raw pixels
 core/server.py            working resolver + Range proxy + HTTP API (frozen reference)
