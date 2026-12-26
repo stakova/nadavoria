@@ -46,8 +46,10 @@ pub const OVER: f32 = 24.0;
 /// The drawings behind a light theme's window, and in its floating one.
 const GROUND: (f32, f32) = (3840.0, 2160.0);
 const FLOAT: (f32, f32) = (1200.0, 600.0);
-/// A half that is wider goes to and fro between these two, so letters are no good there. Ornaments lie
-/// nearer to the edge, and what joins the drawing's own halves further in.
+/// In a window that is so wide the halves would show what lies in the middle of the drawing twice. There
+/// they go to and fro between the two others, so letters are no good in these. Ornaments lie nearer to the
+/// edge, and what joins the drawing's own halves further in.
+const TURNS: f32 = 1900.0;
 const TURN: (f32, f32) = (456.0, 532.0);
 /// Under words each part of a colour lies nearer to the ground's than this.
 const QUIET: u8 = 40;
@@ -57,10 +59,20 @@ const READS: f32 = 4.5;
 /// Nothing in a scene lies further away or is larger than this, however its groups move it; ours reach
 /// 2600. A wide window makes it up to twenty times as large, and tiny-skia panics from some 100 million on.
 const FAR: f32 = 10_000.0;
-/// So many shapes the progress line and the player's ornament may have at most, and so many points with
-/// those of their clips: the window waits for them. Ours have up to 141 and 17 500.
-const MAX_SHAPES: usize = 500;
-const MAX_POINTS: usize = 60_000;
+/// So many nanoseconds the progress line, the player's ornament and the floating window's drawing may take
+/// at their own size, as `Node::work` guesses them: the window waits for them. Ours take up to 8, 120 and
+/// 280 million.
+const MAX_WORK: [f32; 3] = [20e6, 160e6, 350e6];
+/// So many dashes any drawing may have, as `Node::dashes` counts them; ours have up to 2 880.
+const MAX_DASHES: f32 = 20_000.0;
+/// So long one shape takes, each row that an edge goes through, and each pixel, or one that shines through
+/// or is clipped; twice that in a gradient.
+const SHAPE: f32 = 8000.0;
+const EDGE: f32 = 200.0;
+const PIXEL: f32 = 3.0;
+const BLEND: f32 = 20.0;
+/// So many colours a gradient may have, for each pixel looks through them all; ours have up to 6.
+const MAX_STOPS: usize = 16;
 
 /// What stays, or what is there at some moments.
 #[derive(Deserialize)]
@@ -250,12 +262,75 @@ impl Node {
         points.fold(1.0, |far, p| far.max(p.x.abs()).max(p.y.abs()))
     }
 
-    /// How many shapes and groups it is, and how many points they have; `clips` says it of each clip.
-    fn size(&self, clips: &[usize]) -> (usize, usize) {
-        let own = self.d.iter().flat_map(Track::values).flat_map(|d| &d.0).map(|p| p.points().len()).max();
-        let clip = self.c.iter().flat_map(Track::values).filter_map(|c| clips.get(*c)).max();
-        let all = (1, own.unwrap_or(0) + clip.unwrap_or(&0));
-        self.k.iter().map(|k| k.size(clips)).fold(all, |all, k| (all.0 + k.0, all.1 + k.1))
+    fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.d.iter().flat_map(Track::values).flat_map(|d| &d.0)
+    }
+
+    /// How many dashes its own line has at most.
+    fn dashes(&self) -> f32 {
+        // Twice, for a closed line goes back as far at most. What moves is never longer than at both ends.
+        let long = |p: &Path| p.points().windows(2).map(|p| p[0].distance(p[1])).sum::<f32>() * 2.0;
+        let long = self.paths().map(long).fold(0.0, f32::max);
+        // The groups do not matter: a line is cut before it is made larger.
+        let dashes = |d: &Vec<f32>| d.len() as f32 * (1.0 + long / d.iter().sum::<f32>()) / 2.0;
+        self.dash.iter().flat_map(Track::values).map(dashes).fold(0.0, f32::max)
+    }
+
+    fn all_dashes(&self) -> f32 {
+        self.dashes() + self.k.iter().map(Node::all_dashes).sum::<f32>()
+    }
+
+    /// About how many nanoseconds it takes at most to paint it into a picture so `wide` and `high`, by what
+    /// it covers and how far its edges go down. `clips` says it of each clip, and is nothing for one
+    /// of these; `m` is how the groups around it turn and stretch it, without signs, and `pixel` what one takes.
+    fn work(&self, scene: &Scene, clips: Option<&[f32]>, m: [f32; 4], (wide, high): (f32, f32), pixel: f32) -> f32 {
+        let m = match &self.m {
+            None => m,
+            Some(own) => {
+                let own = own.values().fold([0.0_f32; 4], |all, v| std::array::from_fn(|i| all[i].max(v[i].abs())));
+                let [a, b, c, d] = own;
+                [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d]
+            }
+        };
+        let pixel = if self.c.is_some() { BLEND } else { pixel };
+        let ink = |ink: &Option<Track<Ink>>| {
+            let all = ink.iter().flat_map(Track::values).map(|i| match i {
+                Ink::Flat([_, _, _, 255]) if self.o.is_none() => pixel,
+                Ink::Flat(_) => BLEND,
+                Ink::Gradient(i) => scene.gradients.get(*i).map_or(0.0, |g| 2.0 * BLEND + g.stops.len() as f32),
+            });
+            all.fold(0.0, f32::max)
+        };
+        let fill = if clips.is_some() { ink(&self.f) } else { PIXEL };
+        let stroke = ink(&self.s);
+        let line = self.w.iter().flat_map(Track::values).fold(1.0, |a: f32, w| a.max(*w));
+        let (across, down) = (line * (m[0] + m[2]), line * (m[1] + m[3]));
+        let dashes = self.dashes();
+        let own = self.paths().map(|p| {
+            let (b, n) = (p.bounds(), p.points().len() as f32);
+            // What it covers with so much around it.
+            let (w, h) = (m[0] * b.width() + m[2] * b.height(), m[1] * b.width() + m[3] * b.height());
+            let area = |x: f32, y: f32| (w + x + 2.0).min(wide) * (h + y + 2.0).min(high);
+            // How far it goes across and down; twice, as in `dashes`.
+            let far = p.points().windows(2).map(|p| ((p[0].x - p[1].x).abs(), (p[0].y - p[1].y).abs()));
+            let (goes, falls) = far.fold((0.0, 0.0), |(goes, falls), (x, y)| {
+                let (x, y) = (m[0] * x + m[2] * y, m[1] * x + m[3] * y);
+                (goes + (x + y) * 2.0, falls + (y + 1.0).min(high) * 2.0)
+            });
+            let thick = across.max(down) + 2.0;
+            let line = area(across * 2.0, down * 2.0).min((goes + n * thick) * thick);
+            // Both sides of a line, and its corners and ends.
+            let sides = falls * 2.0 + (n + dashes) * (down + 1.0).min(high) * 4.0;
+            let fill = if fill > 0.0 { fill * area(0.0, 0.0) + EDGE * falls } else { 0.0 };
+            let stroke = if stroke > 0.0 { stroke * line + EDGE * sides } else { 0.0 };
+            fill + stroke
+        });
+        let own = own.fold(0.0, f32::max);
+        let clip =
+            self.c.iter().flat_map(Track::values).filter_map(|c| clips?.get(*c)).fold(0.0, |a: f32, c| a.max(*c));
+        // What is laid over the rest as one goes over the whole picture some times.
+        let layer = if self.layer() { BLEND * 2.0 * wide * high } else { 0.0 };
+        SHAPE + own + clip + layer + self.k.iter().map(|k| k.work(scene, clips, m, (wide, high), pixel)).sum::<f32>()
     }
 
     /// See `Scene::sound`. The groups around it make it at most so much `larger` and move it so far `off`;
@@ -781,20 +856,21 @@ impl<'a> Frame<'a> {
         // The picture, and what will be laid over it as one; each with its clip.
         let mut layers = vec![(base, 1.0)];
         let mut clips: Vec<Option<Mask>> = vec![None];
-        // The parts of a group come one after the other with the same clip.
-        let mut last: Option<(&[Node], Transform, Option<Mask>)> = None;
+        // The parts of a group come one after the other with the same clip, and each may have one in it.
+        let mut lasts: [Option<(Clip, Option<Mask>)>; 2] = [None, None];
         let ops = &ops[self.lowest(ops, &here)..];
         for (i, op) in ops.iter().enumerate() {
             match op {
                 Op::Enter { clip, opacity } => {
+                    let last = &mut lasts[usize::from(clips.len() > 1)];
                     let mut mask = match clip {
-                        Some((shapes, m)) if Self::seen(&ops[i..], &here) => match &last {
-                            Some(l) if std::ptr::eq(l.0, *shapes) && l.1 == *m => l.2.clone(),
+                        Some((shapes, m)) if Self::seen(&ops[i..], &here) => match last {
+                            Some(l) if std::ptr::eq(l.0.0, *shapes) && l.0.1 == *m => l.1.clone(),
                             _ => {
                                 let mask = self.mask(shapes, m.post_translate(-x, -y), (w, h))?;
                                 // Without one that hides nothing here it is much less work.
                                 let mask = Some(mask).filter(|m| m.data().iter().any(|a| *a < 255));
-                                last = Some((shapes, *m, mask.clone()));
+                                *last = Some(((shapes, *m), mask.clone()));
                                 mask
                             }
                         },
@@ -923,21 +999,35 @@ impl Scene {
     /// clip or gradient is missing, the moments follow each other, and what the window paints is small.
     pub fn sound(&self) -> bool {
         let some = [&self.scene, &self.panel, &self.ground, &self.float].into_iter().flatten();
-        let shapes = some.chain([&self.bar]).chain(self.clips.iter().flatten());
+        let shapes = some.clone().chain([&self.bar]).chain(self.clips.iter().flatten());
         let reach = |n: &Node| n.spread().0 * n.far() + n.spread().1;
         let clips: Vec<f32> = self.clips.iter().map(|c| c.iter().map(reach).fold(1.0, f32::max)).collect();
         let gradient = |g: &Gradient| {
             let m = g.m.iter().chain(&g.at).all(|n| n.abs() <= FAR);
-            m && matches!(g.at.len(), 3 | 4) && !g.stops.is_empty() && g.stops.iter().all(|s| s.0.is_finite())
+            m && matches!(g.at.len(), 3 | 4)
+                && (1..=MAX_STOPS).contains(&g.stops.len())
+                && g.stops.iter().all(|s| s.0.is_finite())
         };
-        let points: Vec<usize> = self.clips.iter().map(|c| c.iter().map(|n| n.size(&[]).1).sum()).collect();
-        let small = |n: &Node| {
-            let (shapes, all) = n.size(&points);
-            shapes <= MAX_SHAPES && all <= MAX_POINTS
-        };
+        let drawings = || some.clone().chain([&self.bar]);
         self.gradients.iter().all(gradient)
             && shapes.into_iter().all(|n| n.sound(self, &clips, 1.0, 0.0))
-            && self.panel.iter().chain([&self.bar]).all(small)
+            && drawings().all(|n| n.all_dashes() <= MAX_DASHES)
+            && self.works().iter().zip(MAX_WORK).all(|(w, most)| *w <= most)
+    }
+
+    /// How long the drawings take that the window waits for.
+    fn works(&self) -> [f32; 3] {
+        const AS_IS: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+        let of = |n: Option<&Node>, size: (f32, f32)| {
+            let clip = |c: &Vec<Node>| c.iter().map(|n| n.work(self, None, AS_IS, size, PIXEL)).sum::<f32>();
+            let clips: Vec<f32> = self.clips.iter().map(clip).collect();
+            n.map_or(0.0, |n| n.work(self, Some(&clips), AS_IS, size, PIXEL))
+        };
+        [
+            of(Some(&self.bar), (460.0, 34.0)),
+            of(self.panel.as_ref(), (PANEL, 88.0 + OVER)),
+            of(self.float.as_ref(), FLOAT),
+        ]
     }
 
     /// Whether it has no picture that changes beside the page.
@@ -989,8 +1079,13 @@ impl Scene {
     /// from the lower edge up.
     pub fn float(&self, width: u32, height: u32, scale: f32, color: Rgba) -> Picture {
         let Some(float) = &self.float else { return Picture::new(0, 0) };
-        let parts = to_and_fro(width, scale, height as f32 - FLOAT.1 * scale);
-        let image = ground_of(color, width, height).and_then(|p| self.image(float, 0.0, p, &parts));
+        let halves = halves(width, FLOAT.0, scale, height as f32 - FLOAT.1 * scale);
+        let image = |w: u32, parts: &[_]| self.image(float, 0.0, ground_of(color, w, height)?, parts);
+        let image = if (width as f32) < TURNS * scale {
+            image(width, &halves)
+        } else {
+            to_and_fro(width, scale, halves, image)
+        };
         image.map_or_else(|| Picture::new(0, 0), |p| picture(&p))
     }
 
@@ -1104,28 +1199,41 @@ fn halves(width: u32, long: f32, scale: f32, down: f32) -> [(Transform, u32, u32
     [(left, 0, width / 2), (right, width / 2, width)]
 }
 
-/// Where a floating window's drawing goes: like `halves`, but wide ones turn round at `TURN`. How far it
-/// is between two turns is stretched a little, so that the last one is where the halves meet.
-fn to_and_fro(width: u32, scale: f32, down: f32) -> Vec<(Transform, u32, u32)> {
-    let both @ [(left, _, half), (right, ..)] = halves(width, FLOAT.0, scale, down);
-    let (w, first, long) = (width as f32, (TURN.0 * scale).round(), (TURN.1 - TURN.0) * scale);
-    let room = w / 2.0 - first;
-    if room <= long {
-        return both.to_vec();
+/// What `image` paints for a wide floating window: the ends as they are, and between them a piece of each
+/// half, again and again, every other time turned round. The piece is stretched a little, so that the last
+/// one ends where the halves meet.
+fn to_and_fro(
+    width: u32,
+    scale: f32,
+    [(left, _, half), (right, ..)]: [(Transform, u32, u32); 2],
+    image: impl Fn(u32, &[(Transform, u32, u32)]) -> Option<Pixmap>,
+) -> Option<Pixmap> {
+    let (first, long) = ((TURN.0 * scale).round(), (TURN.1 - TURN.0) * scale);
+    let room = width as f32 / 2.0 - first;
+    let turns = (room / long).round().max(1.0);
+    let by = room / turns / long;
+    // So far from the window's edge, on both sides.
+    let at = |i: u32| (first + room / turns * i as f32).round() as u32;
+    let wide = (room / turns).ceil() as u32 + 1;
+    let across = |from: f32, to: f32| Transform::from_row(by, 0.0, 0.0, 1.0, to - from * by, 0.0);
+    let a = left.post_concat(across(first, 0.0));
+    let b = right.post_concat(across(width as f32 - first, wide as f32 * 2.0));
+    let piece = image(wide * 2, &[(a, 0, wide), (b, wide, wide * 2)])?;
+    let mut all = image(width, &[(left, 0, first as u32), (right, width - first as u32, width)])?;
+    let rows = all.pixels_mut().chunks_mut(width as usize).zip(piece.pixels().chunks(wide as usize * 2));
+    for (to, from) in rows {
+        for i in 0..turns as u32 {
+            let ends = (at(i), at(i + 1).min(width - half));
+            for x in ends.0..ends.1 {
+                let n = (if i % 2 == 0 { x - ends.0 } else { ends.1 - 1 - x }) as usize;
+                if x < half {
+                    to[x as usize] = from[n];
+                }
+                to[(width - 1 - x) as usize] = from[from.len() - 1 - n];
+            }
+        }
     }
-    let turns = (room / long).round() as u32;
-    let mut all = vec![(left, 0, first as u32), (right, width - first as u32, width)];
-    for i in 0..turns {
-        // So far from the window's edge, on both sides.
-        let at = |i: u32| first + room / turns as f32 * i as f32;
-        let (from, to) = (at(i).round() as u32, if i + 1 < turns { at(i + 1).round() as u32 } else { width - half });
-        let by = room / turns as f32 / long;
-        let (by, off) = if i % 2 == 0 { (by, at(i) - first * by) } else { (-by, at(i + 1) + first * by) };
-        let across = |off: f32| Transform::from_row(by, 0.0, 0.0, 1.0, off, 0.0);
-        all.push((left.post_concat(across(off)), from, to.min(half)));
-        all.push((right.post_concat(across(w - off - by * w)), width - to, width - from));
-    }
-    all
+    Some(all)
 }
 
 pub fn moment(at: f32) -> f32 {
@@ -1757,7 +1865,7 @@ mod tests {
     fn a_wide_floating_window_has_ornaments_at_its_ends_only() {
         let float = json!({"d": "M0 0H80V600H0ZM1120 0H1200V600H1120ZM80 590H1120V600H80Z", "f": "#fff"});
         let s = light(json!({}), json!({}), float);
-        for width in [700, 1000, 1141, 1950, 2400, 3001, 8000] {
+        for width in [700, 1000, 1141, 1899, 1900, 1950, 2400, 3001, 8000] {
             for (scale, long) in [(1.0, 80), (1.25, 100)] {
                 let p = s.float(width, 150, scale, [9, 9, 9, 255]);
                 let rows: Vec<_> = p.as_slice().chunks(width as usize).collect();

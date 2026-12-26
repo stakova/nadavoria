@@ -409,13 +409,38 @@ pub(crate) mod tests {
                 assert!(matches!(read(&file), Err(Error::Refused(_))), "{key}: {what}");
             }
         }
-        // What the window paints itself is smaller than the rest may be.
+        // What the window waits for is less work than the rest may be: many shapes that cover all of it, one
+        // with long edges, thick lines, or a large clip for each part. Many small ones do not matter.
         let many = |key: &str, node: Value| read(&with(&shape(json!({})), |v| v["drawn"][key] = node));
-        let line = format!("M0 0{}", "L9 9".repeat(70_000));
-        for node in [json!({"k": vec![json!({}); 600]}), json!({"d": line})] {
+        let all = json!({"d": "M0 -30H2600V600H0Z", "f": "#ffffff80"});
+        let line = format!("M0 0{}", "L2000 500L9 -20".repeat(9000));
+        for node in [
+            json!({"k": vec![all; 90]}),
+            json!({"m": [99, 0, 0, 99, 0, 0], "k": vec![json!({"d": "M0 0V9H30Z", "s": 0, "w": 9}); 90]}),
+            json!({"d": line, "f": "#fff"}),
+            json!({"d": line, "s": "#fff"}),
+        ] {
             assert!(many("ground", node.clone()).is_ok());
-            assert!(many("bar", node.clone()).is_err() && many("panel", node).is_err());
+            assert!(["bar", "panel", "float"].iter().all(|key| many(key, node.clone()).is_err()));
         }
+        let small = json!({"c": 0, "k": vec![json!({"c": 0, "d": "M9 9h9v9Z", "f": "#fff"}); 9]});
+        assert!(many("bar", small.clone()).is_ok());
+        let clipped = |v: &mut Value| (v["drawn"]["bar"], v["drawn"]["clips"][0][0]["d"]) = (small, line.into());
+        assert!(read(&with(&shape(json!({})), clipped)).is_err());
+        // Nor may lines be cut into endlessly many pieces, or a pattern be longer than what it cuts.
+        let dashed = |d: &str, dash: Vec<f32>| json!({"d": d, "s": "#fff", "w": 3, "dash": dash});
+        let long = format!("M0 0{}", "H9000H0".repeat(4));
+        let (fine, dust) = (dashed("M0 0H1000", vec![1.0, 1.0]), dashed(&long, vec![0.5, 0.5]));
+        for key in ["bar", "panel", "float", "ground", "scene"] {
+            assert!(many(key, fine.clone()).is_ok(), "{key}");
+            for bad in [dust.clone(), dashed("M0 0H9Z", vec![1.0; 90_000]), json!({"k": vec![fine.clone(); 40]})] {
+                assert!(many(key, bad).is_err(), "{key}");
+            }
+        }
+        // Each pixel looks through the colours of a gradient.
+        let stops =
+            |n: usize| with(&shape(json!({})), |v| v["drawn"]["gradients"][0]["stops"] = json!(vec![(0, "#fff"); n]));
+        assert!(read(&stops(9)).is_ok() && read(&stops(900)).is_err());
         // A clip goes where the shape does that it is for.
         let clipped = |clip: &str, m: Value| {
             with(&shape(json!({"c": 0, "d": "M0 0Z", "m": m, "s": "#fff"})), |v| {
