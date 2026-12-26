@@ -218,6 +218,8 @@ export global Backend {
     // Fetches a theme, or a newer one in place of it.
     callback get-theme(string);
     callback remove-theme(string);
+    // Whether a button of "More themes" has the keyboard: that of a theme's id, or "?" for Retry.
+    callback offer-keys(string, bool);
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
     callback set-look-for-updates(bool);

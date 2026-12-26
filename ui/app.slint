@@ -176,7 +176,7 @@ export component AppWindow inherits Window {
         }
         mist := Mist { width: 100%; height: 100%; }
         backdrop := Rectangle {
-            // The words keep to the left of it. As in `assets/scenes/stage.html`.
+            // The words keep to the left of it. As in `tools/stage.html` of `nadavoria-themes`.
             property <length> room: min((root.width - Theme.sidebar-width) * 0.45, (root.height - Theme.player-height - 28px) * 670 / 604);
             out property <length> column: Theme.drawn && !Theme.light && self.room >= 380px ? self.room : 0px;
             property <bool> drawn: Theme.drawn;

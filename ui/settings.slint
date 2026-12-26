@@ -347,14 +347,18 @@ export component SettingsView inherits Scroll {
                     alignment: center;
                     Note { text: Prefs.offers-asking ? "Looking for themes…" : Prefs.offers-note; bad: !Prefs.offers-asking; }
                 }
-                if Prefs.offers-note != "": Button { text: "Retry"; clicked => { Backend.list-themes(); } }
+                if Prefs.offers-note != "": Button {
+                    text: "Retry";
+                    clicked => { Backend.list-themes(); }
+                    changed has-focus => { Backend.offer-keys("?", self.has-focus); }
+                }
             }
             for offer in Prefs.offers: row := OfferRow {
                 // Another theme moves the list, also under the button that put it on.
                 property <length> top: self.absolute-position.y - all.absolute-position.y;
                 function show() { if (self.has-focus) { root.reveal(self.top, self.height); } }
                 offer: offer;
-                changed has-focus => { self.show(); }
+                changed has-focus => { self.show(); Backend.offer-keys(offer.id, self.has-focus); }
                 changed top => { self.show(); }
             }
         }

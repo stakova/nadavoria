@@ -16,6 +16,9 @@ use crate::{
 pub const BUILT_IN: &str = "Nadavoria";
 /// More themes that come with the app, written like anybody's.
 const BUNDLED: [(&str, &str); 1] = [("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json"))];
+/// Those that came with it up to 0.1.5 and are optional now.
+pub const LEFT: [&str; 7] =
+    ["Last Train", "Wayang", "Batik Tulis", "Papercut", "Blueprint", "Night Atlas", "Terrarium"];
 /// The pixel art that is always there. Any other `scene` is the id of an installed theme.
 pub const FOREST: &str = "forest";
 const MAX_FILE: u64 = 64 << 10;

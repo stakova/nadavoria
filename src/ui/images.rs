@@ -94,7 +94,7 @@ impl Images {
                 drop(w);
                 // GitHub sends on to another server.
                 let bytes = if key.0.starts_with(FILES) {
-                    shared.0.download(&key.0, MAX_PICTURE, |_| ()).ok()
+                    picture(&shared.0, &key.0)
                 } else {
                     let got = shared.0.get(&sized(&key.0, key.1), &[], 4 << 20);
                     got.ok().filter(|(code, _)| *code == 200).map(|(_, b)| b)
@@ -155,6 +155,11 @@ impl Images {
     }
 }
 
+/// The picture of a theme that can be had.
+fn picture(http: &Http, url: &str) -> Option<Vec<u8>> {
+    http.download(url, MAX_PICTURE, |_| ()).ok()
+}
+
 /// Google's servers cut a cover to the asked size.
 pub fn sized(url: &str, px: u32) -> String {
     match url.rsplit_once('=') {
@@ -180,6 +185,7 @@ fn decode(bytes: &[u8], px: u32) -> Option<Pixels> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testserver::{Resp, TestServer};
 
     #[test]
     fn the_cache_is_bounded() {
@@ -222,6 +228,22 @@ mod tests {
         }
         assert_eq!(i.tone("https://a/x").flatten().unwrap().strength, 0.4, "the largest size knows best");
         assert_eq!(i.tone(""), Some(None), "a track without a cover");
+    }
+
+    #[test]
+    fn a_themes_picture_may_lie_elsewhere_and_is_small() {
+        let most = MAX_PICTURE as usize;
+        let store =
+            TestServer::start(move |r| Resp::new(200, vec![7; if r.path == "/fits" { most } else { most + 1 }]));
+        let to = store.base.clone();
+        let s = TestServer::start(move |r| {
+            let mut sent = Resp::new(302, "");
+            sent.headers.push(("Location".into(), format!("{to}{}", r.path)));
+            sent
+        });
+        let get = |path: &str| picture(&Http::new(None).unwrap(), &format!("{}{path}", s.base)).map(|p| p.len());
+        assert_eq!((get("/fits"), get("/large")), (Some(most), None));
+        assert_eq!((store.count("/fits"), store.count("/large")), (1, 1));
     }
 
     #[test]

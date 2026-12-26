@@ -91,6 +91,9 @@ const FLOAT_LEAST: (f32, f32) = (320.0, 56.0);
 
 const NO_LIST: &str = "The themes could not be listed. Check your connection.";
 
+/// How `offer-keys` calls the button that asks for the themes again.
+const RETRY: &str = "?";
+
 const NO_WORDS: &str = "No lyrics for this track.";
 
 pub struct App {
@@ -110,6 +113,25 @@ struct Coming {
     track: Track,
     progress: f32,
     failed: bool,
+}
+
+/// When a theme that was fetched goes on.
+enum Goes {
+    /// Somebody got it, as the choice of that number: unless there was another since.
+    Chosen(u32),
+    /// In place of the theme of that name, as long as that is the chosen one.
+    For(String),
+    Not,
+}
+
+impl Goes {
+    fn on(&self, choice: u32, theme: &str) -> bool {
+        match self {
+            Goes::Chosen(n) => *n == choice,
+            Goes::For(name) => name == theme,
+            Goes::Not => false,
+        }
+    }
 }
 
 /// The look of the window, and its way from one colour to the next.
@@ -242,6 +264,8 @@ struct Ui {
     offers: Rc<VecModel<Offer>>,
     /// Whether Settings has asked for the list.
     listed: Cell<bool>,
+    /// Which of its buttons has the keyboard, as `offer-keys` calls it, or nothing.
+    offer_keys: RefCell<SharedString>,
     /// Rises with each theme that somebody chooses.
     chosen: Cell<u32>,
     /// What the timer will save is due then.
@@ -413,6 +437,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         shop: RefCell::default(),
         offers,
         listed: Cell::default(),
+        offer_keys: RefCell::default(),
         chosen: Cell::default(),
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
@@ -500,6 +525,18 @@ macro_rules! answer {
         let p = $ui.app.player.clone();
         $menu.on_next(move || p.next());
     };
+}
+
+/// Shows these rows of the themes that can be had. What stays as it is keeps the keyboard.
+fn put_rows(shown: &VecModel<Offer>, rows: Vec<Offer>) {
+    (rows.len()..shown.row_count()).rev().for_each(|i| drop(shown.remove(i)));
+    for (i, row) in rows.into_iter().enumerate() {
+        match shown.row_data(i) {
+            Some(old) if old == row => {}
+            Some(_) => shown.set_row_data(i, row),
+            None => shown.push(row),
+        }
+    }
 }
 
 /// Hands a theme's fonts and measures to a window.
@@ -707,6 +744,15 @@ impl Ui {
         on!(on_list_themes, |ui| ui.list_themes(None));
         on!(on_get_theme, |ui, id| ui.get_theme(&id, false));
         on!(on_remove_theme, |ui, id| ui.remove_theme(&id));
+        on!(on_offer_keys, |ui, who, on| {
+            let mut keys = ui.offer_keys.borrow_mut();
+            if on {
+                *keys = who;
+            // Behind another window it only waits for them.
+            } else if *keys == who && shell::in_front(ui.window.window()) {
+                *keys = SharedString::new();
+            }
+        });
         on!(on_set_data_saver, |ui, on| {
             let quality = if on { Quality::DataSaver } else { Quality::Best };
             ui.app.resolver.set_quality(quality);
@@ -902,17 +948,20 @@ impl Ui {
             move |ui, (found, rows)| {
                 let p = Prefs::get(&ui.window);
                 p.set_offers_asking(false);
-                ui.offers.set_vec(rows);
+                let had = ui.offer_keys.borrow().clone();
+                let row = || ui.offers.iter().position(|o| o.id == had);
+                let before = row();
+                put_rows(&ui.offers, rows);
                 let note = match &found {
                     Ok(_) => String::new(),
                     Err(Error::Net(_)) => NO_LIST.into(),
                     Err(e) => e.to_string(),
                 };
-                // The button that asked again goes, and with it the keyboard.
-                let done = note.is_empty() && !p.get_offers_note().is_empty();
+                // The button that asked again goes, or a row has another theme now.
+                let gone = if had == RETRY { note.is_empty() } else { row() != before };
                 p.set_offers_note(note.into());
-                if done && ui.views.borrow().now().place == Place::Settings {
-                    ui.window.invoke_take_keys();
+                if gone {
+                    ui.leave_offers();
                 }
                 // Another one may have been chosen by now.
                 let missing = missing.filter(|n| ui.app.settings.lock().unwrap().theme == *n);
@@ -936,9 +985,21 @@ impl Ui {
         );
     }
 
+    /// Takes the keyboard back from a button of the list that goes.
+    fn leave_offers(&self) {
+        self.offer_keys.take();
+        if self.views.borrow().now().place == Place::Settings {
+            self.window.invoke_take_keys();
+        }
+    }
+
     /// Says why the default look shows.
-    fn not_fetched(&self, name: &str) {
-        if self.app.settings.lock().unwrap().theme == name {
+    fn not_fetched(self: &Rc<Self>, name: &str) {
+        let chosen = self.app.settings.lock().unwrap().theme == name;
+        if chosen && !theme::LEFT.contains(&name) {
+            // Its file is told to be missing.
+            self.dress();
+        } else if chosen {
             let note = format!(
                 "“{name}” is now an optional theme and could not be fetched. It is tried again at the next start."
             );
@@ -960,7 +1021,7 @@ impl Ui {
         pack::installed(&self.app.paths.themes()).contains(&(id.into(), theme))
     }
 
-    /// Fetches a theme and puts it on. A newer one goes on only where the old one was, and none does
+    /// Fetches a theme and puts it on. A newer one goes on only where the old one is, and none does
     /// when somebody chose another meanwhile. `missing` when nobody asked for it now.
     fn get_theme(self: &Rc<Self>, id: &str, missing: bool) {
         let Some(offer) = self.shop.borrow().iter().find(|o| o.id == id).cloned() else { return };
@@ -968,11 +1029,16 @@ impl Ui {
         if had == Have::Coming {
             return;
         }
-        let goes_on = missing || had == Have::No || self.wears(id);
-        if goes_on && !missing {
+        let theme = self.app.settings.lock().unwrap().theme.clone();
+        let goes = if had == Have::No && !missing {
             self.chosen.set(self.chosen.get() + 1);
-        }
-        let chosen = self.chosen.get();
+            Goes::Chosen(self.chosen.get())
+        // By its name where the old file is damaged, for then it is not among the installed ones.
+        } else if missing || theme == offer.name || self.wears(id) {
+            Goes::For(theme)
+        } else {
+            Goes::Not
+        };
         self.show_offer(id, |o| (o.have, o.progress) = (Have::Coming, 0.0));
         let (app, id) = (self.app.clone(), SharedString::from(id));
         let name = offer.name.clone();
@@ -988,8 +1054,9 @@ impl Ui {
             },
             move |ui, got: Result<String>| {
                 ui.show_offer(&id, |o| o.have = if got.is_ok() { Have::Yes } else { had });
+                let goes_on = goes.on(ui.chosen.get(), &ui.app.settings.lock().unwrap().theme);
                 match got {
-                    Ok(name) if goes_on && ui.chosen.get() == chosen => ui.wear(name),
+                    Ok(name) if goes_on => ui.wear(name),
                     Ok(_) => ui.theme_changed(&id),
                     Err(e) => {
                         log::line(&format!("no theme {id}: {e:?}"));
@@ -1024,7 +1091,9 @@ impl Ui {
                     ui.show_offer(&id, |o| o.have = Have::No);
                 } else if let Some(i) = ui.offers.iter().position(|o| o.id == id) {
                     ui.offers.remove(i);
-                    ui.window.invoke_take_keys();
+                    if *ui.offer_keys.borrow() == id {
+                        ui.leave_offers();
+                    }
                 }
                 ui.theme_changed(&id);
             },
@@ -1250,6 +1319,7 @@ impl Ui {
             }
             Place::Library => return self.load_library(),
             Place::Settings => {
+                self.offer_keys.take();
                 self.show_page();
                 if !self.listed.replace(true) && self.shop.borrow().is_empty() {
                     self.list_themes(None);
@@ -2581,6 +2651,30 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fetched_theme_goes_on_unless_another_was_chosen() {
+        assert!(Goes::Chosen(2).on(2, "Papercut") && !Goes::Chosen(1).on(2, "Papercut"));
+        // One in place of an older one is no choice, so it does not count what was chosen.
+        let newer = Goes::For("Papercut".into());
+        assert!(newer.on(2, "Papercut") && newer.on(3, "Papercut") && !newer.on(2, "Wayang"));
+        assert!(!Goes::Not.on(0, ""));
+    }
+
+    #[test]
+    fn rows_become_others() {
+        let row = |id: &str, have: Have| Offer { id: id.into(), have, ..Offer::default() };
+        let shown = VecModel::from(vec![row("a", Have::Yes), row("b", Have::Yes)]);
+        for rows in [
+            vec![row("a", Have::Yes), row("b", Have::Old), row("c", Have::No)],
+            vec![row("c", Have::No)],
+            vec![],
+            vec![row("a", Have::No)],
+        ] {
+            put_rows(&shown, rows.clone());
+            assert_eq!(shown.iter().collect::<Vec<_>>(), rows);
+        }
+    }
 
     #[test]
     fn a_ground_takes_its_colour_with_the_others() {
