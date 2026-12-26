@@ -33,7 +33,8 @@ One 14.1 MB program with no browser inside, no background service and no open po
 - **Timed lyrics** that follow the song, in the player or in a small window that floats over other programs.
 - **Downloads** that play offline.
 - **Windows integration**: media keys, the media flyout, a tray icon, and control by keyboard throughout.
-- **Discord Rich Presence**, if you switch it on: your profile shows the song, artist, album, cover and progress.
+- **Discord Rich Presence**, if you switch it on: your profile shows the song, artist, album, cover and progress,
+  with the Nadavoria logo and a "Get Nadavoria" button that leads here.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
 - **Optional sign-in** for Listen again, your playlists, library and history. Everything else works without an account.

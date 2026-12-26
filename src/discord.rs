@@ -15,6 +15,9 @@ use crate::{log, player::Snapshot, ui::images::sized};
 
 /// Names Nadavoria to Discord. Public.
 const APP_ID: &str = "1586317167584874508";
+/// Where the badge and the button lead, and the badge itself, which Discord fetches.
+const HOME: &str = "https://github.com/stakova/nadavoria";
+const LOGO: &str = "https://raw.githubusercontent.com/stakova/nadavoria/master/assets/logo/icons/icon-512.png";
 const PIPE: &str = r"\\.\pipe\discord-ipc-";
 /// Discord takes 5 updates in 20 seconds.
 const PACE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 4000 });
@@ -93,6 +96,9 @@ impl Discord {
             "type": 2,
             "details": text(&t.title),
             "details_url": format!("https://music.youtube.com/watch?v={}", t.video_id),
+            "assets": { "small_image": LOGO, "small_text": "Nadavoria for Windows", "small_url": HOME },
+            // Discord shows it to others only.
+            "buttons": [{ "label": "Get Nadavoria", "url": HOME }],
         });
         if !t.artist.is_empty() {
             a["state"] = text(&t.artist).into();
@@ -102,7 +108,7 @@ impl Discord {
         }
         let cover = sized(&t.thumb, 512);
         if cover.starts_with("https://") && cover.len() <= MOST_URL {
-            a["assets"] = json!({ "large_image": cover });
+            a["assets"]["large_image"] = cover.into();
             if !t.album.is_empty() {
                 a["assets"]["large_text"] = text(&t.album).into();
             }
@@ -378,13 +384,23 @@ mod tests {
             "details_url": "https://music.youtube.com/watch?v=id",
             "state": "Tulus",
             "timestamps": { "start": 990_000, "end": 1_190_000 },
-            "assets": { "large_image": "https://lh3.googleusercontent.com/x=w512-h512-l90-rj", "large_text": "Manusia" },
+            "assets": {
+                "large_image": "https://lh3.googleusercontent.com/x=w512-h512-l90-rj",
+                "large_text": "Manusia",
+                "small_image": LOGO,
+                "small_text": "Nadavoria for Windows",
+                "small_url": HOME,
+            },
+            "buttons": [{ "label": "Get Nadavoria", "url": HOME }],
         });
         assert_eq!(told, want);
         let bare = Track { video_id: "live".into(), title: "x".into(), ..Track::default() };
         let live = Snapshot { track: Some(bare), live: true, ..s };
         let told = d.news(&live, 1_000_000).unwrap().unwrap();
-        assert!(["state", "timestamps", "assets"].iter().all(|k| told[k].is_null()), "{told}");
+        assert!(
+            told["state"].is_null() && told["timestamps"].is_null() && told["assets"]["large_image"].is_null(),
+            "{told}"
+        );
     }
 
     #[test]

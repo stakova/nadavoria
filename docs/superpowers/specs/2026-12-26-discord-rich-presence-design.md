@@ -5,7 +5,8 @@ Agreed with the owner on 2026-12-26.
 **Why:** friends on Discord see what one plays in Nadavoria.
 
 **What the profile shows:** "Listening to Nadavoria", the title (a link to the song on YouTube Music), the artist, the
-album, the cover, and the progress. Live streams have no progress. No buttons.
+album, the cover, and the progress. Live streams have no progress. So that others
+find the app, the cover carries its logo and there is a "Get Nadavoria" button; both lead to the GitHub page.
 
 **When:** it follows song change and seek within about 4 seconds, since Discord takes 5 updates in 20 seconds. Pause and
 stop clear it, as Discord documents no paused state. Quitting or switching it off clears it. Without Discord nothing
