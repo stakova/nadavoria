@@ -22,6 +22,7 @@ constants from memory.
 src/                      the app; one module per concern, listed in the plan's File Structure
 ui/*.slint                the interface; its look is in DESIGN.md
 src/lyrics.rs             who is asked for lyrics, and in which order; lyrics/ttml.rs reads them
+src/romaji.rs             Japanese lyrics in Latin letters; its dictionary is fetched at the first use
 src/discord.rs            what plays, on the user's Discord profile, through Discord's named pipe; off by default
 src/signin.rs             the sign-in window (WebView2), run as `nadavoria --sign-in`
 src/update.rs             asks GitHub for a newer release and swaps the running exe; releases need `nadavoria.exe` as asset

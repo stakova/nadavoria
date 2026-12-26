@@ -156,7 +156,8 @@ export global Update {
 }
 
 // A line, or a break when it has no text.
-export struct WordLine { at: float, text: string }
+// `roman` is a Japanese one in Latin letters, if that is wanted.
+export struct WordLine { at: float, text: string, roman: string }
 
 // Lyrics of the track that plays.
 export global Words {
@@ -167,6 +168,10 @@ export global Words {
     // What lies behind them, made from the cover.
     in property <image> mist;
     in property <bool> synced;
+    in property <bool> japanese;
+    // Shows them in Latin letters, too, and whether the dictionary for that is on its way.
+    in property <bool> romaji;
+    in property <bool> romaji-loads;
     // By how many seconds they come later than written.
     in property <float> shift;
     in property <string> source;
@@ -245,6 +250,7 @@ export global Backend {
     callback repeat();
     // Moves the lyrics of this track by so many seconds; 0 puts them back.
     callback shift-lyrics(float);
+    callback set-romaji(bool);
     callback open-credit(string);
     callback dismiss();
     // Opens or closes the small window with the lyrics.

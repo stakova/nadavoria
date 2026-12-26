@@ -219,6 +219,9 @@ YouTube, whichever has the best timing for the track.
 
 - **Timing:** if the words are early or late, − and + above them move them by a tenth of a second. The change is
   remembered for each song, and a click on the number undoes it.
+- **Romaji:** when the lyrics are Japanese, this button above them shows each line in Latin letters, too; the floating
+  window shows only those. The first time, Nadavoria gets a dictionary for it (10 MB, 47 MB on the disk). It guesses each
+  word's reading, so some are wrong, mostly names and old or poetic words.
 - **Floating window:** drag it to move it and drag its edges to resize it. At its lowest it shows only the line being
   sung. Games in exclusive full screen cover it, so set them to borderless or windowed.
 
@@ -266,7 +269,8 @@ Nadavoria has no telemetry. It contacts:
 - **GitHub**, when Nadavoria starts and once a day, to ask for the newest version. It receives nothing about you or your
   music. You can switch this off in Settings. It is also asked for the list of themes and their pictures when you open
   Settings, and for a theme when you get one or the one you chose is missing. Unless you have your own yt-dlp, the setup
-  and the app get it there too, and look for a newer one every week.
+  and the app get it there too, and look for a newer one every week. The dictionary for Romaji comes from there when
+  you first use it; the lyrics are read on your PC.
 
 yt-dlp itself contacts YouTube, without your account, and only for tracks that YouTube's player refuses. The services have
 privacy policies of their own: [Google and YouTube](https://policies.google.com/privacy),

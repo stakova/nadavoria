@@ -101,6 +101,8 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// Others see it, so only when asked for.
     pub discord: bool,
+    /// Japanese lyrics in Latin letters, too.
+    pub romaji: bool,
     /// Ask GitHub for a newer version, at the start and once a day.
     pub look_for_updates: bool,
     /// The name of a file in `themes`; empty for the look that is built in.
@@ -132,6 +134,7 @@ impl Default for Settings {
             proxy: String::new(),
             close_to_tray: true,
             discord: false,
+            romaji: false,
             look_for_updates: true,
             theme: String::new(),
             floating: None,
@@ -204,7 +207,7 @@ mod tests {
         let s: Settings = read_json(&p);
         assert_eq!((&*s.proxy, s.cache_limit_mb, s.close_to_tray), ("x", 2048, true));
         let s: Settings = read_json(&d.path().join("absent.json"));
-        assert!(s.close_to_tray && !s.discord);
+        assert!(s.close_to_tray && !s.discord && !s.romaji);
         assert!(!d.path().join("absent.json.bad").exists());
     }
 
