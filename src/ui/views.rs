@@ -436,7 +436,7 @@ impl Layout {
 /// The themes that can be had, then those that are installed and no longer among them. Reads files.
 pub fn offers(themes: &Path, shop: &[shop::Offer]) -> Vec<Offer> {
     let cost = |heavy: bool, size: u64| {
-        let (kind, note) = if heavy { ("Heavy", " · up to 8 % of a processor core") } else { ("Light", "") };
+        let (kind, note) = if heavy { ("Heavy", " · up to 9 % of a processor core") } else { ("Light", "") };
         format!("{kind} · {} KB{note}", size.div_ceil(1024)).into()
     };
     let row = |o: &shop::Offer| Offer {
@@ -495,8 +495,8 @@ mod tests {
         assert_eq!(
             told,
             [
-                ("blueprint", Have::No, "Heavy · 79 KB · up to 8 % of a processor core"),
-                ("papercut", Have::Yes, "Heavy · 43 KB · up to 8 % of a processor core"),
+                ("blueprint", Have::No, "Heavy · 79 KB · up to 9 % of a processor core"),
+                ("papercut", Have::Yes, "Heavy · 43 KB · up to 9 % of a processor core"),
                 ("wayang", Have::Old, "Light · 24 KB"),
                 ("train", Have::Yes, "Light · 5 KB"),
             ]

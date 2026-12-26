@@ -16,8 +16,8 @@ use crate::{
     update::{self, FILES},
 };
 
-/// By the repository's number, as in update.rs; the number is filled in once the repository exists.
-const SHOP: &str = "https://api.github.com/repositories/0/releases/latest";
+/// By the repository's number, as in update.rs.
+const SHOP: &str = "https://api.github.com/repositories/1512062670/releases/latest";
 const INDEX: &str = "index.json";
 const MAX_LIST: u64 = 1 << 20;
 const MAX_OFFERS: usize = 100;
