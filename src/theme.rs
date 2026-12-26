@@ -15,22 +15,9 @@ use crate::{
 
 pub const BUILT_IN: &str = "Nadavoria";
 /// More themes that come with the app, written like anybody's.
-const BUNDLED: [(&str, &str); 8] = [
-    ("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json")),
-    ("Last Train", include_str!("../assets/pixel/Last Train.json")),
-    ("Wayang", include_str!("../assets/pixel/Wayang.json")),
-    ("Batik Tulis", include_str!("../assets/scenes/Batik Tulis.json")),
-    ("Papercut", include_str!("../assets/scenes/Papercut.json")),
-    ("Blueprint", include_str!("../assets/scenes/Blueprint.json")),
-    ("Night Atlas", include_str!("../assets/scenes/Night Atlas.json")),
-    ("Terrarium", include_str!("../assets/scenes/Terrarium.json")),
-];
+const BUNDLED: [(&str, &str); 1] = [("Firefly Hollow", include_str!("../assets/pixel/Firefly Hollow.json"))];
 /// The pixel art that is always there. Any other `scene` is the id of an installed theme.
 pub const FOREST: &str = "forest";
-/// The scenes that come with the app: those with `pixel_art`, whose pictures `ui::pixel` has, and those
-/// without, which change with the song and are painted by `ui::scene`.
-pub const PIXEL: [&str; 3] = ["forest", "train", "wayang"];
-pub const DRAWN: [&str; 5] = ["batik", "papercut", "blueprint", "atlas", "terrarium"];
 const MAX_FILE: u64 = 64 << 10;
 
 /// Red, green, blue, opacity.
@@ -202,6 +189,11 @@ pub fn is_file(folder: &Path, name: &str) -> bool {
     !comes_along(name) && pack::installed(folder).iter().all(|p| p.1 != name)
 }
 
+/// Whether there is no such theme here: neither in the app, nor installed, nor in the folder.
+pub fn missing(name: &str, themes: &Path) -> bool {
+    is_file(themes, name) && !file(themes, name).exists()
+}
+
 pub fn file(folder: &Path, name: &str) -> PathBuf {
     folder.join(format!("{name}.json"))
 }
@@ -239,8 +231,7 @@ pub fn load(folder: &Path, name: &str) -> (Theme, Vec<String>) {
         _ => match fs::read_to_string(&p) {
             Ok(json) => {
                 let (t, mut notes) = parse(&json);
-                let there = [&PIXEL[..], &DRAWN].concat().contains(&&*t.scene);
-                if !there && !pack::is_installed(folder, &t.scene) {
+                if t.scene != FOREST && !pack::is_installed(folder, &t.scene) {
                     notes.push(format!("“scene” needs the theme “{}”. Get it under More themes.", t.scene));
                 }
                 (t, notes)
@@ -276,9 +267,9 @@ pub fn changed(folder: &Path, name: &str) -> Option<std::time::SystemTime> {
 mod tests {
     use super::*;
 
+    const PAPERCUT: &[u8] = include_bytes!("../TESTDATA/themes/papercut.theme");
     const LIGHT: &[u8] = include_bytes!("../TESTDATA/themes/papercut-light.theme");
-    const COME: [&str; 8] =
-        ["Firefly Hollow", "Last Train", "Wayang", "Batik Tulis", "Papercut", "Blueprint", "Night Atlas", "Terrarium"];
+    const COME: [&str; 1] = ["Firefly Hollow"];
 
     #[test]
     fn a_theme_says_only_what_it_changes() {
@@ -355,13 +346,32 @@ mod tests {
         assert!(is_file(d.path(), "Papercut Light"));
         pack::install(d.path(), "papercut-light", LIGHT).unwrap();
         // One that comes with the app stays as it is.
-        pack::install(d.path(), "papercut", include_bytes!("../TESTDATA/themes/papercut.theme")).unwrap();
+        let false_name = pack::tests::with(PAPERCUT, |v| v["name"] = COME[0].into());
+        pack::install(d.path(), "papercut", &false_name).unwrap();
         assert_eq!(names(d.path()), [&COME[..], &["Papercut Light", "Mine"]].concat());
+        assert_eq!(load(d.path(), COME[0]).0.scene, FOREST);
         assert!(!is_file(d.path(), "Papercut Light") && is_file(d.path(), "Mine"));
         let (t, notes) = load(d.path(), "Papercut Light");
         assert_eq!((t.accent, t.drawn(), notes), ([0xa5, 0x32, 0x1f, 255], Some("papercut-light"), vec![]));
         pack::remove(d.path(), "papercut-light").unwrap();
         assert_eq!(load(d.path(), "Papercut Light").0.accent, [255; 4]);
+    }
+
+    #[test]
+    fn one_that_left_the_app_is_missing_until_it_is_there() {
+        let d = tempfile::tempdir().unwrap();
+        for name in ["Papercut", "Last Train", "Wayang"] {
+            assert!(missing(name, d.path()), "{name}");
+        }
+        for name in ["", BUILT_IN, "Firefly Hollow"] {
+            assert!(!missing(name, d.path()), "{name}");
+        }
+        pack::install(d.path(), "papercut", PAPERCUT).unwrap();
+        assert!(!missing("Papercut", d.path()));
+        pack::remove(d.path(), "papercut").unwrap();
+        assert!(missing("Papercut", d.path()));
+        std::fs::write(file(d.path(), "Papercut"), "{}").unwrap();
+        assert!(!missing("Papercut", d.path()));
     }
 
     #[test]

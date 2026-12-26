@@ -93,16 +93,21 @@ fn hex<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error
 
 /// All of a theme but its art.
 #[derive(Clone)]
-struct Cover {
-    id: String,
-    name: String,
-    heavy: bool,
+pub(crate) struct Cover {
+    pub id: String,
+    pub name: String,
+    pub heavy: bool,
     look: Theme,
 }
 
 /// A name for a file, and nothing else.
 pub fn is_id(s: &str) -> bool {
     (1..=40).contains(&s.len()) && s.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+}
+
+/// A name to show.
+pub(crate) fn is_name(s: &str) -> bool {
+    s.trim() == s && (1..=60).contains(&s.chars().count()) && !s.contains(char::is_control)
 }
 
 fn refused<T>(why: &str) -> Result<T> {
@@ -155,8 +160,7 @@ fn cover(bytes: &[u8]) -> Result<(Cover, Vec<u8>)> {
         _ => return refused(DAMAGED),
     }
     let Ok(h) = serde_json::from_slice::<Head>(&json) else { return refused(DAMAGED) };
-    let named = h.name.trim() == h.name && (1..=60).contains(&h.name.chars().count());
-    if !is_id(&h.id) || h.id == FOREST || !named || h.name.contains(char::is_control) {
+    if !is_id(&h.id) || h.id == FOREST || !is_name(&h.name) {
         return refused("The theme has no proper name.");
     }
     if h.drawn.is_some() == h.pixel.is_some() {
@@ -204,34 +208,22 @@ pub fn is_installed(themes: &Path, id: &str) -> bool {
     file(themes, id).is_ok_and(|p| p.is_file())
 }
 
+pub(crate) fn size(themes: &Path, id: &str) -> u64 {
+    file(themes, id).and_then(|p| Ok(fs::metadata(p)?.len())).unwrap_or(0)
+}
+
 pub fn open(themes: &Path, id: &str) -> Result<Pack> {
     let p = read(&bytes(&file(themes, id)?)?)?;
     if p.id == id { Ok(p) } else { refused("The file holds another theme.") }
 }
 
-/// The art that a look names by its `scene`: that of an installed theme, or one that comes with the app.
+/// The art that a look names by its `scene`: that of an installed theme, or the forest.
 pub fn art(themes: &Path, scene: &str) -> Result<Art> {
-    open(themes, scene).map(|p| p.art).or_else(|e| bundled(scene).ok_or(e))
-}
-
-fn bundled(scene: &str) -> Option<Art> {
-    if let Some(p) = pixel::bundled(scene) {
-        return Some(Art::Pixel(p));
-    }
-    macro_rules! scenes {
-        ($($name:literal)*) => {
-            match scene {
-                $($name => include_bytes!(concat!("../assets/scenes/", $name, ".scene")).as_slice(),)*
-                _ => return None,
-            }
-        };
-    }
-    let file = scenes!("batik" "papercut" "blueprint" "atlas" "terrarium");
-    serde_json::from_reader(std::io::BufReader::new(ZlibDecoder::new(file))).ok().map(|s| Art::Drawn(Arc::new(s)))
+    if scene == FOREST { Ok(Art::Pixel(pixel::forest())) } else { open(themes, scene).map(|p| p.art) }
 }
 
 /// The installed themes by name. What does not read is left out.
-fn covers(themes: &Path) -> Vec<Cover> {
+pub(crate) fn covers(themes: &Path) -> Vec<Cover> {
     type Known = HashMap<PathBuf, (SystemTime, Option<Cover>)>;
     // The names are asked for again and again, and to read twelve large files takes too long for that.
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
@@ -279,7 +271,7 @@ pub fn remove(themes: &Path, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
 
     use serde_json::{Value, json};
@@ -297,7 +289,7 @@ mod tests {
     }
 
     /// The file with one thing in it changed.
-    fn with(file: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    pub(crate) fn with(file: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
         let mut v = serde_json::from_reader(flate2::read::ZlibDecoder::new(file)).unwrap();
         change(&mut v);
         deflated(v.to_string().as_bytes())
@@ -463,13 +455,10 @@ mod tests {
     #[ignore = "measures"]
     fn listing() {
         let d = tempfile::tempdir().unwrap();
-        let big = with(PAPERCUT, |v| {
-            let file = include_bytes!("../assets/scenes/terrarium.scene").as_slice();
-            v["drawn"] = serde_json::from_reader(flate2::read::ZlibDecoder::new(file)).unwrap();
-        });
+        let big = include_bytes!("../TESTDATA/themes/terrarium.theme");
         for i in 0..12 {
             let id = format!("t{i}");
-            install(d.path(), &id, &with(&big, |v| (v["id"], v["name"]) = (json!(id), json!(id)))).unwrap();
+            install(d.path(), &id, &with(big, |v| (v["id"], v["name"]) = (json!(id), json!(id)))).unwrap();
         }
         for what in ["first", "again"] {
             let began = std::time::Instant::now();
@@ -477,7 +466,7 @@ mod tests {
             println!("{what}: {:?}", began.elapsed());
         }
         let began = std::time::Instant::now();
-        read(&big).unwrap();
+        read(big).unwrap();
         println!("one read: {:?}", began.elapsed());
     }
 }

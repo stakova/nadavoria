@@ -10,8 +10,9 @@ use serde_json::Value;
 
 use crate::{
     error::{Error, Result},
-    net::Http,
+    net::{DAMAGED, Http},
     pack::{self, Pack},
+    theme::FOREST,
     update::{self, FILES},
 };
 
@@ -19,8 +20,10 @@ use crate::{
 const SHOP: &str = "https://api.github.com/repositories/0/releases/latest";
 const INDEX: &str = "index.json";
 const MAX_LIST: u64 = 1 << 20;
+const MAX_OFFERS: usize = 100;
+/// So many characters of what a theme says of itself.
+const MAX_ABOUT: usize = 200;
 const UNREAD: &str = "The list of themes could not be read.";
-const DAMAGED: &str = "The download arrived damaged. Please try again.";
 
 /// A theme that can be had.
 #[derive(Clone, Debug)]
@@ -115,19 +118,19 @@ fn list(index: &[u8], assets: &HashMap<String, Asset>) -> Result<Vec<Offer>> {
     let offers = index.themes.into_iter().filter_map(|v| {
         let e: Entry = serde_json::from_value(v).ok()?;
         let url = address(&e.file)?;
-        let fine = pack::is_id(&e.id) && e.size <= pack::MAX_FILE;
+        let fine = pack::is_id(&e.id) && e.id != FOREST && pack::is_name(&e.name) && e.size <= pack::MAX_FILE;
         (fine && seen.insert(e.id.clone())).then(|| Offer {
             picture: address(&e.picture).unwrap_or_default(),
             sha256: e.sha256.to_lowercase(),
             id: e.id,
             name: e.name,
-            about: e.about,
+            about: e.about.chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_ABOUT).collect(),
             heavy: e.heavy,
             size: e.size,
             url,
         })
     });
-    Ok(offers.collect())
+    Ok(offers.take(MAX_OFFERS).collect())
 }
 
 /// Downloads the theme and installs it. What is wrong changes nothing.
@@ -147,7 +150,7 @@ pub fn stale(themes: &Path, o: &Offer) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
 
     use serde_json::json;
@@ -158,7 +161,7 @@ mod tests {
     const LIGHT: &[u8] = include_bytes!("../TESTDATA/themes/papercut-light.theme");
     const WAYANG: &[u8] = include_bytes!("../TESTDATA/themes/wayang.theme");
 
-    fn offer(url: &str, file: &[u8]) -> Offer {
+    pub(crate) fn offer(url: &str, file: &[u8]) -> Offer {
         Offer {
             id: "papercut-light".into(),
             name: "Papercut Light".into(),
@@ -188,6 +191,11 @@ mod tests {
             json!({"id": id, "name": id, "about": "x", "heavy": true, "file": file, "size": size, "sha256": "AB",
                 "picture": picture})
         };
+        let named = |id: &str, name: &str| {
+            let mut e = entry(id, "a.theme", 5, "");
+            e["name"] = name.into();
+            e
+        };
         let index = json!({"format": 1, "themes": [
             entry("a", "a.theme", 5, "a.jpg"),
             entry("gone", "gone.theme", 5, "a.jpg"),
@@ -198,9 +206,17 @@ mod tests {
             7,
             entry("b", "b.theme", 4 << 20, "b.jpg"),
             entry("a", "again.theme", 5, ""),
+            entry("forest", "a.theme", 5, ""),
+            named("nameless", " "),
+            named("lines", "a\nb"),
+            named("long", &"é".repeat(61)),
+            json!({"id": "c", "name": 7}),
+            entry("c", "gone.theme", 5, ""),
+            named("c", "C"),
         ]});
         let all = list(index.to_string().as_bytes(), &files).unwrap();
-        assert_eq!(all.iter().map(|o| &*o.id).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(all.iter().map(|o| &*o.id).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(all[2].name, "C", "the wrong ones before it do not count");
         let a = &all[0];
         assert_eq!(
             (&*a.url, &*a.picture, &*a.sha256),
@@ -208,6 +224,14 @@ mod tests {
         );
         assert!(a.heavy && a.size == 5 && a.about == "x");
         assert_eq!(all[1].picture, "");
+
+        let mut much = entry("a", "a.theme", 5, "");
+        much["about"] = format!("One\n\u{7}two {}", "é".repeat(500)).into();
+        let about = &list(json!({"format": 1, "themes": [much]}).to_string().as_bytes(), &files).unwrap()[0].about;
+        assert!(about.starts_with("One  two é") && about.chars().count() == MAX_ABOUT, "{about}");
+        let many: Vec<_> = (0..500).map(|i| entry(&format!("t{i}"), "a.theme", 5, "")).collect();
+        let many = list(json!({"format": 1, "themes": many}).to_string().as_bytes(), &files).unwrap();
+        assert_eq!(many.len(), MAX_OFFERS);
 
         let newer = list(br#"{"format": 2, "themes": {}}"#, &files).unwrap_err();
         assert!(newer.to_string().contains("update Nadavoria"), "{newer}");
@@ -240,6 +264,10 @@ mod tests {
         let too_long = Offer { size: 9, ..offer(&at("/light"), LIGHT) };
         let other_pack = offer(&at("/wayang"), WAYANG);
         let gone = offer(&at("/gone"), LIGHT);
+        let longer = Offer { size: LIGHT.len() as u64 - 1, ..offer(&at("/light"), LIGHT) };
+        for bad in [&wrong_sum, &too_short, &too_long, &longer] {
+            assert_eq!(get(bad).err().unwrap().to_string(), DAMAGED, "{bad:?}");
+        }
         for bad in [wrong_sum, too_short, too_long, other_pack, gone] {
             assert!(get(&bad).is_err(), "{bad:?}");
             assert_eq!(fs::read(&installed).unwrap(), b"old");

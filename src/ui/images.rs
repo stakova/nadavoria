@@ -13,9 +13,12 @@ use slint::{Rgb8Pixel, SharedPixelBuffer};
 use crate::{
     net::{Http, host},
     tone::{self, Tone},
+    update::FILES,
 };
 
 const MAX_IMAGES: usize = 120;
+/// Of a theme's picture; ours have less than 200 KB.
+const MAX_PICTURE: u64 = 1 << 20;
 const MAX_BYTES: usize = 8 << 20;
 /// Waiting requests; rows that were scrolled past are dropped first.
 const MAX_WAITING: usize = 60;
@@ -89,8 +92,14 @@ impl Images {
                     }
                 };
                 drop(w);
-                let bytes = shared.0.get(&sized(&key.0, key.1), &[], 4 << 20);
-                let pixels = bytes.ok().filter(|(code, _)| *code == 200).and_then(|(_, b)| decode(&b, key.1));
+                // GitHub sends on to another server.
+                let bytes = if key.0.starts_with(FILES) {
+                    shared.0.download(&key.0, MAX_PICTURE, |_| ()).ok()
+                } else {
+                    let got = shared.0.get(&sized(&key.0, key.1), &[], 4 << 20);
+                    got.ok().filter(|(code, _)| *code == 200).map(|(_, b)| b)
+                };
+                let pixels = bytes.and_then(|b| decode(&b, key.1));
                 let pixels = pixels.map(|p| {
                     let tone = tone::of(p.as_bytes());
                     (p, tone)

@@ -14,7 +14,7 @@ use windows::{
 use crate::{
     error::{Error, Result},
     log,
-    net::Http,
+    net::{DAMAGED, Http},
 };
 
 /// By the repository's number: after a change of name, somebody else could take the old one.
@@ -90,7 +90,7 @@ pub fn install(http: &Http, r: &Release, progress: impl FnMut(f32)) -> Result<()
     let exe = std::env::current_exe()?;
     let program = http.download(&r.url, r.size, progress)?;
     if sha256(&program)? != r.sha256 {
-        return Err(Error::Refused("The download arrived damaged. Please try again.".into()));
+        return Err(Error::Refused(DAMAGED.into()));
     }
     replace(&exe, &program)?;
     list(&exe, &r.version);

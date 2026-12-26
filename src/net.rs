@@ -20,6 +20,7 @@ use crate::{
 
 /// How long a server that did not connect is asked last.
 const DOWN_FOR: Duration = Duration::from_secs(600);
+pub(crate) const DAMAGED: &str = "The download arrived damaged. Please try again.";
 const MAX_JSON: u64 = 16 << 20;
 
 pub struct Origins {
@@ -156,7 +157,8 @@ impl Http {
         }
     }
 
-    /// A large file of a known size, which may lie on another server. `progress` goes from 0 to 1.
+    /// A large file of a known size, which may lie on another server. One that is longer is refused.
+    /// `progress` goes from 0 to 1.
     pub fn download(&self, url: &str, size: u64, mut progress: impl FnMut(f32)) -> Result<Vec<u8>> {
         let sent = self
             .agent
@@ -179,6 +181,9 @@ impl Http {
             match body.read(&mut some).map_err(Error::net)? {
                 0 => return Ok(all),
                 n => all.extend_from_slice(&some[..n]),
+            }
+            if all.len() as u64 > size {
+                return Err(Error::Refused(DAMAGED.into()));
             }
             progress((all.len() as f32 / size.max(1) as f32).min(1.0));
         }

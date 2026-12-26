@@ -61,6 +61,21 @@ export struct Who { index: int, name: string }
 // A theme to choose, and what it looks like. The one that is built in has no name to ask for.
 export struct Look { name: string, shown: string, ground: color, end: color, surface: color, text: color, accent: color }
 
+export enum Have { no, coming, old, yes }
+
+// A theme that can be fetched, or that is here and can be removed.
+export struct Offer {
+    id: string,
+    name: string,
+    about: string,
+    // How heavy it is, for the processor and to fetch.
+    cost: string,
+    picture: string,
+    have: Have,
+    // How much of it is here, 0 to 1.
+    progress: float,
+}
+
 export global Prefs {
     in property <bool> signed-in;
     in property <string> name;
@@ -80,6 +95,10 @@ export global Prefs {
     in property <bool> own-theme;
     // What in the theme's file could not be used.
     in property <string> theme-note;
+    in property <[Offer]> offers;
+    in property <bool> offers-asking;
+    // Why there is no list of them.
+    in property <string> offers-note;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
     in property <bool> look-for-updates;
@@ -195,6 +214,10 @@ export global Backend {
     callback new-theme();
     callback edit-theme();
     callback open-themes();
+    callback list-themes();
+    // Fetches a theme, or a newer one in place of it.
+    callback get-theme(string);
+    callback remove-theme(string);
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
     callback set-look-for-updates(bool);

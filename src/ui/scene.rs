@@ -1,9 +1,10 @@
-//! Scenes that change with the song. `assets/scenes/record.py` records each from its drawing: shapes, and
-//! where they are at some of 3840 moments. Between two of these they go evenly from one to the next. Here
-//! they are painted at the window's size, in tiles, and as little of that as possible: every few seconds a
-//! picture of how it will look is made, and what changes slowly fades from one to the next. Only what
-//! moves so far that this would show is painted again and again, between what lies under it and over it.
-//! A light theme has no such picture, but some that stand still and are painted once for a size.
+//! Scenes that change with the song. `tools/record.py` of the repository `nadavoria-themes` records each
+//! from its drawing: shapes, and where they are at some of 3840 moments. Between two of these they go
+//! evenly from one to the next. Here they are painted at the window's size, in tiles, and as little of
+//! that as possible: every few seconds a picture of how it will look is made, and what changes slowly
+//! fades from one to the next. Only what moves so far that this would show is painted again and again,
+//! between what lies under it and over it. A light theme has no such picture, but some that stand still
+//! and are painted once for a size.
 
 use std::{
     borrow::Cow,
@@ -1525,18 +1526,16 @@ mod tests {
 
     const VIEW: View = View { width: 900, height: 640, column: 390.0, above: 520.0, scale: 1.0 };
 
-    /// The scenes that come with the app, and one from a theme's file; each with the look it is made for.
-    fn scenes() -> Vec<(&'static str, Arc<Scene>, theme::Theme)> {
-        let nowhere = std::path::Path::new("nowhere");
-        let looks: Vec<_> = theme::names(nowhere).iter().map(|n| theme::load(nowhere, n).0).collect();
-        let own = pack::read(include_bytes!("../../TESTDATA/themes/papercut.theme")).unwrap();
-        let mut all = vec![("a file", own.art, own.look)];
-        for name in theme::DRAWN {
-            let look = looks.iter().find(|t| t.drawn() == Some(name)).unwrap();
-            all.push((name, pack::art(nowhere, name).unwrap(), look.clone()));
+    /// The heavy themes: each scene with the look it is made for.
+    fn scenes() -> Vec<(String, Arc<Scene>, theme::Theme)> {
+        macro_rules! files {
+            ($($name:literal)*) => {
+                [$(include_bytes!(concat!("../../TESTDATA/themes/", $name, ".theme")).as_slice(),)*]
+            };
         }
+        let all = files!("batik" "papercut" "blueprint" "atlas" "terrarium").map(|f| pack::read(f).unwrap());
         let scene = |art| if let Art::Drawn(s) = art { s } else { panic!("not drawn") };
-        all.into_iter().map(|(name, art, look)| (name, scene(art), look)).collect()
+        all.into_iter().map(|p| (p.id, scene(p.art), p.look)).collect()
     }
 
     /// All of it at once, as it should look.
@@ -1734,10 +1733,7 @@ mod tests {
     #[test]
     #[ignore = "measures"]
     fn speed() {
-        for name in theme::DRAWN {
-            let began = std::time::Instant::now();
-            let Art::Drawn(s) = pack::art(std::path::Path::new("nowhere"), name).unwrap() else { continue };
-            let load = began.elapsed();
+        for (name, s, _) in scenes() {
             let view = View { width: 1920, height: 1080, column: 826.0, above: 964.0, scale: 1.0 };
             let began = std::time::Instant::now();
             let mut shown = Shown::new(s, view, [0; 4], 0.0);
@@ -1763,7 +1759,7 @@ mod tests {
                 shares.push(format!("{:.1}%", here.as_secs_f32() / 12.0 * 100.0));
             }
             println!(
-                "{name}: load {load:?}, first {first:?}, {shares:?} of a core, {ahead:.1}% ahead, at most {most:?}, {:.0} tiles a second",
+                "{name}: first {first:?}, {shares:?} of a core, {ahead:.1}% ahead, at most {most:?}, {:.0} tiles a second",
                 tiles as f32 / 72.0
             );
         }

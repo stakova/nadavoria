@@ -20,8 +20,8 @@ use std::{
 use slint::{CloseRequestResponse, ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Floating, Nav, Now, Page, Phase, Prefs, Row, RowKind, Saved, Spot, Stage,
-    Theme as Look, Tile, Tray, TrayMenu, Update, Who, WordLine, Words,
+    AppWindow, Backend, CardData, Do, Floating, Have, Nav, Now, Offer, Page, Phase, Prefs, Row, RowKind, Saved, Spot,
+    Stage, Theme as Look, Tile, Tray, TrayMenu, Update, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
@@ -36,7 +36,7 @@ use crate::{
     player::{Player, Snapshot},
     queue::Repeat,
     resolver::Resolver,
-    signin,
+    shop, signin,
     store::{Paths, Settings, usable_folder, write_json},
     theme::{self, Theme},
     tone::{self, Tone},
@@ -88,6 +88,8 @@ const TRUST_S: f64 = 0.5;
 const FLOAT_COVER: u32 = 64;
 /// `min-width` and `min-height` in `ui/floating.slint`.
 const FLOAT_LEAST: (f32, f32) = (320.0, 56.0);
+
+const NO_LIST: &str = "The themes could not be listed. Check your connection.";
 
 const NO_WORDS: &str = "No lyrics for this track.";
 
@@ -210,6 +212,13 @@ struct Ui {
     /// A newer version of the app.
     release: RefCell<Option<update::Release>>,
     look_again: Timer,
+    /// The themes that can be had, once the list came, and what Settings shows of them.
+    shop: RefCell<Vec<shop::Offer>>,
+    offers: Rc<VecModel<Offer>>,
+    /// Whether Settings has asked for the list.
+    listed: Cell<bool>,
+    /// Rises with each theme that somebody chooses.
+    chosen: Cell<u32>,
     /// What the timer will save is due then.
     saved: Cell<(u64, f32, bool, Repeat)>,
 }
@@ -261,6 +270,19 @@ fn bar_step(at: f32, width: u32) -> u32 {
     (at * width as f32 * 2.0) as u32
 }
 
+/// For a download's progress: brings each new percent to the window.
+fn percents(show: impl Fn(&Ui, f32) + Clone + Send + 'static) -> impl FnMut(f32) {
+    let mut told = 0;
+    move |p| {
+        let percent = (p * 100.0) as u32;
+        if percent != told {
+            told = percent;
+            let show = show.clone();
+            later(move |ui| show(ui, p));
+        }
+    }
+}
+
 /// Downloads a track, and tells the window how far it is until it is there.
 fn follow(app: &Arc<App>, t: &Track) -> Result<()> {
     let file = app.cache.download(t, &app.resolver)?;
@@ -308,6 +330,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
     Page::get(&window).set_rows(ModelRc::from(rows.clone()));
     let tiles = Rc::new(VecModel::default());
     Look::get(&window).set_tiles(ModelRc::from(tiles.clone()));
+    let offers = Rc::new(VecModel::default());
+    Prefs::get(&window).set_offers(ModelRc::from(offers.clone()));
     let first = app.player.saved();
     let ui = Rc::new(Ui {
         app,
@@ -357,6 +381,10 @@ pub fn run(app: Arc<App>) -> Result<()> {
         save: Timer::default(),
         release: RefCell::default(),
         look_again: Timer::default(),
+        shop: RefCell::default(),
+        offers,
+        listed: Cell::default(),
+        chosen: Cell::default(),
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
     UI.set(Some(ui.clone()));
@@ -364,6 +392,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
     ui.dress();
     ui.go(Place::Home);
     ui.show_player();
+    ui.fetch_missing();
     // The first page comes first.
     Timer::single_shot(Duration::from_secs(10), || later(|ui| ui.look_for_update(false)));
     ui.look_again.start(TimerMode::Repeated, Duration::from_secs(24 * 3600), || {
@@ -630,12 +659,12 @@ impl Ui {
         on!(on_sign_in_with, |ui, pasted| ui.account(move |a| a.sign_in(&pasted).map(drop)));
         on!(on_switch_account, |ui, i| ui.account(move |a| a.switch(i as u32).map(drop)));
         on!(on_sign_out, |ui| ui.account(|a| a.sign_out()));
-        on!(on_set_theme, |ui, name| ui.wear(name.into()));
+        on!(on_set_theme, |ui, name| ui.choose(name.into()));
         on!(on_new_theme, |ui| {
             let own = ui.dress.borrow().own.clone();
             match theme::create(&ui.app.paths.themes(), &own) {
                 Ok(name) => {
-                    ui.wear(name);
+                    ui.choose(name);
                     ui.edit_theme();
                 }
                 Err(e) => ui.app.player.say(&format!("The theme was not made: {e}")),
@@ -646,6 +675,9 @@ impl Ui {
             let folder = ui.app.paths.themes();
             ui.start("explorer.exe", std::fs::create_dir_all(&folder).map(|()| folder));
         });
+        on!(on_list_themes, |ui| ui.list_themes(None));
+        on!(on_get_theme, |ui, id| ui.get_theme(&id, false));
+        on!(on_remove_theme, |ui, id| ui.remove_theme(&id));
         on!(on_set_data_saver, |ui, on| {
             let quality = if on { Quality::DataSaver } else { Quality::Best };
             ui.app.resolver.set_quality(quality);
@@ -759,11 +791,10 @@ impl Ui {
             notes.push(format!("The theme “{}” does not open: {e}", own.scene));
         }
         // Without its own pictures pixel art has the forest.
-        let forest = || pixel::bundled(theme::FOREST).map(|f| pixel::stage(&f)).unwrap_or_default();
         let (stage, scene) = match art {
             Some(Ok(Art::Pixel(p))) if own.pixel_art => (pixel::stage(&p), None),
             Some(Ok(Art::Drawn(s))) if !own.pixel_art => (Stage::default(), Some(s)),
-            _ if own.pixel_art => (forest(), None),
+            _ if own.pixel_art => (pixel::stage(&pixel::forest()), None),
             _ => (Stage::default(), None),
         };
         {
@@ -807,6 +838,176 @@ impl Ui {
     fn wear(self: &Rc<Self>, name: String) {
         self.change(|s| s.theme = name);
         self.dress();
+    }
+
+    /// `wear`, by somebody's hand.
+    fn choose(self: &Rc<Self>, name: String) {
+        self.chosen.set(self.chosen.get() + 1);
+        self.wear(name);
+    }
+
+    /// Fetches the chosen theme if it is not here, such as one that came with the app before.
+    fn fetch_missing(self: &Rc<Self>) {
+        let name = self.app.settings.lock().unwrap().theme.clone();
+        if theme::missing(&name, &self.app.paths.themes()) {
+            Prefs::get(&self.window).set_theme_note(SharedString::new());
+            self.list_themes(Some(name));
+        }
+    }
+
+    /// Asks which themes can be had, and fetches the `missing` one.
+    fn list_themes(self: &Rc<Self>, missing: Option<String>) {
+        let p = Prefs::get(&self.window);
+        if p.get_offers_asking() {
+            return;
+        }
+        p.set_offers_asking(true);
+        let app = self.app.clone();
+        spawn(
+            move || {
+                let found = shop::offers(&app.http);
+                let rows = views::offers(&app.paths.themes(), found.as_deref().unwrap_or_default());
+                (found, rows)
+            },
+            move |ui, (found, rows)| {
+                let p = Prefs::get(&ui.window);
+                p.set_offers_asking(false);
+                ui.offers.set_vec(rows);
+                let note = match &found {
+                    Ok(_) => String::new(),
+                    Err(Error::Net(_)) => NO_LIST.into(),
+                    Err(e) => e.to_string(),
+                };
+                // The button that asked again goes, and with it the keyboard.
+                let done = note.is_empty() && !p.get_offers_note().is_empty();
+                p.set_offers_note(note.into());
+                if done && ui.views.borrow().now().place == Place::Settings {
+                    ui.window.invoke_take_keys();
+                }
+                // Another one may have been chosen by now.
+                let missing = missing.filter(|n| ui.app.settings.lock().unwrap().theme == *n);
+                match found {
+                    Ok(all) => {
+                        *ui.shop.borrow_mut() = all;
+                        let Some(name) = missing else { return };
+                        let id = ui.shop.borrow().iter().find(|o| o.name == name).map(|o| o.id.clone());
+                        match id {
+                            Some(id) => ui.get_theme(&id, true),
+                            // It is none of ours: its file is told to be missing.
+                            None => ui.dress(),
+                        }
+                    }
+                    Err(e) => {
+                        log::line(&format!("no list of themes: {e:?}"));
+                        missing.into_iter().for_each(|n| ui.not_fetched(&n));
+                    }
+                }
+            },
+        );
+    }
+
+    /// Says why the default look shows.
+    fn not_fetched(&self, name: &str) {
+        if self.app.settings.lock().unwrap().theme == name {
+            let note = format!(
+                "“{name}” is now an optional theme and could not be fetched. It is tried again at the next start."
+            );
+            Prefs::get(&self.window).set_theme_note(note.into());
+        }
+    }
+
+    /// Changes what the list shows of a theme.
+    fn show_offer(&self, id: &str, change: impl FnOnce(&mut Offer)) {
+        if let Some((i, mut o)) = self.offers.iter().enumerate().find(|(_, o)| o.id == id) {
+            change(&mut o);
+            self.offers.set_row_data(i, o);
+        }
+    }
+
+    /// Whether the settings name this installed theme.
+    fn wears(&self, id: &str) -> bool {
+        let theme = self.app.settings.lock().unwrap().theme.clone();
+        pack::installed(&self.app.paths.themes()).contains(&(id.into(), theme))
+    }
+
+    /// Fetches a theme and puts it on. A newer one goes on only where the old one was, and none does
+    /// when somebody chose another meanwhile. `missing` when nobody asked for it now.
+    fn get_theme(self: &Rc<Self>, id: &str, missing: bool) {
+        let Some(offer) = self.shop.borrow().iter().find(|o| o.id == id).cloned() else { return };
+        let Some(had) = self.offers.iter().find(|o| o.id == id).map(|o| o.have) else { return };
+        if had == Have::Coming {
+            return;
+        }
+        let goes_on = missing || had == Have::No || self.wears(id);
+        if goes_on && !missing {
+            self.chosen.set(self.chosen.get() + 1);
+        }
+        let chosen = self.chosen.get();
+        self.show_offer(id, |o| (o.have, o.progress) = (Have::Coming, 0.0));
+        let (app, id) = (self.app.clone(), SharedString::from(id));
+        let name = offer.name.clone();
+        spawn(
+            move || {
+                let themes = app.paths.themes();
+                let id = offer.id.clone();
+                let progress = percents(move |ui, p| ui.show_offer(&id, |o| o.progress = p));
+                let p = shop::fetch(&app.http, &themes, &offer, progress)?;
+                // So that the window need not read the file for its name.
+                pack::installed(&themes);
+                Ok(p.name)
+            },
+            move |ui, got: Result<String>| {
+                ui.show_offer(&id, |o| o.have = if got.is_ok() { Have::Yes } else { had });
+                match got {
+                    Ok(name) if goes_on && ui.chosen.get() == chosen => ui.wear(name),
+                    Ok(_) => ui.theme_changed(&id),
+                    Err(e) => {
+                        log::line(&format!("no theme {id}: {e:?}"));
+                        if missing {
+                            ui.not_fetched(&name);
+                        } else {
+                            ui.app.player.say(&format!("“{name}” was not fetched. {e}"));
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    /// Removes an installed theme. If it is on, the default one goes on first.
+    fn remove_theme(self: &Rc<Self>, id: &str) {
+        if self.wears(id) {
+            self.wear(String::new());
+        }
+        let (app, id) = (self.app.clone(), id.to_string());
+        let gone = id.clone();
+        spawn(
+            move || pack::remove(&app.paths.themes(), &gone),
+            move |ui, r| {
+                match r {
+                    // Pressed twice.
+                    Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return ui.app.player.say(&format!("The theme was not removed. {e}")),
+                    Ok(()) => {}
+                }
+                if ui.shop.borrow().iter().any(|o| o.id == id) {
+                    ui.show_offer(&id, |o| o.have = Have::No);
+                } else if let Some(i) = ui.offers.iter().position(|o| o.id == id) {
+                    ui.offers.remove(i);
+                    ui.window.invoke_take_keys();
+                }
+                ui.theme_changed(&id);
+            },
+        );
+    }
+
+    /// An installed theme has another file, or none any more.
+    fn theme_changed(self: &Rc<Self>, id: &str) {
+        self.show_choices();
+        // Somebody's own theme may have its scene.
+        if self.dress.borrow().own.scene == id {
+            self.dress();
+        }
     }
 
     fn edit_theme(&self) {
@@ -1011,6 +1212,9 @@ impl Ui {
             Place::Library => return self.load_library(),
             Place::Settings => {
                 self.show_page();
+                if !self.listed.replace(true) && self.shop.borrow().is_empty() {
+                    self.list_themes(None);
+                }
                 return self.show_settings(true);
             }
             Place::NowPlaying => {
@@ -1473,14 +1677,7 @@ impl Ui {
         u.set_note(SharedString::new());
         u.set_progress(0.0);
         let app = self.app.clone();
-        let mut told = 0;
-        let progress = move |p: f32| {
-            let percent = (p * 100.0) as u32;
-            if percent != told {
-                told = percent;
-                later(move |ui| Update::get(&ui.window).set_progress(p));
-            }
-        };
+        let progress = percents(|ui, p| Update::get(&ui.window).set_progress(p));
         spawn(
             move || update::install(&app.http, &r, progress),
             |ui, done| {
@@ -1540,7 +1737,7 @@ impl Ui {
         let s = self.app.settings.lock().unwrap();
         p.set_theme(s.theme.as_str().into());
         let folder = self.app.paths.themes();
-        p.set_own_theme(theme::is_file(&folder, &s.theme));
+        p.set_own_theme(theme::is_file(&folder, &s.theme) && !theme::missing(&s.theme, &folder));
         let looks: Vec<_> = std::iter::once(String::new())
             .chain(theme::names(&folder))
             .map(|name| {

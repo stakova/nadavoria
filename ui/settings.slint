@@ -1,7 +1,7 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Button, Chip, Field, Icon, Link, Ring, Scroll, Switch, Title } from "controls.slint";
-import { Backend, Look, Prefs, Update } from "state.slint";
+import { Button, Chip, Cover, Field, Icon, Link, Ring, Scroll, Switch, Title } from "controls.slint";
+import { Backend, Have, Look, Offer, Prefs, Update } from "state.slint";
 
 component Heading inherits Title {
     font-size: Theme.title-size * 0.56;
@@ -144,6 +144,44 @@ component Tile inherits Rectangle {
         }
     }
     Ring { height: 86px; y: 0; on: scope.has-focus; radius: pane.border-radius + 2px; }
+}
+
+// A theme of the list, and what can be done about it.
+component OfferRow inherits HorizontalLayout {
+    in property <Offer> offer;
+    out property <bool> has-focus: button.has-focus;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center;
+        Cover { width: 88px; height: 88px; url: root.offer.picture; icon: ""; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        alignment: center;
+        spacing: 2px;
+        Label { text: root.offer.name; wrap: word-wrap; }
+        if root.offer.about != "": Note { text: root.offer.about; }
+        Note { text: root.offer.cost; }
+    }
+    VerticalLayout {
+        horizontal-stretch: 0;
+        alignment: center;
+        // It keeps the keyboard while it fetches, so it is not disabled then; the app takes no second press.
+        button := Button {
+            property <string> percent: Math.round(root.offer.progress * 100) + " %";
+            // As wide with every word.
+            width: widest.preferred-width + 36px;
+            text: root.offer.have == Have.coming ? "Getting… " + self.percent
+                : root.offer.have == Have.old ? "Update" : root.offer.have == Have.yes ? "Remove" : "Get";
+            accessible-label: root.offer.have == Have.coming ? "Getting " + root.offer.name + "… " + self.percent
+                : self.text + " " + root.offer.name;
+            clicked => {
+                if (root.offer.have == Have.yes) { Backend.remove-theme(root.offer.id); } else { Backend.get-theme(root.offer.id); }
+            }
+            widest := Text { visible: false; text: "Getting… 100 %"; font-size: Theme.text-size; font-weight: 600; accessible-role: none; }
+        }
+    }
 }
 
 component AccountPart inherits VerticalLayout {
@@ -297,6 +335,27 @@ export component SettingsView inherits Scroll {
                 note: "A theme is a text file with colours, fonts, sizes and speed. Changes show as soon as you save it.";
                 if Prefs.own-theme: Button { text: "Edit"; clicked => { Backend.edit-theme(); } }
                 Button { text: "Open folder"; clicked => { Backend.open-themes(); } }
+            }
+        }
+
+        Section {
+            name: "More themes";
+            if Prefs.offers-asking || Prefs.offers-note != "": HorizontalLayout {
+                spacing: 24px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Note { text: Prefs.offers-asking ? "Looking for themes…" : Prefs.offers-note; bad: !Prefs.offers-asking; }
+                }
+                if Prefs.offers-note != "": Button { text: "Retry"; clicked => { Backend.list-themes(); } }
+            }
+            for offer in Prefs.offers: row := OfferRow {
+                // Another theme moves the list, also under the button that put it on.
+                property <length> top: self.absolute-position.y - all.absolute-position.y;
+                function show() { if (self.has-focus) { root.reveal(self.top, self.height); } }
+                offer: offer;
+                changed has-focus => { self.show(); }
+                changed top => { self.show(); }
             }
         }
 

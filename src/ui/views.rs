@@ -1,11 +1,13 @@
 //! What the window shows, without the window: pages, the way back, and where each row lies.
 
-use std::{ops::Range, time::Instant};
+use std::{ops::Range, path::Path, time::Instant};
 
 use crate::{
+    Have, Offer,
     cache::Entry,
     error::Error,
     model::{Card, CardKind, Filter, Item, Shelf, Track},
+    pack, shop,
 };
 
 /// How high rows are, in the window's logical pixels, and how many cards one holds.
@@ -431,6 +433,35 @@ impl Layout {
     }
 }
 
+/// The themes that can be had, then those that are installed and no longer among them. Reads files.
+pub fn offers(themes: &Path, shop: &[shop::Offer]) -> Vec<Offer> {
+    let cost = |heavy: bool, size: u64| {
+        let (kind, note) = if heavy { ("Heavy", " · up to 8 % of a processor core") } else { ("Light", "") };
+        format!("{kind} · {} KB{note}", size.div_ceil(1024)).into()
+    };
+    let row = |o: &shop::Offer| Offer {
+        id: o.id.as_str().into(),
+        name: o.name.as_str().into(),
+        about: o.about.as_str().into(),
+        cost: cost(o.heavy, o.size),
+        picture: o.picture.as_str().into(),
+        have: match pack::is_installed(themes, &o.id) {
+            true if shop::stale(themes, o) => Have::Old,
+            true => Have::Yes,
+            false => Have::No,
+        },
+        progress: 0.0,
+    };
+    let gone = pack::covers(themes).into_iter().filter(|c| shop.iter().all(|o| o.id != c.id)).map(|c| Offer {
+        cost: cost(c.heavy, pack::size(themes, &c.id)),
+        id: c.id.into(),
+        name: c.name.into(),
+        have: Have::Yes,
+        ..Offer::default()
+    });
+    shop.iter().map(row).chain(gone).collect()
+}
+
 pub fn format_size(bytes: u64) -> String {
     let mb = bytes as f64 / f64::from(1 << 20);
     if mb < 1000.0 { format!("{mb:.0} MB") } else { format!("{:.1} GB", mb / 1024.0) }
@@ -445,6 +476,34 @@ pub fn format_time(s: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_of_themes_says_what_can_be_done() {
+        let d = tempfile::tempdir().unwrap();
+        let file = |id: &str| std::fs::read(format!("TESTDATA/themes/{id}.theme")).unwrap();
+        for id in ["papercut", "wayang", "train"] {
+            pack::install(d.path(), id, &file(id)).unwrap();
+        }
+        let shop = [("blueprint", true), ("papercut", true), ("wayang", false)].map(|(id, heavy)| {
+            let mut o = shop::tests::offer("", &file(id));
+            (o.id, o.heavy) = (id.into(), heavy);
+            o
+        });
+        std::fs::write(d.path().join("installed/wayang.theme"), "older").unwrap();
+        let all = offers(d.path(), &shop);
+        let told: Vec<_> = all.iter().map(|o| (&*o.id, o.have, &*o.cost)).collect();
+        assert_eq!(
+            told,
+            [
+                ("blueprint", Have::No, "Heavy · 79 KB · up to 8 % of a processor core"),
+                ("papercut", Have::Yes, "Heavy · 43 KB · up to 8 % of a processor core"),
+                ("wayang", Have::Old, "Light · 24 KB"),
+                ("train", Have::Yes, "Light · 5 KB"),
+            ]
+        );
+        assert_eq!(all[3].name, "Last Train");
+        assert_eq!(offers(d.path(), &[]).len(), 2, "without a network the installed ones");
+    }
 
     fn tracks(prefix: &str, n: usize) -> Vec<Block> {
         let t = |i| Track { title: format!("{prefix}{i}"), ..Track::default() };
