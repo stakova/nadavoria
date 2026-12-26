@@ -358,7 +358,7 @@ A light theme is drawn in the same way, but has no picture beside the page, and 
 - **Float** (1200 × 600): the floating lyrics, on the window's lower edge, in halves like the panel. All but the outer 12 px keeps 4.5:1 to `text` and `dim`, and what lies behind words is soft and has no lines. What stands at the sides goes on upwards to about y = -3400, for the window can be pulled to any height.
 - **Float in a wide window:** from 1292 units on, the piece from 456 to 532 units from either end is repeated to and fro up to the middle, every other time mirrored, and up to a sixth wider or narrower. So no letters or digits there, and nothing that has a direction.
 - **Bar:** the progress line, a small picture in the theme's material. It alone follows the song.
-- **Limits:** the painter guesses how long bar, panel and float take, and refuses a theme over 20, 160 and 350 ms at their own size, for the window waits for them. A drawing has at most 20,000 dashes, a gradient at most 16 colours. `nadavoria --check-theme <file>` tells what breaks the rules of contrast and loudness, and refuses a file over the limits.
+- **Limits:** the painter guesses how long bar, panel and float take, and refuses a theme over 20, 160 and 350 ms at their own size, for the window waits for them; ground and scene may take 20 s. A shape has at most 100,000 points, a drawing at most 20,000 dashes, a gradient at most 16 colours. `nadavoria --check-theme <file>` tells what breaks the rules of contrast and loudness, and refuses a file over the limits.
 - **Cost:** at most 1 percentage point of one core more than the built-in look.
 
 ### Lyrics

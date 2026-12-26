@@ -416,7 +416,7 @@ pub(crate) mod tests {
         let line = format!("M0 0{}", "L2000 500L9 -20".repeat(9000));
         for node in [
             json!({"k": vec![all; 90]}),
-            json!({"m": [99, 0, 0, 99, 0, 0], "k": vec![json!({"d": "M0 0V9H30Z", "s": 0, "w": 9}); 90]}),
+            json!({"m": [99, 0, 0, 99, 0, 0], "k": vec![json!({"d": "M0 0V9H30Z", "s": 0, "w": 9}); 50]}),
             json!({"d": line, "f": "#fff"}),
             json!({"d": line, "s": "#fff"}),
         ] {
@@ -436,6 +436,24 @@ pub(crate) mod tests {
             for bad in [dust.clone(), dashed("M0 0H9Z", vec![1.0; 90_000]), json!({"k": vec![fine.clone(); 40]})] {
                 assert!(many(key, bad).is_err(), "{key}");
             }
+        }
+        // An outline on its way is worked out point by point, seen or not.
+        let zigzag = |n: usize| format!("M0 0{}", "L9 9L0 9".repeat(n / 2));
+        let moving = json!({"d": {"t": [0, 9], "v": [zigzag(90_000), zigzag(90_000)]}});
+        assert!(many("bar", json!({"d": zigzag(90_000)})).is_ok() && many("bar", moving).is_err());
+        // One line's edges are all in the memory at once, in a clip, too.
+        for key in ["bar", "ground", "scene"] {
+            assert!(many(key, json!({"d": zigzag(120_000)})).is_err(), "{key}");
+        }
+        let clip = |v: &mut Value| v["drawn"]["clips"][0][0]["d"] = zigzag(120_000).into();
+        assert!(read(&with(&shape(json!({})), clip)).is_err());
+        // Each part of a group with a clip takes a copy of that, however small it is.
+        let parts = vec![json!({"d": "M9 9h2v2Z", "f": "#fff"}); 13_000];
+        assert!(many("float", json!({"k": parts})).is_ok() && many("float", json!({"c": 0, "k": parts})).is_err());
+        // What a worker paints may take longer, but not minutes.
+        let covers = |n: usize| json!({"k": vec![json!({"d": "M0 0H3840V2160H0Z", "f": "#ffffff80"}); n]});
+        for key in ["ground", "scene"] {
+            assert!(many(key, covers(90)).is_ok() && many(key, covers(12_000)).is_err(), "{key}");
         }
         // Each pixel looks through the colours of a gradient.
         let stops =

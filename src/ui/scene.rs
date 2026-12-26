@@ -61,15 +61,21 @@ const READS: f32 = 4.5;
 /// 2600. A wide window makes it up to twenty times as large, and tiny-skia panics from some 100 million on.
 const FAR: f32 = 10_000.0;
 /// So many nanoseconds the progress line, the player's ornament and the floating window's drawing may take
-/// at their own size, as `Node::work` guesses them: the window waits for them. Ours take up to 8, 120 and
-/// 280 million.
-const MAX_WORK: [f32; 3] = [20e6, 160e6, 350e6];
+/// at their own size, as `Node::work` guesses them: the window waits for them. Then the ground and the
+/// scene, which only hold back the next picture. Ours take up to 8, 120, 280, 1,500 and 2,400 million.
+const MAX_WORK: [f32; 5] = [20e6, 160e6, 350e6, 20e9, 20e9];
 /// So many dashes any drawing may have, as `Node::dashes` counts them; ours have up to 2 880.
 const MAX_DASHES: f32 = 20_000.0;
+/// So many points a shape may have, for the edges of all of them are in the memory at once; ours have up
+/// to 30,241.
+const MAX_POINTS: usize = 100_000;
 /// So long one shape takes, each row that an edge goes through, and each pixel, or one that shines through
 /// or is clipped; twice that in a gradient.
 const SHAPE: f32 = 8000.0;
 const EDGE: f32 = 200.0;
+/// Each point of an outline that moves, and each pixel of a clip that a part copies.
+const POINT: f32 = 300.0;
+const COPY: f32 = 0.1;
 const PIXEL: f32 = 3.0;
 const BLEND: f32 = 20.0;
 /// So many colours a gradient may have, for each pixel looks through them all; ours have up to 6.
@@ -293,6 +299,8 @@ impl Node {
                 [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d]
             }
         };
+        // Within a clip each shape and each layer has a copy of it.
+        let copy = if pixel == BLEND && (self.k.is_empty() || self.layer()) { COPY * wide * high } else { 0.0 };
         let pixel = if self.c.is_some() { BLEND } else { pixel };
         let ink = |ink: &Option<Track<Ink>>| {
             let all = ink.iter().flat_map(Track::values).map(|i| match i {
@@ -307,6 +315,7 @@ impl Node {
         let line = self.w.iter().flat_map(Track::values).fold(1.0, |a: f32, w| a.max(*w));
         let (across, down) = (line * (m[0] + m[2]), line * (m[1] + m[3]));
         let dashes = self.dashes();
+        let point = if matches!(self.d, Some(Track::Keyed { .. })) { POINT } else { 0.0 };
         let own = self.paths().map(|p| {
             let (b, n) = (p.bounds(), p.points().len() as f32);
             // What it covers with so much around it.
@@ -324,14 +333,19 @@ impl Node {
             let sides = falls * 2.0 + (n + dashes) * (down + 1.0).min(high) * 4.0;
             let fill = if fill > 0.0 { fill * area(0.0, 0.0) + EDGE * falls } else { 0.0 };
             let stroke = if stroke > 0.0 { stroke * line + EDGE * sides } else { 0.0 };
-            fill + stroke
+            fill + stroke + point * n
         });
         let own = own.fold(0.0, f32::max);
         let clip =
             self.c.iter().flat_map(Track::values).filter_map(|c| clips?.get(*c)).fold(0.0, |a: f32, c| a.max(*c));
         // What is laid over the rest as one goes over the whole picture some times.
         let layer = if self.layer() { BLEND * 2.0 * wide * high } else { 0.0 };
-        SHAPE + own + clip + layer + self.k.iter().map(|k| k.work(scene, clips, m, (wide, high), pixel)).sum::<f32>()
+        SHAPE
+            + own
+            + clip
+            + layer
+            + copy
+            + self.k.iter().map(|k| k.work(scene, clips, m, (wide, high), pixel)).sum::<f32>()
     }
 
     /// See `Scene::sound`. The groups around it make it at most so much `larger` and move it so far `off`;
@@ -355,7 +369,7 @@ impl Node {
             && sound(&self.w, |w| *w >= 0.0 && near(*w))
             // Dashes too small to see would be a million.
             && sound(&self.dash, |d| d.iter().all(|n| (0.0..=FAR).contains(n)) && d.iter().sum::<f32>() >= 1.0)
-            && sound(&self.d, |_| true)
+            && sound(&self.d, |d| d.0.as_ref().is_none_or(|p| p.points().len() <= MAX_POINTS))
             && self.k.iter().all(|k| k.sound(scene, clips, larger, off))
     }
 
@@ -1016,8 +1030,8 @@ impl Scene {
             && self.works().iter().zip(MAX_WORK).all(|(w, most)| *w <= most)
     }
 
-    /// How long the drawings take that the window waits for.
-    fn works(&self) -> [f32; 3] {
+    /// How long each drawing takes, in the order of `MAX_WORK`.
+    fn works(&self) -> [f32; 5] {
         const AS_IS: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
         let of = |n: Option<&Node>, size: (f32, f32)| {
             let clip = |c: &Vec<Node>| c.iter().map(|n| n.work(self, None, AS_IS, size, PIXEL)).sum::<f32>();
@@ -1028,6 +1042,8 @@ impl Scene {
             of(Some(&self.bar), (460.0, 34.0)),
             of(self.panel.as_ref(), (PANEL, 88.0 + OVER)),
             of(self.float.as_ref(), FLOAT),
+            of(self.ground.as_ref(), GROUND),
+            of(self.scene.as_ref(), (WIDE, HIGH)),
         ]
     }
 
@@ -1224,7 +1240,7 @@ fn to_and_fro(
     let rows = all.pixels_mut().chunks_mut(width as usize).zip(piece.pixels().chunks(wide as usize * 2));
     for (to, from) in rows {
         for i in 0..turns as u32 {
-            let ends = (at(i), at(i + 1).min(width - half));
+            let ends = (at(i), if i + 1 < turns as u32 { at(i + 1) } else { width - half });
             for x in ends.0..ends.1 {
                 let n = (if i % 2 == 0 { x - ends.0 } else { ends.1 - 1 - x }) as usize;
                 if x < half {
@@ -1866,7 +1882,7 @@ mod tests {
     fn a_wide_floating_window_has_ornaments_at_its_ends_only() {
         let float = json!({"d": "M0 0H80V600H0ZM1120 0H1200V600H1120ZM80 590H1120V600H80Z", "f": "#fff"});
         let s = light(json!({}), json!({}), float);
-        for width in [700, 1000, 1141, 1291, 1292, 1950, 2400, 3001, 8000] {
+        for width in [700, 1000, 1141, 1291, 1292, 1950, 2400, 3001, 3741, 8000] {
             for (scale, long) in [(1.0, 80), (1.25, 100)] {
                 let p = s.float(width, 150, scale, [9, 9, 9, 255]);
                 let rows: Vec<_> = p.as_slice().chunks(width as usize).collect();
