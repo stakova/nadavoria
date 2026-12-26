@@ -25,6 +25,7 @@ use crate::{
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
+    discord::Discord,
     error::{Error, Result},
     formats::Quality,
     innertube::InnerTube,
@@ -220,6 +221,8 @@ struct Ui {
     float_art: Still,
     hidden: Cell<bool>,
     media: RefCell<Option<Media>>,
+    /// `None` while the settings have it off.
+    discord: RefCell<Option<Discord>>,
     /// Where the row lies that has the keyboard.
     focused: Cell<Option<f32>>,
     views: RefCell<Views>,
@@ -399,6 +402,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
     let offers = Rc::new(VecModel::default());
     Prefs::get(&window).set_offers(ModelRc::from(offers.clone()));
     let first = app.player.saved();
+    let discord = app.settings.lock().unwrap().discord.then(Discord::start);
     let ui = Rc::new(Ui {
         app,
         window,
@@ -411,6 +415,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         float_art: Still::default(),
         hidden: Cell::new(false),
         media: RefCell::default(),
+        discord: RefCell::new(discord),
         focused: Cell::new(None),
         views: RefCell::default(),
         layout: RefCell::default(),
@@ -773,6 +778,11 @@ impl Ui {
             ui.change(|s| s.quality = quality);
         });
         on!(on_set_close_to_tray, |ui, on| ui.change(|s| s.close_to_tray = on));
+        on!(on_set_discord, |ui, on| {
+            ui.change(|s| s.discord = on);
+            ui.discord.replace(on.then(Discord::start));
+            ui.show_outside(&ui.app.player.snapshot());
+        });
         on!(on_set_look_for_updates, |ui, on| {
             ui.change(|s| s.look_for_updates = on);
             if on {
@@ -1885,6 +1895,7 @@ impl Ui {
         }
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
+        p.set_discord(s.discord);
         p.set_look_for_updates(s.look_for_updates);
         p.set_limit_mb(s.cache_limit_mb as i32);
         p.set_used(format_size(self.app.cache.used()).into());
@@ -2629,7 +2640,7 @@ impl Ui {
         f.set_lines(w.get_lines());
     }
 
-    /// Tray and media flyout, which the window need not be open for.
+    /// Tray, media flyout and Discord, which the window need not be open for.
     fn show_outside(&self, s: &Snapshot) {
         if let Some(t) = &self.tray {
             t.set_playing(s.playing);
@@ -2647,6 +2658,9 @@ impl Ui {
         }
         if let Some(m) = &mut *media {
             m.show(s);
+        }
+        if let Some(d) = &mut *self.discord.borrow_mut() {
+            d.show(s);
         }
     }
 

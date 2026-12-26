@@ -2,6 +2,7 @@ pub mod account;
 pub mod cache;
 pub mod catalog;
 pub mod decode;
+pub mod discord;
 pub mod engine;
 pub mod error;
 pub mod fallback;

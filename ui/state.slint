@@ -101,6 +101,7 @@ export global Prefs {
     in property <string> offers-note;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
+    in property <bool> discord;
     in property <bool> look-for-updates;
     in property <int> limit-mb;
     in property <string> used;
@@ -222,6 +223,7 @@ export global Backend {
     callback offer-keys(string, bool);
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
+    callback set-discord(bool);
     callback set-look-for-updates(bool);
     callback look-for-update();
     callback update();

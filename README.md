@@ -33,6 +33,7 @@ One 14.1 MB program with no browser inside, no background service and no open po
 - **Timed lyrics** that follow the song, in the player or in a small window that floats over other programs.
 - **Downloads** that play offline.
 - **Windows integration**: media keys, the media flyout, a tray icon, and control by keyboard throughout.
+- **Discord Rich Presence**, if you switch it on: your profile shows the song, artist, cover and progress while it plays.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
 - **Optional sign-in** for Listen again, your playlists, library and history. Everything else works without an account.
@@ -232,6 +233,9 @@ Nadavoria has no telemetry. It contacts:
   you are signed in. While signed in, what you play is reported to your YouTube history.
 - **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
   artist, album and length. They never receive your cookies.
+- **Discord**, only if you switch on **Settings → Playback → Show what I play on Discord**. The Discord app on your PC
+  receives the title, artist, album, times, and the public addresses of the cover and the song's page, and shows them on
+  your profile until you pause or quit.
 - **GitHub**, when Nadavoria starts and once a day, to ask for the newest version. It receives nothing about you or your
   music. You can switch this off in Settings. It is also asked for the list of themes and their pictures when you open
   Settings, and for a theme when you get one or the one you chose is missing.

@@ -301,6 +301,12 @@ export component SettingsView inherits Scroll {
                 on: Prefs.close-to-tray;
                 clicked => { Backend.set-close-to-tray(!Prefs.close-to-tray); }
             }
+            Switch {
+                text: "Show what I play on Discord";
+                note: "Others see the song on your profile while it plays. Needs the Discord app on this PC.";
+                on: Prefs.discord;
+                clicked => { Backend.set-discord(!Prefs.discord); }
+            }
         }
 
         Section {

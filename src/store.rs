@@ -94,6 +94,8 @@ pub struct Settings {
     pub cache_limit_mb: u32,
     pub proxy: String,
     pub close_to_tray: bool,
+    /// Others see it, so only when asked for.
+    pub discord: bool,
     /// Ask GitHub for a newer version, at the start and once a day.
     pub look_for_updates: bool,
     /// The name of a file in `themes`; empty for the look that is built in.
@@ -124,6 +126,7 @@ impl Default for Settings {
             cache_limit_mb: 2048,
             proxy: String::new(),
             close_to_tray: true,
+            discord: false,
             look_for_updates: true,
             theme: String::new(),
             floating: None,
@@ -196,7 +199,7 @@ mod tests {
         let s: Settings = read_json(&p);
         assert_eq!((&*s.proxy, s.cache_limit_mb, s.close_to_tray), ("x", 2048, true));
         let s: Settings = read_json(&d.path().join("absent.json"));
-        assert!(s.close_to_tray);
+        assert!(s.close_to_tray && !s.discord);
         assert!(!d.path().join("absent.json.bad").exists());
     }
 
