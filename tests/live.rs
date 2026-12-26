@@ -13,6 +13,7 @@ use nadavoria::{
     model::{CardKind, Filter, Item, Track},
     net::{Http, Origins},
     resolver::{Resolved, Resolver},
+    romaji::Reader,
     shop,
 };
 
@@ -124,4 +125,37 @@ fn the_shop_answers() {
     let o = offers.iter().find(|o| o.id == "papercut-light").unwrap();
     let d = tempfile::tempdir().unwrap();
     assert_eq!(shop::fetch(&http, d.path(), o, |_| ()).unwrap().id, o.id);
+}
+
+#[test]
+fn japanese_is_read() {
+    let Some(_) = live() else { return };
+    let (d, http) = (tempfile::tempdir().unwrap(), Http::new(None).unwrap());
+    let r = Reader::open(&http, &d.path().join("dictionary")).unwrap();
+    for (line, want) in [
+        ("君の名前は、東京で baby!", "kimi no namae wa, toukyou de baby!"),
+        ("スーパーマーケットへ行きましょう！", "suupaamaaketto e ikimashou!"),
+        ("今夜、二人っきりで", "kon'ya, futarikkiri de"),
+        ("喜びを分け合って", "yorokobi o wakeatte"),
+        ("水を飲んだ", "mizu o nonda"),
+        ("一人で 二人称", "hitori de nininshou"),
+        ("Whatever you say 君を思う", "Whatever you say kimi o omou"),
+        ("ほら say \"no\" ba-ba-baby (oh-oh)", "hora say \"no\" ba-ba-baby (oh-oh)"),
+        ("don't 泣かないで I'm here", "don't nakanaide I'm here"),
+        ("100年 ＬＯＶＥ", "100nen LOVE"),
+        ("babyは「Love」を", "baby wa \"Love\" o"),
+        ("only words", ""),
+    ] {
+        assert_eq!(r.read(line), want);
+    }
+    // As a power cut may leave it.
+    drop(r);
+    let dir = d.path().join("dictionary");
+    for file in ["matrix.mtx", "dict.vals"] {
+        drop(Reader::open(&http, &dir).unwrap());
+        let long = std::fs::metadata(dir.join(file)).unwrap().len();
+        std::fs::write(dir.join(file), vec![0; long as usize]).unwrap();
+        assert!(Reader::open(&http, &dir).is_err(), "{file}");
+        assert!(!dir.exists(), "the next try gets it anew");
+    }
 }

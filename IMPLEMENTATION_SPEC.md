@@ -328,6 +328,10 @@ and with 6 s for each request to 1 and 3-5. 401 (not in its cache), 404 and 429 
   `LADDER` before selling the app or publishing it without its source.
 - Never send a cookie to a lyrics host, and never call Unison's write endpoints.
 - `nadavoria --lyrics <artist and song>` prints what is found.
+- Romaji (`src/romaji.rs`): `lindera` splits a line into words, and its IPADIC dictionary knows how they are read. It is
+  fetched at the first use from `github.com/lindera/lindera/releases/download/v7.4.3/lindera-ipadic-7.4.3.zip`
+  (10,519,913 bytes, SHA-256 checked) to `%LOCALAPPDATA%\Nadavoria\ipadic-7.4.3`. The crate, the address with size and
+  hash, and the folder's name change versions together.
 
 ---
 

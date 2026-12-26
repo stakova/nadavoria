@@ -21,6 +21,7 @@ sha1_smol = "1"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 webview2-com = "0.39"
+lindera = { version = "7.4.3", default-features = false, features = ["mmap"] }
 # These three are in the app already, for the window.
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 svgtypes = "0.16"

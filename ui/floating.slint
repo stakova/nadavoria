@@ -189,7 +189,9 @@ export component Floating inherits Window {
                 for i in root.sings ? words.room : 0: line := Sung {
                     property <int> of: max(root.at, 0) - words.before + i;
                     property <bool> on: self.of == root.at || !root.synced;
-                    property <string> says: self.of >= 0 && self.of < root.lines.length ? root.lines[self.of].text : "";
+                    property <WordLine> sung: self.of >= 0 && self.of < root.lines.length ? root.lines[self.of] : { at: 0, text: "", roman: "" };
+                    // There may be room for one line only, so it is the one that can be read.
+                    property <string> says: self.sung.roman == "" ? self.sung.text : self.sung.roman;
                     words: self.of < 0 || self.of >= root.lines.length ? " " : self.says == "" ? "♪" : self.says;
                     ink: self.on ? Theme.text : Theme.dim;
                     opacity: (self.on ? 1 : 0.55) * (0.3 + 0.7 * root.arrived)

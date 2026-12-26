@@ -212,12 +212,22 @@ export component Content inherits Rectangle {
         y: root.lyrics-y - self.preferred-height - 8px;
         visible: Page.nav == Nav.now-playing;
     }
-    if Page.nav == Nav.now-playing && Words.synced && Words.note == "": Timing {
+    if Page.nav == Nav.now-playing && Words.note == "": HorizontalLayout {
         x: root.width - self.width - root.margin;
         y: sides.y + (sides.preferred-height - self.height) / 2;
         width: self.preferred-width;
         height: self.preferred-height;
+        spacing: 8px;
         opacity: root.enter;
+        if Words.japanese: VerticalLayout {
+            alignment: center;
+            Chip {
+                text: Words.romaji-loads ? "Loading…" : "Romaji";
+                on: Words.romaji;
+                clicked => { if (!Words.romaji-loads) { Backend.set-romaji(!Words.romaji); } }
+            }
+        }
+        if Words.synced: Timing { }
     }
 
     if Page.nav == Nav.settings: SettingsView {

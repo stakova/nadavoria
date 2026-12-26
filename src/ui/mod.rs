@@ -9,6 +9,7 @@ pub mod views;
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
     sync::{
         Arc, Mutex,
@@ -37,6 +38,7 @@ use crate::{
     player::{Player, Snapshot},
     queue::Repeat,
     resolver::Resolver,
+    romaji::{self, Reader},
     shop, signin,
     store::{Paths, Settings, usable_folder, write_json},
     theme::{self, Theme},
@@ -247,6 +249,8 @@ struct Ui {
     /// The lyrics that show, as they are sung.
     parts: RefCell<Vec<Part>>,
     beat: Timer,
+    /// For Japanese lyrics, once somebody wanted that. A thread that fetches its dictionary keeps the others waiting.
+    reader: Arc<Mutex<Option<Reader>>>,
     /// The position that the player told last, and when.
     told: Cell<(f64, Instant)>,
     /// How large the lyrics' background is, in pixels, and what it was made of last.
@@ -434,6 +438,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         words_of: RefCell::default(),
         parts: RefCell::default(),
         beat: Timer::default(),
+        reader: Arc::default(),
         told: Cell::new((0.0, Instant::now())),
         misty: Cell::default(),
         mist_of: RefCell::default(),
@@ -736,6 +741,10 @@ impl Ui {
             }
         });
         on!(on_shift_lyrics, |ui, by| ui.shift_lyrics((by * 1000.0).round() as i32));
+        on!(on_set_romaji, |ui, on| {
+            ui.change(|s| s.romaji = on);
+            ui.romanize();
+        });
         on!(on_dismiss, |ui| ui.app.player.dismiss());
         on!(on_sign_in, |ui| {
             let data = ui.app.paths.data.clone();
@@ -2037,7 +2046,8 @@ impl Ui {
         let synced = l.filter(|l| l.synced);
         let length = (Now::get(&self.window).get_duration() * 1000.0) as u32;
         let parts = synced.map_or(vec![], |l| lyrics::stage(&l.lines, length));
-        let part = |p: &Part| WordLine { at: p.at_ms as f32 / 1000.0, text: p.text.as_str().into() };
+        let part =
+            |p: &Part| WordLine { at: p.at_ms as f32 / 1000.0, text: p.text.as_str().into(), ..WordLine::default() };
         let line = |l: &lyrics::Line| WordLine { text: l.text.as_str().into(), ..WordLine::default() };
         let lines: Vec<WordLine> = match l {
             Some(l) if !l.synced => l.lines.iter().map(line).collect(),
@@ -2055,8 +2065,49 @@ impl Ui {
         w.set_note(if l.is_some() { "" } else { note }.into());
         w.set_can_retry(retry);
         w.set_shift(self.shift_ms() as f32 / 1000.0);
+        self.romanize();
         self.float_words();
         self.keep_beat(&self.app.player.snapshot());
+    }
+
+    /// Has the lyrics that show read in Latin letters if they are Japanese, or takes that away.
+    fn romanize(self: &Rc<Self>) {
+        let w = Words::get(&self.window);
+        let texts: Vec<String> = w.get_lines().iter().map(|l| l.text.into()).collect();
+        let japanese = romaji::is_japanese(texts.iter().map(String::as_str));
+        let on = self.app.settings.lock().unwrap().romaji;
+        w.set_japanese(japanese);
+        w.set_romaji(on);
+        if !(japanese && on) {
+            return put_romaji(&w.get_lines(), &HashMap::new());
+        }
+        w.set_romaji_loads(!self.app.paths.dictionary().is_dir());
+        let (app, reader, id) = (self.app.clone(), self.reader.clone(), self.words_of.borrow().clone());
+        let read = move || -> Result<HashMap<String, String>> {
+            let mut reader = reader.lock().unwrap();
+            if reader.is_none() {
+                *reader = Some(Reader::open(&app.http, &app.paths.dictionary())?);
+            }
+            let read = |t: String| reader.as_ref().map(|r| (t.clone(), r.read(&t)));
+            Ok(texts.into_iter().filter_map(read).collect())
+        };
+        spawn(read, move |ui, r| {
+            let w = Words::get(&ui.window);
+            w.set_romaji_loads(false);
+            match r {
+                Ok(read) => {
+                    if *ui.words_of.borrow() == id && w.get_romaji() {
+                        put_romaji(&w.get_lines(), &read);
+                    }
+                }
+                Err(e) => {
+                    log::line(&format!("no Japanese dictionary: {e:?}"));
+                    ui.app.player.say(&format!("The Japanese dictionary could not be loaded. {e}"));
+                    ui.change(|s| s.romaji = false);
+                    ui.romanize();
+                }
+            }
+        });
     }
 
     /// By how much the lyrics that show come later than written.
@@ -2680,9 +2731,32 @@ impl Ui {
     }
 }
 
+/// Gives each line what was read for its text. The rows stay, so nothing glides in anew.
+fn put_romaji(rows: &impl Model<Data = WordLine>, read: &HashMap<String, String>) {
+    for (i, mut row) in rows.iter().enumerate() {
+        let roman = read.get(row.text.as_str()).map_or("", String::as_str);
+        if row.roman != roman {
+            row.roman = roman.into();
+            rows.set_row_data(i, row);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn romaji_goes_only_to_the_lines_it_was_read_from() {
+        let row = |t: &str| WordLine { text: t.into(), ..WordLine::default() };
+        let rows = VecModel::from(vec![row("空"), row(""), row("海")]);
+        let read = |t: &str| (t.to_string(), t.to_uppercase() + "!");
+        put_romaji(&rows, &HashMap::from([read("空"), read("山")]));
+        let roman = |i| rows.row_data(i).unwrap().roman;
+        assert_eq!([roman(0), roman(1), roman(2)], ["空!", "", ""]);
+        put_romaji(&rows, &HashMap::new());
+        assert_eq!(roman(0), "", "switched off");
+    }
 
     #[test]
     fn a_fetched_theme_goes_on_unless_another_was_chosen() {

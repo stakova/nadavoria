@@ -17,6 +17,7 @@ use nadavoria::{
     pack,
     player::Player,
     resolver::Resolver,
+    romaji::{self, Reader},
     selftest, signin,
     store::{Paths, Settings, read_json},
     ui::{self, App, scene, shell},
@@ -69,8 +70,13 @@ fn lyrics(song: &str) -> bool {
         println!("{} - {} ({} s, {})", t.artist, t.title, t.duration_s, t.video_id);
         let Some(l) = lyrics::fetch(&yt, t)? else { return Ok(false) };
         println!("{}, timed: {}, by: {}", l.source, l.synced, l.by.map_or("-".into(), |c| c.name));
+        let japanese = romaji::is_japanese(l.lines.iter().map(|l| &*l.text));
+        let reader = japanese.then(|| Reader::open(&yt.http, &Paths::from_env().dictionary())).transpose()?;
         for l in l.lines {
             println!("{:>8} {}", l.at_ms, l.text);
+            if let Some(read) = reader.as_ref().map(|r| r.read(&l.text)).filter(|r| !r.is_empty()) {
+                println!("{:9}{read}", "");
+            }
         }
         Ok(true)
     };
