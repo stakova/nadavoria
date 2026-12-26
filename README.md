@@ -9,15 +9,22 @@
 
 One 14.1 MB program with no browser inside, no background service and no open port.
 
+<a href="https://github.com/stakova/nadavoria/releases/latest/download/nadavoria-setup.exe"><img src="docs/buttons/installer.svg" alt="Download the installer for Windows" width="280"></a>
+&nbsp;
+<a href="https://github.com/stakova/nadavoria/releases/latest/download/nadavoria.exe"><img src="docs/buttons/portable.svg" alt="Download the portable version for Windows" width="280"></a>
+
+<sub>Always the newest version, for 64-bit Windows 11. Not sure which? Take the installer. ·
+[What's new](https://github.com/stakova/nadavoria/releases/latest)</sub>
+
 ![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-34203C)
 ![Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-34203C?logo=rust)
 [![Licence: GPL-3.0](https://img.shields.io/badge/Licence-GPL--3.0-34203C)](LICENSE)
 [![UI: Slint](https://img.shields.io/badge/UI-Slint-34203C)](https://slint.dev)
 
-[**Download**](https://github.com/stakova/nadavoria/releases/latest) ·
 [Features](#features) ·
-[Shortcuts](#keyboard-shortcuts) ·
+[Install](#install) ·
 [Themes](#themes) ·
+[Shortcuts](#keyboard-shortcuts) ·
 [Privacy](#privacy) ·
 [Build](#build-from-source) ·
 [Contributing](CONTRIBUTING.md)
@@ -46,87 +53,46 @@ One 14.1 MB program with no browser inside, no background service and no open po
   </tr>
   <tr>
     <td align="center">Now playing and the queue</td>
-    <td align="center">Batik Tulis, one of the [themes](#themes)</td>
+    <td align="center">Batik Tulis, one of the <a href="#themes">themes</a></td>
   </tr>
 </table>
 
-## Performance
-
-Version 0.2.0 on Windows 11 with a Ryzen 5 8645HS, measured on 2026-12-26 with [`scripts/measure.ps1`](scripts/measure.ps1):
-
-| | |
-|---|---|
-| Start to window | 47 to 114 ms |
-| Memory, just started | 16 MB |
-| Memory, playing | 19 MB |
-| CPU, playing in the tray | 0.9 % of one core |
-| CPU, playing with the window open | 1.4 % of one core |
-
-What a [theme](#themes) needs while a song plays with the window open, at 1344 × 892 pixels and 125 % scaling:
-
-| | CPU, of one core | Memory |
-|---|---|---|
-| Nadavoria, the default | 1.2 % | 19 to 21 MB |
-| Firefly Hollow | 1.5 % | 19 to 20 MB |
-| Light themes | 1.3 to 1.7 % | 20 to 28 MB |
-| Heavy themes | 4.2 to 7.5 %, for moments up to 8.8 % | 27 to 41 MB |
-
-These are averages of songs at five places, counted in processor cycles, which is finer than the figures above.
-
-Memory is the private working set of the app's single process. It grows as you browse.
-
 ## Install
 
-Download one of these from the [latest release](https://github.com/stakova/nadavoria/releases/latest):
+| | [Installer](https://github.com/stakova/nadavoria/releases/latest/download/nadavoria-setup.exe) | [Portable](https://github.com/stakova/nadavoria/releases/latest/download/nadavoria.exe) |
+|---|---|---|
+| File | `nadavoria-setup.exe` | `nadavoria.exe` |
+| To start | Run it and follow the steps | Put it in any folder and run it |
+| In Windows search and the Start menu | Yes | No |
+| Administrator rights | Not needed | Not needed |
+| Updates itself | Yes | Yes |
 
-- **`nadavoria-setup.exe`** installs Nadavoria for you alone, without administrator rights. You then find it in
-  Windows search and the Start menu. The setup asks where to install; any folder of your own will do. Settings stay in
-  `%APPDATA%\Nadavoria` wherever that is, and music has its own folder under **Settings → Advanced**.
-- **`nadavoria.exe`** is the program by itself. Put it in any folder and run it.
+Both keep your settings in `%APPDATA%\Nadavoria`, so you can change from one to the other.
 
-From version 0.1.5 on, Nadavoria offers updates itself. You can also look for one under **Settings → About**. To update by
-hand, quit Nadavoria from its tray icon and run the new setup, or replace the file.
+> [!NOTE]
+> The files are not signed, so Windows SmartScreen may warn you the first time. To go on, choose **More info**, then
+> **Run anyway**. Each release lists the SHA-256 of both files; compare it with
+> `Get-FileHash nadavoria-setup.exe` in PowerShell.
 
-Neither is signed, so SmartScreen may warn you the first time. Each release lists their SHA-256; compare it with:
-
-```powershell
-Get-FileHash nadavoria-setup.exe
-```
+<details>
+<summary>Requirements, updating and removing</summary>
 
 **Requirements:** 64-bit Windows 11. Windows 10 is untested.
+
+**Folders:** The setup asks where to install; any folder of your own will do. Music has its own folder under
+**Settings → Advanced**.
+
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) helps with tracks that YouTube's player API refuses. The setup, or
 else the app itself, downloads it (about 24 MB) from its GitHub releases and puts it beside `nadavoria.exe`. The app looks
 for a newer one every week. If you have yt-dlp on the `PATH`, that one is used and nothing is downloaded; keep it up to date.
 
-To remove Nadavoria, quit it from the tray and uninstall it in Windows' Settings, or delete `nadavoria.exe` and
+**Updating:** From version 0.1.5 on, Nadavoria offers updates itself. You can also look for one under
+**Settings → About**. To update by hand, quit Nadavoria from its tray icon and run the new setup, or replace the file.
+
+**Removing:** Quit Nadavoria from the tray and uninstall it in Windows' Settings, or delete `nadavoria.exe` and
 `nadavoria-yt-dlp.exe`. Your music, settings and sign-in stay until you delete the folders under [Files](#files).
 
-## Keyboard shortcuts
-
-| Key | Action |
-|---|---|
-| <kbd>Space</kbd> | Play or pause |
-| <kbd>←</kbd> <kbd>→</kbd> | Back or forward 5 seconds |
-| <kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Previous or next track |
-| <kbd>↑</kbd> <kbd>↓</kbd> | Volume |
-| <kbd>M</kbd> | Mute |
-| <kbd>S</kbd> / <kbd>R</kbd> | Shuffle / repeat |
-| <kbd>L</kbd> | Lyrics |
-| <kbd>F</kbd> | Floating lyrics |
-| <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
-| <kbd>Esc</kbd> | Back |
-
-Closing the window keeps the music playing in the tray. You can change that in Settings.
-
-## Lyrics
-
-Lyrics come from [Unison](https://unison.betterlyrics.org), Better Lyrics, [LRCLIB](https://lrclib.net) and
-YouTube, whichever has the best timing for the track.
-
-- **Timing:** if the words are early or late, − and + above them move them by a tenth of a second. The change is
-  remembered for each song, and a click on the number undoes it.
-- **Floating window:** drag it to move it and drag its edges to resize it. At its lowest it shows only the line being
-  sung. Games in exclusive full screen cover it, so set them to borderless or windowed.
+</details>
 
 ## Themes
 
@@ -192,6 +158,9 @@ The heavy ones need a window at least 930 pixels wide at 100 % scaling; a smalle
   </tr>
 </table>
 
+<details>
+<summary>Make your own theme</summary>
+
 **New theme** writes a file with every setting and opens it in Notepad; the window
 changes as soon as you save. A theme can also hold only what it changes:
 
@@ -202,8 +171,7 @@ changes as soon as you save. A theme can also hold only what it changes:
 Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's, put it there. Themes from
 **More themes** are `.theme` files in the folder `installed` beside them.
 
-<details>
-<summary>All theme settings</summary>
+**All settings:**
 
 | Setting | What it changes |
 |---|---|
@@ -225,6 +193,63 @@ Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation ef
 travel.
 
 </details>
+
+## Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| <kbd>Space</kbd> | Play or pause |
+| <kbd>←</kbd> <kbd>→</kbd> | Back or forward 5 seconds |
+| <kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Previous or next track |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Volume |
+| <kbd>M</kbd> | Mute |
+| <kbd>S</kbd> / <kbd>R</kbd> | Shuffle / repeat |
+| <kbd>L</kbd> | Lyrics |
+| <kbd>F</kbd> | Floating lyrics |
+| <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
+| <kbd>Esc</kbd> | Back |
+
+Closing the window keeps the music playing in the tray. You can change that in Settings.
+
+## Lyrics
+
+Lyrics come from [Unison](https://unison.betterlyrics.org), Better Lyrics, [LRCLIB](https://lrclib.net) and
+YouTube, whichever has the best timing for the track.
+
+- **Timing:** if the words are early or late, − and + above them move them by a tenth of a second. The change is
+  remembered for each song, and a click on the number undoes it.
+- **Floating window:** drag it to move it and drag its edges to resize it. At its lowest it shows only the line being
+  sung. Games in exclusive full screen cover it, so set them to borderless or windowed.
+
+## Performance
+
+Version 0.2.0 on Windows 11 with a Ryzen 5 8645HS, measured on 2026-12-26 with [`scripts/measure.ps1`](scripts/measure.ps1):
+
+| | |
+|---|---|
+| Start to window | 47 to 114 ms |
+| Memory, just started | 16 MB |
+| Memory, playing | 19 MB |
+| CPU, playing in the tray | 0.9 % of one core |
+| CPU, playing with the window open | 1.4 % of one core |
+
+<details>
+<summary>What each kind of theme needs</summary>
+
+What a [theme](#themes) needs while a song plays with the window open, at 1344 × 892 pixels and 125 % scaling:
+
+| | CPU, of one core | Memory |
+|---|---|---|
+| Nadavoria, the default | 1.2 % | 19 to 21 MB |
+| Firefly Hollow | 1.5 % | 19 to 20 MB |
+| Light themes | 1.3 to 1.7 % | 20 to 28 MB |
+| Heavy themes | 4.2 to 7.5 %, for moments up to 8.8 % | 27 to 41 MB |
+
+These are averages of songs at five places, counted in processor cycles, which is finer than the figures above.
+
+</details>
+
+Memory is the private working set of the app's single process. It grows as you browse.
 
 ## Privacy
 
