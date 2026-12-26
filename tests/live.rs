@@ -13,6 +13,7 @@ use nadavoria::{
     model::{CardKind, Filter, Item, Track},
     net::{Http, Origins},
     resolver::{Resolved, Resolver},
+    romaji::Reader,
     shop,
 };
 
@@ -124,4 +125,22 @@ fn the_shop_answers() {
     let o = offers.iter().find(|o| o.id == "papercut-light").unwrap();
     let d = tempfile::tempdir().unwrap();
     assert_eq!(shop::fetch(&http, d.path(), o, |_| ()).unwrap().id, o.id);
+}
+
+#[test]
+fn japanese_is_read() {
+    let Some(_) = live() else { return };
+    let (d, http) = (tempfile::tempdir().unwrap(), Http::new(None).unwrap());
+    let r = Reader::open(&http, &d.path().join("dictionary")).unwrap();
+    for (line, want) in [
+        ("君の名前は、東京で baby!", "kimi no namae wa, toukyou de baby!"),
+        ("スーパーマーケットへ行きましょう！", "suupaamaaketto e ikimashou!"),
+        ("今夜、二人っきりで", "kon'ya, futarikkiri de"),
+        ("喜びを分け合って", "yorokobi o wakeatte"),
+        ("水を飲んだ", "mizu o nonda"),
+        ("一人で 二人称", "hitori de nininshou"),
+        ("only words", ""),
+    ] {
+        assert_eq!(r.read(line), want);
+    }
 }

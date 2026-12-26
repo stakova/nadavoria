@@ -43,6 +43,11 @@ impl Paths {
         self.data.join("settings.json")
     }
 
+    /// The readings of Japanese words, of the version that `romaji` can open.
+    pub fn dictionary(&self) -> PathBuf {
+        self.cache.with_file_name("ipadic-7.4.3")
+    }
+
     pub fn themes(&self) -> PathBuf {
         self.data.join("themes")
     }
