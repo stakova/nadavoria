@@ -6,11 +6,13 @@
   #define Setup "nadavoria-test-setup"
   ; Beside the setup: a test leaves the user's desktop alone.
   #define Desktop "{src}\desktop"
+  #define YtDlp "{param:ytdlp}"
 #else
   #define Name "Nadavoria"
   #define Id "{{6E0B7C53-3F0B-4C8E-9C1C-6C1B8B0C6B1A}"
   #define Setup "nadavoria-setup"
   #define Desktop "{userdesktop}"
+  #define YtDlp "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
 #endif
 [Setup]
 ; Windows knows the installed app by this. Never change it, or an update installs beside the old one.
@@ -46,6 +48,12 @@ Name: desktopicon; Description: "Create a &desktop shortcut"; Flags: unchecked
 Source: "..\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+; Downloaded by PrepareToInstall. src/fallback.rs looks for it by this name.
+Source: "{tmp}\nadavoria-yt-dlp.exe"; DestDir: "{app}"; Flags: external ignoreversion skipifsourcedoesntexist
+
+[UninstallDelete]
+; One that was carried over from another folder is not in the uninstaller's list.
+Type: files; Name: "{app}\nadavoria-yt-dlp.exe"
 
 [Icons]
 ; This is what Windows search finds.
@@ -62,6 +70,7 @@ Filename: "{app}\nadavoria.exe"; Description: "Start Nadavoria"; Flags: nowait p
 var
   // Where the app is installed now, and its uninstaller; empty the first time.
   Previous, Uninstaller: String;
+  Download: TDownloadWizardPage;
 
 function Known(Value: String): String;
 begin
@@ -74,6 +83,28 @@ procedure InitializeWizard;
 begin
   Previous := Known('InstallLocation');
   Uninstaller := RemoveQuotes(Known('UninstallString'));
+  Download := CreateDownloadPage('Downloading yt-dlp', 'It finds songs that YouTube''s player refuses.', nil);
+end;
+
+// The newest yt-dlp, unless the user has their own. Nadavoria works without, so a failure does not stop the setup.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if FileSearch('yt-dlp.exe', GetEnv('PATH')) <> '' then
+    exit;
+  Download.Clear;
+  Download.Add(ExpandConstant('{#YtDlp}'), 'nadavoria-yt-dlp.exe', '');
+  Download.Show;
+  try
+    Download.Download;
+  except
+    Log('No yt-dlp: ' + GetExceptionMessage);
+    if not Download.AbortedByUser then
+      SuppressibleMsgBox('yt-dlp could not be downloaded. Nadavoria works without it, but a few songs may not play.'
+        + ' To try again later, run this setup again.', mbInformation, MB_OK, IDOK);
+  finally
+    Download.Hide;
+  end;
 end;
 
 // By short names, for a folder can be given by either; one that is not there yet has only its own.
@@ -173,5 +204,8 @@ begin
   DeleteFile(Old + 'nadavoria.old.exe');
   DeleteFile(Old + 'LICENSE');
   DeleteFile(Old + 'THIRD-PARTY-NOTICES.txt');
+  // Kept if none could be downloaded this time.
+  CopyFile(Old + 'nadavoria-yt-dlp.exe', ExpandConstant('{app}\nadavoria-yt-dlp.exe'), True);
+  DeleteFile(Old + 'nadavoria-yt-dlp.exe');
   RemoveDir(RemoveBackslashUnlessRoot(Old));
 end;

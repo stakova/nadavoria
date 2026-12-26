@@ -12,6 +12,10 @@ $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D2B9A1F4-7E55
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Nadavoria Test.lnk'
 $desktop = "$try\desktop\Nadavoria Test.lnk"
 $setup = "$try\nadavoria-test-setup.exe"
+# Nothing listens there, so most of the setups below go on without yt-dlp.
+$nowhere = 'http://127.0.0.1:9/yt-dlp.exe'
+$real = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
+$path = $env:PATH
 
 function Invoke-Quietly($program, $more) {
     $p = Start-Process $program "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $more" -PassThru
@@ -19,9 +23,9 @@ function Invoke-Quietly($program, $more) {
     if (-not $p.WaitForExit(60000)) { taskkill /T /F /PID $p.Id | Out-Null; throw "$program hangs." }
     $p.ExitCode
 }
-function Install($folder, $tasks) {
+function Install($folder, $tasks, $ytdlp = $nowhere) {
     $more = if ($folder) { "/DIR=`"$folder`" $tasks" }
-    $code = Invoke-Quietly $setup $more
+    $code = Invoke-Quietly $setup "$more /ytdlp=$ytdlp"
     if ($code) { throw "The setup failed with $code." }
 }
 function Uninstall {
@@ -52,14 +56,23 @@ try {
     # Without /DTest support this would be the real setup: never run that here.
     if (-not (Test-Path $setup)) { throw 'The installer does not know /DTest.' }
 
+    # The user's own yt-dlp would keep the setup from downloading one.
+    $env:PATH = "$env:SystemRoot\System32"
     Install "$try\a b"
     Assert-In "$try\a b"
+    Assert (-not (Test-Path "$try\a b\nadavoria-yt-dlp.exe")) 'yt-dlp came from nowhere'
 
-    Install
+    New-Item "$try\own" -ItemType Directory | Out-Null
+    Set-Content "$try\own\yt-dlp.exe" 'own'
+    $env:PATH += ";$try\own"
+    Install '' '' $real
     Assert-In "$try\a b"
+    Assert (-not (Test-Path "$try\a b\nadavoria-yt-dlp.exe")) 'yt-dlp was downloaded though the user has one'
+    $env:PATH = "$env:SystemRoot\System32"
 
-    Install "$try\c"
+    Install "$try\c" '' $real
     Assert-In "$try\c"
+    Assert ((& "$try\c\nadavoria-yt-dlp.exe" --version) -match '^\d{4}\.') 'yt-dlp was not installed'
     Assert (-not (Test-Path "$try\a b")) 'the old folder is still there'
     $to = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
     Assert ($to -eq "$try\c\nadavoria.exe") "the shortcut goes to $to"
@@ -69,6 +82,7 @@ try {
     'exe', 'dat' | ForEach-Object { Set-Content "$try\e\unins000.$_" 'another' }
     Install "$try\e" '/TASKS=desktopicon'
     Assert-In "$try\e"
+    Assert (Test-Path "$try\e\nadavoria-yt-dlp.exe") 'yt-dlp was lost in a move without a download'
     Assert (Test-Path $desktop) 'no shortcut on the desktop'
     Assert ((Get-ItemProperty $key).UninstallString -like '*unins001.exe"') 'our uninstaller has another name'
     Install "$try\c" '/TASKS='
@@ -116,8 +130,10 @@ try {
     Assert (-not (Test-Path $key)) 'the key is still there'
     Assert (-not (Test-Path $shortcut)) 'the shortcut is still there'
     Assert (-not (Test-Path "$try\d\nadavoria.exe")) 'the program is still there'
-    'All 12 checks passed.'
+    Assert (-not (Test-Path "$try\d\nadavoria-yt-dlp.exe")) 'yt-dlp is still there'
+    'All checks passed.'
 } finally {
+    $env:PATH = $path
     Uninstall
     if (Test-Path $try) { Remove-Item $try -Recurse -Force }
 }

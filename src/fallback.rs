@@ -38,10 +38,15 @@ fn on_path(program: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| p.is_file())
 }
 
+/// The setup puts yt-dlp beside the app, unless the user has one. Its name keeps it apart from other programs' copies.
+fn or_installed(own: Option<PathBuf>, app: &Path) -> Option<PathBuf> {
+    own.or_else(|| Some(app.join("nadavoria-yt-dlp.exe")).filter(|p| p.is_file()))
+}
+
 impl YtDlp {
-    /// The one on the PATH.
+    /// The one on the PATH, or else the one the setup brought.
     pub fn find(proxy: Option<&str>) -> Option<YtDlp> {
-        let exe = on_path("yt-dlp")?;
+        let exe = or_installed(on_path("yt-dlp"), std::env::current_exe().ok()?.parent()?)?;
         let runtimes = [("node", "node"), ("bun", "bun"), ("qjs", "quickjs")];
         Some(YtDlp {
             run: Box::new(move |args, budget| run(&exe, args, budget)),
@@ -175,6 +180,16 @@ mod tests {
         assert!(read(b"ERROR: no").is_err());
         let he = String::from_utf8_lossy(OMV).replacen("\"acodec\": \"opus\"", "\"acodec\": \"mp4a.40.5\"", 1);
         assert!(read(he.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn the_users_own_yt_dlp_comes_before_the_installed_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let installed = dir.path().join("nadavoria-yt-dlp.exe");
+        assert_eq!(or_installed(None, dir.path()), None);
+        std::fs::write(&installed, "").unwrap();
+        assert_eq!(or_installed(None, dir.path()), Some(installed));
+        assert_eq!(or_installed(Some("own.exe".into()), dir.path()), Some("own.exe".into()));
     }
 
     #[test]
