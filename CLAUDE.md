@@ -33,6 +33,8 @@ tests/live.rs             network suite, only with NADAVORIA_LIVE=1
 docs/superpowers/plans/   the implementation plan
 scripts/                  measure.ps1 (memory, CPU, size), install.ps1, notices.py (THIRD-PARTY-NOTICES.txt),
                           release.ps1 (the exe and installer/nadavoria.iss, into target/dist)
+.github/workflows/        ci.yml; release.yml: a pushed tag v<version> becomes a draft release with files built there, signed
+                          by SignPath once the variable SIGNPATH_ORGANIZATION_ID and secret SIGNPATH_API_TOKEN are set
 assets/pixel/             the art of Firefly Hollow and the pixel font, drawn by draw.py
 src/ui/pixel.rs           the stage of a pixel-art theme
 src/ui/scene.rs           paints a drawn theme: a scene (slow changes fade between two pictures, only what moves fast is

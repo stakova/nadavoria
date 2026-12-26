@@ -26,6 +26,7 @@ One 14.1 MB program with no browser inside, no background service and no open po
 [Themes](#themes) ·
 [Shortcuts](#keyboard-shortcuts) ·
 [Privacy](#privacy) ·
+[Code signing policy](#code-signing-policy) ·
 [Build](#build-from-source) ·
 [Contributing](CONTRIBUTING.md)
 
@@ -70,8 +71,8 @@ One 14.1 MB program with no browser inside, no background service and no open po
 Both keep your settings in `%APPDATA%\Nadavoria`, so you can change from one to the other.
 
 > [!NOTE]
-> The files are not signed, so Windows SmartScreen may warn you the first time. To go on, choose **More info**, then
-> **Run anyway**. Each release lists the SHA-256 of both files; compare it with
+> The files are [not signed yet](#code-signing-policy), so Windows SmartScreen may warn you the first time.
+> To go on, choose **More info**, then **Run anyway**. Each release lists the SHA-256 of both files; compare it with
 > `Get-FileHash nadavoria-setup.exe` in PowerShell.
 
 <details>
@@ -264,7 +265,13 @@ Nadavoria has no telemetry. It contacts:
   your profile until you pause or quit.
 - **GitHub**, when Nadavoria starts and once a day, to ask for the newest version. It receives nothing about you or your
   music. You can switch this off in Settings. It is also asked for the list of themes and their pictures when you open
-  Settings, and for a theme when you get one or the one you chose is missing.
+  Settings, and for a theme when you get one or the one you chose is missing. Unless you have your own yt-dlp, the setup
+  and the app get it there too, and look for a newer one every week.
+
+yt-dlp itself contacts YouTube, without your account, and only for tracks that YouTube's player refuses. The services have
+privacy policies of their own: [Google and YouTube](https://policies.google.com/privacy),
+[Discord](https://discord.com/privacy) and
+[GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
 **Signing in** opens Google's own page in a separate WebView2 window, so Nadavoria does not see your password. It keeps
 the resulting cookies as plain text in `session.json`.
@@ -280,6 +287,18 @@ the resulting cookies as plain text in `session.json`.
 | Music | `%LOCALAPPDATA%\Nadavoria\cache`, or a folder you choose in Settings |
 
 `NADA_DATA=<folder>` keeps everything in one folder, and `NADA_SESSION=<file>` moves only the session.
+
+## Code signing policy
+
+**Releases are not signed yet.** We plan to apply to SignPath Foundation, which signs open-source programs. If it accepts
+Nadavoria, this will apply: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
+
+- **What is signed:** `nadavoria.exe` and `nadavoria-setup.exe`, built by [GitHub Actions](.github/workflows/release.yml)
+  from the source in this repository. yt-dlp is another project's program and is not signed by us.
+- **Committer and reviewer:** [stakova](https://github.com/stakova), who reviews every pull request before it is merged.
+- **Approver:** [stakova](https://github.com/stakova), who approves the signing of each release by hand.
+- **Privacy policy:** see [Privacy](#privacy).
 
 ## Build from source
 
