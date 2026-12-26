@@ -22,7 +22,7 @@ use crate::{
 };
 
 const FORMAT: u32 = 1;
-const MAX_FILE: u64 = 4 << 20;
+pub(crate) const MAX_FILE: u64 = 4 << 20;
 const MAX_JSON: u64 = 16 << 20;
 /// So many lists and objects a file may have; the largest of ours has 13 600. An empty shape is three
 /// bytes there and most of a kilobyte here.
@@ -186,7 +186,7 @@ fn folder(themes: &Path) -> PathBuf {
     themes.join("installed")
 }
 
-fn file(themes: &Path, id: &str) -> Result<PathBuf> {
+pub(crate) fn file(themes: &Path, id: &str) -> Result<PathBuf> {
     if !is_id(id) {
         return refused("The theme has no proper name.");
     }
@@ -194,7 +194,7 @@ fn file(themes: &Path, id: &str) -> Result<PathBuf> {
 }
 
 /// A bigger file is read only so far that `cover` can tell.
-fn bytes(p: &Path) -> Result<Vec<u8>> {
+pub(crate) fn bytes(p: &Path) -> Result<Vec<u8>> {
     let mut all = vec![];
     fs::File::open(p)?.take(MAX_FILE + 1).read_to_end(&mut all)?;
     Ok(all)

@@ -13,6 +13,7 @@ use nadavoria::{
     model::{CardKind, Filter, Item, Track},
     net::{Http, Origins},
     resolver::{Resolved, Resolver},
+    shop,
 };
 
 fn live() -> Option<Arc<InnerTube>> {
@@ -103,4 +104,15 @@ fn yt_dlp_finds_what_the_player_api_does_not_give() {
     r.ytdlp = Some(ytdlp);
     let Resolved::File(s) = r.resolve("dQw4w9WgXcQ").unwrap() else { panic!("live?") };
     assert_eq!((s.client, r.range(&s, 0, 1023).unwrap().len()), ("yt-dlp", 1024));
+}
+
+#[test]
+fn the_shop_answers() {
+    let Some(_) = live() else { return };
+    let http = Http::new(None).unwrap();
+    let offers = shop::offers(&http).unwrap();
+    assert_eq!(offers.len(), 12);
+    let o = offers.iter().find(|o| o.id == "papercut-light").unwrap();
+    let d = tempfile::tempdir().unwrap();
+    assert_eq!(shop::fetch(&http, d.path(), o, |_| ()).unwrap().id, o.id);
 }

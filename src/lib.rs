@@ -18,6 +18,7 @@ pub mod player;
 pub mod queue;
 pub mod resolver;
 pub mod selftest;
+pub mod shop;
 pub mod signin;
 pub mod store;
 #[cfg(test)]

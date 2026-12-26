@@ -19,7 +19,7 @@ use crate::{
 
 /// By the repository's number: after a change of name, somebody else could take the old one.
 const LATEST: &str = "https://api.github.com/repositories/1510112410/releases/latest";
-const FILES: &str = "https://github.com/";
+pub(crate) const FILES: &str = "https://github.com/";
 const PROGRAM: &str = "nadavoria.exe";
 /// Where installer/nadavoria.iss has Windows list the app.
 const LISTED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B7C53-3F0B-4C8E-9C1C-6C1B8B0C6B1A}_is1";
@@ -34,10 +34,14 @@ pub struct Release {
     sha256: String,
 }
 
+/// All that GitHub is told when asked for a release.
+pub(crate) fn headers() -> [(&'static str, String); 2] {
+    [("User-Agent", "Nadavoria".into()), ("Accept", "application/vnd.github+json".into())]
+}
+
 /// The newest release, if it is newer than this program.
 pub fn newer(http: &Http) -> Result<Option<Release>> {
-    let headers = [("User-Agent", "Nadavoria".into()), ("Accept", "application/vnd.github+json".into())];
-    match http.get(LATEST, &headers, 1 << 20)? {
+    match http.get(LATEST, &headers(), 1 << 20)? {
         (200, body) => read(&body, env!("CARGO_PKG_VERSION")),
         (status, _) => Err(Error::Http(status)),
     }
@@ -119,7 +123,7 @@ pub fn tidy() {
     }
 }
 
-fn sha256(bytes: &[u8]) -> Result<String> {
+pub(crate) fn sha256(bytes: &[u8]) -> Result<String> {
     let mut hash = [0; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, bytes, &mut hash) };
     status.ok().map_err(|e| Error::Io(std::io::Error::other(e)))?;
