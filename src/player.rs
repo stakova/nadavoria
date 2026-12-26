@@ -682,8 +682,15 @@ mod tests {
     fn changing_the_queue_changes_what_follows() {
         let r = rig(SavedState::default(), false, |_| None);
         r.p.play_all(many("ab"), 0);
+        wait_for("sound", || r.playing(A));
+        // The card is 20 times too fast: it stands still until the bytes are there, or A would end first.
+        r.card.paused.store(true, Relaxed);
+        r.p.lock().heard = 10.0;
+        r.p.reorder(|_| ());
         wait_for("the next's bytes", || r.chunks(B) > 0);
         r.p.with_queue(|q| q.play_next(t('c')));
+        wait_for("the new next's bytes", || r.p.cache.has(C));
+        r.card.paused.store(false, Relaxed);
         wait_for("the new next", || r.playing(C));
         assert_eq!(r.card.rates.lock().unwrap().len(), 1);
         wait_for("then the other", || r.playing(B));
