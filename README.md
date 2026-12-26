@@ -7,7 +7,7 @@
 
 **A small, native YouTube Music player for Windows.**
 
-One 14.7 MB program with no browser inside, no background service and no open port.
+One 14.1 MB program with no browser inside, no background service and no open port.
 
 ![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-34203C)
 ![Rust 1.100.1](https://img.shields.io/badge/Rust-1.100.1-34203C?logo=rust)
@@ -44,24 +44,32 @@ One 14.7 MB program with no browser inside, no background service and no open po
   </tr>
   <tr>
     <td align="center">Now playing and the queue</td>
-    <td align="center">Batik Tulis, one of eight [themes](#themes)</td>
+    <td align="center">Batik Tulis, one of the [themes](#themes)</td>
   </tr>
 </table>
 
 ## Performance
 
-Version 0.1.0 on Windows 11, measured on 2026-12-25 with [`scripts/measure.ps1`](scripts/measure.ps1):
+Version 0.2.0 on Windows 11 with a Ryzen 5 8645HS, measured on 2026-12-26 with [`scripts/measure.ps1`](scripts/measure.ps1):
 
 | | |
 |---|---|
-| Start to window | 97 ms |
-| Memory, just started | 14.9 MB |
-| Memory, playing | 19.7 MB |
-| CPU, playing in the tray | 1.0 % of one core |
-| CPU, playing with the window open | 1.5 % of one core |
+| Start to window | 47 to 114 ms |
+| Memory, just started | 16 MB |
+| Memory, playing | 19 MB |
+| CPU, playing in the tray | 0.9 % of one core |
+| CPU, playing with the window open | 1.4 % of one core |
 
-The themes with a picture that grows with the song need more, for it moves all the time: 31 to 49 MB and 3 to 8 % of
-one core with the window open.
+What a [theme](#themes) needs while a song plays with the window open, at 1344 × 892 pixels and 125 % scaling:
+
+| | CPU, of one core | Memory |
+|---|---|---|
+| Nadavoria, the default | 1.2 % | 19 to 21 MB |
+| Firefly Hollow | 1.5 % | 19 to 20 MB |
+| Light themes | 1.3 to 1.7 % | 20 to 28 MB |
+| Heavy themes | 4.2 to 7.5 %, for moments up to 8.8 % | 27 to 41 MB |
+
+These are averages of songs at five places, counted in processor cycles, which is finer than the figures above.
 
 Memory is the private working set of the app's single process. It grows as you browse.
 
@@ -71,7 +79,7 @@ Download one of these from the [latest release](https://github.com/stakova/nadav
 
 - **`nadavoria-setup.exe`** installs Nadavoria for you alone, without administrator rights. You then find it in
   Windows search and the Start menu. The setup asks where to install; any folder of your own will do. Settings stay in
-  `%APPDATA%\Nadavoria` wherever that is, and music has its own folder under **Settings → Storage**.
+  `%APPDATA%\Nadavoria` wherever that is, and music has its own folder under **Settings → Advanced**.
 - **`nadavoria.exe`** is the program by itself. Put it in any folder and run it.
 
 From version 0.1.5 on, Nadavoria offers updates itself. You can also look for one under **Settings → About**. To update by
@@ -119,22 +127,32 @@ YouTube, whichever has the best timing for the track.
 
 ## Themes
 
-Choose one in **Settings → Theme**. Eight come with the app besides the built-in look. In three, somebody goes along
-with the song and rests while it is paused:
+Choose one in **Settings → Theme**. Two looks come with the app: **Nadavoria**, in the colour of the cover, and
+**Firefly Hollow**, a pixel-art forest at night with a sprout that goes along with the song.
 
-- **Firefly Hollow:** a pixel-art forest at night, with a sprout.
+Twelve more are under **More themes** on the same page, each with a picture, its size, and whether it is light or heavy.
+**Get** downloads one and puts it on; **Remove** deletes it. They come from
+[nadavoria-themes](https://github.com/stakova/nadavoria-themes), where you can see them all.
+
+**Light** themes:
+
+- **Batik Tulis Light, Papercut Light, Blueprint Light, Night Atlas Light, Terrarium Light:** the player, the page and the
+  floating lyrics in the style of the heavy theme. Nothing moves but the progress line.
 - **Last Train:** a pixel-art night journey along a bay. The city goes by while the train runs to the next station.
-- **Wayang:** a Javanese shadow play on lamp-lit cloth, with a puppet on its way to the gunungan. A light theme.
+- **Wayang:** a Javanese shadow play on lamp-lit cloth, with a puppet on its way to the gunungan.
 
-In the other five, a picture beside your music grows with the song, and is finished when the song is:
+In the **heavy** ones, a picture beside your music grows with the song, and is finished when the song is:
 
-- **Batik Tulis:** a cloth is waxed, then dyed indigo and brown. A light theme.
-- **Papercut:** a bay of layered paper goes from morning to a night of hanging stars. A light theme.
+- **Batik Tulis:** a cloth is waxed, then dyed indigo and brown.
+- **Papercut:** a bay of layered paper goes from morning to a night of hanging stars.
 - **Blueprint:** a gramophone is drafted line by line, down to its title block.
 - **Night Atlas:** stars join into constellations, and these into engraved figures.
-- **Terrarium:** ferns unroll in a jar. A light theme.
+- **Terrarium:** ferns unroll in a jar.
 
-They need a window at least 930 pixels wide at 100 % scaling; a smaller one leaves the picture out.
+If you update from 0.1.5 or older with one of these on, Nadavoria fetches it by itself. Without a network you see the
+default look, and it tries again at the next start.
+
+The heavy ones need a window at least 930 pixels wide at 100 % scaling; a smaller one leaves the picture out.
 
 <table>
   <tr>
@@ -178,7 +196,8 @@ changes as soon as you save. A theme can also hold only what it changes:
 { "accent": "#ffb454", "corner_radius": 4 }
 ```
 
-Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's, put it there.
+Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's, put it there. Themes from
+**More themes** are `.theme` files in the folder `installed` beside them.
 
 <details>
 <summary>All theme settings</summary>
@@ -196,7 +215,7 @@ Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's
 | `row_height`, `card_size`, `sidebar_width` | From a `sidebar_width` of 150, names stand beside the icons |
 | `lyrics_blur` | How soft the lyrics are that are not sung now, 0 to 2 |
 | `pixel_art` | `true` for a scene, blocky edges and somebody who goes along with the song, in your colours; `Nadavoria Pixel` is a font for it |
-| `scene` | Which picture. With `pixel_art`: `forest`, `train` or `wayang`. Without: `batik`, `papercut`, `blueprint`, `atlas` or `terrarium`, in colours of their own; choose yours to match |
+| `scene` | Whose pictures: `forest`, or the id of a theme you got under **More themes**, which is its file's name without `.theme`, such as `wayang` or `batik-light`. `pixel_art` must be `true` for `forest`, `train` and `wayang`, and `false` for the others, whose colours are their own; choose yours to match |
 | `motion` | 0 stops all movement, 2 takes twice as long |
 
 Colours are written `#rgb`, `#rrggbb` or `#rrggbbaa`. With Windows' animation effects off, things fade but do not
@@ -213,7 +232,8 @@ Nadavoria has no telemetry. It contacts:
 - **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
   artist, album and length. They never receive your cookies.
 - **GitHub**, when Nadavoria starts and once a day, to ask for the newest version. It receives nothing about you or your
-  music. You can switch this off in Settings.
+  music. You can switch this off in Settings. It is also asked for the list of themes and their pictures when you open
+  Settings, and for a theme when you get one or the one you chose is missing.
 
 **Signing in** opens Google's own page in a separate WebView2 window, so Nadavoria does not see your password. It keeps
 the resulting cookies as plain text in `session.json`.

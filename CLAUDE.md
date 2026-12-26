@@ -25,14 +25,17 @@ src/lyrics.rs             who is asked for lyrics, and in which order; lyrics/tt
 src/signin.rs             the sign-in window (WebView2), run as `nadavoria --sign-in`
 src/update.rs             asks GitHub for a newer release and swaps the running exe; releases need `nadavoria.exe` as asset
 src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the window
-TESTDATA/                 synthetic test fixtures and test tones (no real media URLs)
+src/pack.rs               a `.theme` file: reads, checks, lists, installs and removes it
+src/shop.rs               asks GitHub for the optional themes and fetches one
+TESTDATA/                 synthetic test fixtures and test tones (no real media URLs); themes/ holds built `.theme` files
 tests/live.rs             network suite, only with NADAVORIA_LIVE=1
 docs/superpowers/plans/   the implementation plan
 scripts/                  measure.ps1 (memory, CPU, size), install.ps1, notices.py (THIRD-PARTY-NOTICES.txt),
                           release.ps1 (the exe and installer/nadavoria.iss, into target/dist)
-assets/pixel/             the art and font of pixel-art themes, drawn by its scripts (draw.py, train.py, wayang.py)
-assets/scenes/            the scenes that change with the song: <name>.js draws, record.py records it into <name>.scene
-src/ui/scene.rs           paints a recorded scene: slow changes fade between two pictures, only what moves fast is painted each time
+assets/pixel/             the art of Firefly Hollow and the pixel font, drawn by draw.py
+src/ui/pixel.rs           the stage of a pixel-art theme
+src/ui/scene.rs           paints a drawn theme: a scene (slow changes fade between two pictures, only what moves fast is
+                          painted each time), or a light theme's still ground and floating window; refuses what takes too long
 assets/logo/              the logo; icons/ holds the app icon, icon-64.rgba is it as raw pixels
 core/server.py            working resolver + Range proxy + HTTP API (frozen reference)
 core/account.py           signed-in layer: cookie import, SAPISIDHASH, account index, history ping
@@ -52,6 +55,7 @@ NADAVORIA_LIVE=1 cargo test --test live         # against YouTube
 cargo run --release -- --selftest               # resolver matrix: run first when something breaks
 cargo run --release -- --lyrics Tulus Diri      # the lyrics it finds, and where
 cargo run --release                             # the app
+cargo run --release -- --check-theme <file>...  # what is wrong with a .theme file, or "fine"
 ```
 
 The Python reference:
@@ -73,6 +77,15 @@ fresh `Cookie` header from music.youtube.com into the UI (Sign in button) or `PO
 /api/auth/cookie`. The session file is `$NADA_SESSION` if set, else `core/data/session.json`;
 both are gitignored. Run with it set if the user keeps one outside the project, e.g.
 `NADA_SESSION="<folder outside the project>/session.json" python server.py 8760`.
+
+## Themes
+
+Two looks come with the app: Nadavoria and Firefly Hollow. All others are in the repository `nadavoria-themes`, with their
+sources, `tools/record.py` and `tools/build.py`. A theme is data, never code. To publish one: build all there with
+`python tools/build.py` (it runs `--check-theme` of the app in `NADAVORIA_EXE`), then make a release of that repository with
+all of `out/*.theme`, `out/*.jpg` and `out/index.json`. The app reads only its newest release, so each holds every theme.
+What a `.theme` file may hold is in `src/pack.rs` and `src/ui/scene.rs`; the rules of the drawings are in DESIGN.md. After a
+change to the painter, check all of `out/*.theme` again.
 
 ## Rules
 
