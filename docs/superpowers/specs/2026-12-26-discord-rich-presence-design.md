@@ -12,7 +12,7 @@ find the app, the cover carries its logo and there is a "Get Nadavoria" button; 
 stop clear it, as Discord documents no paused state. Quitting or switching it off clears it. Without Discord nothing
 happens; while a song plays the app looks for it every 15 seconds.
 
-**Setting:** Settings → Playback → "Show what I play on Discord", off by default, since others see it.
+**Setting:** Settings → Playback → "Discord Rich Presence", off by default, since others see it.
 
 **Approaches:** our own small client of Discord's named pipe (chosen: no dependency, one sleeping thread, nothing at all
 while it is off), or the crate `discord-rich-presence` (a dependency for little code).

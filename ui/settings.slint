@@ -302,8 +302,8 @@ export component SettingsView inherits Scroll {
                 clicked => { Backend.set-close-to-tray(!Prefs.close-to-tray); }
             }
             Switch {
-                text: "Show what I play on Discord";
-                note: "Others see the song on your profile while it plays. Needs the Discord app on this PC.";
+                text: "Discord Rich Presence";
+                note: "Shows the song you play on your Discord profile, where others see it. Needs the Discord app on this PC.";
                 on: Prefs.discord;
                 clicked => { Backend.set-discord(!Prefs.discord); }
             }

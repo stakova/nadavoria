@@ -234,7 +234,7 @@ Nadavoria has no telemetry. It contacts:
   you are signed in. While signed in, what you play is reported to your YouTube history.
 - **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
   artist, album and length. They never receive your cookies.
-- **Discord**, only if you switch on **Settings → Playback → Show what I play on Discord**. The Discord app on your PC
+- **Discord**, only if you switch on **Settings → Playback → Discord Rich Presence**. The Discord app on your PC
   receives the title, artist, album, times, and the public addresses of the cover and the song's page, and shows them on
   your profile until you pause or quit.
 - **GitHub**, when Nadavoria starts and once a day, to ask for the newest version. It receives nothing about you or your
