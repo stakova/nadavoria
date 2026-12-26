@@ -1,6 +1,6 @@
 //! Japanese lyrics in Latin letters: a dictionary says how the words are read.
 
-use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
+use std::{fs, io::Read, os::windows::process::CommandExt, path::Path, process::Command};
 
 use lindera::{dictionary::load_fs_dictionary, mode::Mode, segmenter::Segmenter};
 
@@ -25,6 +25,7 @@ const TABLE: &str = "ア a イ i ウ u エ e オ o カ ka キ ki ク ku ケ ke �
     ァ a ィ i ゥ u ェ e ォ o ャ ya ュ yu ョ yo ヮ wa ヵ ka ヶ ka";
 
 /// A word of a line, with what the dictionary says of it. Empty or `*` where it says nothing.
+#[derive(Clone, Copy)]
 struct Word<'a> {
     surface: &'a str,
     /// The part of speech, and which kind of it.
@@ -44,6 +45,42 @@ fn is_kana(c: char) -> bool {
 /// Whether a song is. Chinese lyrics have no kana, but for a の now and then.
 pub fn is_japanese<'a>(lines: impl Iterator<Item = &'a str>) -> bool {
     lines.filter(|l| l.chars().any(|c| is_kana(c) && c != 'の')).nth(1).is_some()
+}
+
+fn is_read(c: char) -> bool {
+    is_kana(c) || matches!(c, '一'..='龯' | '々')
+}
+
+/// The line cut at its spaces, and around what is not Japanese: the dictionary knows neither.
+fn pieces(line: &str) -> Vec<&str> {
+    let wide = |c: char| matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}');
+    let mut out = vec![];
+    for part in line.split_whitespace() {
+        if !out.is_empty() {
+            out.push(" ");
+        }
+        let (mut start, mut at) = (0, 0);
+        while at < part.len() {
+            at += part[at..].find(|c| !wide(c)).unwrap_or(part.len() - at);
+            let other = &part[at..];
+            let other = &other[..other.find(wide).unwrap_or(other.len())];
+            let end = at + other.len();
+            // Numbers and marks stay with the Japanese.
+            if other.contains(char::is_alphabetic) {
+                if at > start {
+                    at = end - other.trim_start_matches(['!', '?', ',', '.', '…', ')', '~']).len();
+                    out.push(&part[start..at]);
+                }
+                out.push(&part[at..end]);
+                start = end;
+            }
+            at = end;
+        }
+        if start < part.len() {
+            out.push(&part[start..]);
+        }
+    }
+    out
 }
 
 fn latin(kana: &str) -> String {
@@ -129,8 +166,8 @@ fn join(words: &[Word]) -> String {
                 }
             }
         }
-        let opens = w.surface.ends_with(['「', '『', '（', '(']);
         let mark = !w.surface.chars().any(char::is_alphanumeric);
+        let opens = w.surface.ends_with(['「', '『', '（', '(']) || mark && before.is_none();
         // 飲んだ, which is not the だ of 静かだ.
         let past = w.surface == "だ" && before.is_some_and(|b| b.pos == "動詞" && b.surface.ends_with('ん'));
         let ending = match (w.pos, w.kind) {
@@ -165,7 +202,12 @@ fn put(zip: &[u8], dir: &Path) -> Result<()> {
         if !done.status.success() {
             return Err(Error::Refused("The dictionary could not be unpacked".into()));
         }
-        Ok(fs::rename(new.join("lindera-ipadic"), dir)?)
+        let new = new.join("lindera-ipadic");
+        // Else a power cut can leave the folder in its place with empty files.
+        for f in fs::read_dir(&new)? {
+            fs::File::options().write(true).open(f?.path())?.sync_all()?;
+        }
+        Ok(fs::rename(new, dir)?)
     };
     let done = unpack();
     let _ = fs::remove_file(&packed);
@@ -189,17 +231,28 @@ impl Reader {
             };
             put(&update::fetch(http, &dictionary, |_| ())?, dir)?;
         }
-        let words = load_fs_dictionary(dir).map_err(|_| {
+        Self::load(dir).ok_or_else(|| {
             // The next try gets it anew.
             let _ = fs::remove_dir_all(dir);
-            Error::Parse("dictionary")
-        })?;
-        Ok(Reader(Segmenter::new(Mode::Normal, words, None)))
+            Error::Refused("Its files are damaged. Try again".into())
+        })
+    }
+
+    /// Nothing if the files are damaged, which lindera itself does not always see.
+    fn load(dir: &Path) -> Option<Reader> {
+        let mut head = [0; 2];
+        fs::File::open(dir.join("matrix.mtx")).ok()?.read_exact(&mut head).ok()?;
+        // With zeros here, lindera panics at the first line.
+        if head != [0xff; 2] {
+            return None;
+        }
+        let reader = Reader(Segmenter::new(Mode::Normal, load_fs_dictionary(dir).ok()?, None));
+        (reader.read("東京は雨") == "toukyou wa ame").then_some(reader)
     }
 
     /// The line in Latin letters, or nothing if there is no Japanese in it.
     pub fn read(&self, line: &str) -> String {
-        if !line.chars().any(|c| is_kana(c) || matches!(c, '一'..='龯' | '々')) {
+        if !line.contains(is_read) {
             return String::new();
         }
         // The dictionary reads these as numbers.
@@ -209,15 +262,23 @@ impl Reader {
             let kept = format!("{people}称");
             text = text.split(&kept).map(|t| t.replace(people, read)).collect::<Vec<_>>().join(&kept);
         }
-        let Ok(mut tokens) = self.0.segment(text.as_str().into()) else { return String::new() };
-        let details: Vec<Vec<String>> =
-            tokens.iter_mut().map(|t| t.details().into_iter().map(String::from).collect()).collect();
-        let words: Vec<Word> = tokens
+        let mut found: Vec<(String, Vec<String>)> = vec![];
+        for piece in pieces(&text) {
+            if !piece.contains(is_read) {
+                found.push((piece.into(), vec![]));
+                continue;
+            }
+            let Ok(tokens) = self.0.segment(piece.into()) else { return String::new() };
+            found.extend(tokens.into_iter().map(|mut t| {
+                let details = t.details().into_iter().map(String::from).collect();
+                (t.surface.into_owned(), details)
+            }));
+        }
+        let words: Vec<Word> = found
             .iter()
-            .zip(&details)
-            .map(|(t, d)| {
+            .map(|(surface, d)| {
                 let at = |i: usize| d.get(i).map_or("", String::as_str);
-                Word { surface: &t.surface, pos: at(0), kind: at(1), base: at(6), read: at(7), said: at(8) }
+                Word { surface, pos: at(0), kind: at(1), base: at(6), read: at(7), said: at(8) }
             })
             .collect();
         join(&words)
@@ -265,6 +326,28 @@ mod tests {
         ] {
             assert_eq!(latin(kana), want, "{kana}");
         }
+    }
+
+    #[test]
+    fn what_is_not_japanese_is_kept_whole() {
+        for (line, want) in [
+            ("say 君を", vec!["say", " ", "君を"]),
+            ("ba-ba-baby don't 空", vec!["ba-ba-baby", " ", "don't", " ", "空"]),
+            ("空でI’m \"free\"!海", vec!["空で", "I’m", " ", "\"free\"!", "海"]),
+            ("100年の　café", vec!["100年の", " ", "café"]),
+            (" 空... ", vec!["空..."]),
+            ("空!baby(海)", vec!["空!", "baby(", "海)"]),
+            ("", vec![]),
+        ] {
+            assert_eq!(pieces(line), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn a_mark_at_the_start_belongs_to_what_follows() {
+        let sky = w("空", "名詞", "一般", "空", "ソラ", "ソラ");
+        let mark = |m| w(m, "記号", "一般", "*", "*", "*");
+        assert_eq!(join(&[mark("\""), sky, mark("\""), mark(" "), mark("-"), mark(" "), sky]), "\"sora\" - sora");
     }
 
     /// surface, part of speech, its kind, base form, reading, how it is spoken

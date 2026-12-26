@@ -139,8 +139,23 @@ fn japanese_is_read() {
         ("喜びを分け合って", "yorokobi o wakeatte"),
         ("水を飲んだ", "mizu o nonda"),
         ("一人で 二人称", "hitori de nininshou"),
+        ("Whatever you say 君を思う", "Whatever you say kimi o omou"),
+        ("ほら say \"no\" ba-ba-baby (oh-oh)", "hora say \"no\" ba-ba-baby (oh-oh)"),
+        ("don't 泣かないで I'm here", "don't nakanaide I'm here"),
+        ("100年 ＬＯＶＥ", "100nen LOVE"),
+        ("babyは「Love」を", "baby wa \"Love\" o"),
         ("only words", ""),
     ] {
         assert_eq!(r.read(line), want);
+    }
+    // As a power cut may leave it.
+    drop(r);
+    let dir = d.path().join("dictionary");
+    for file in ["matrix.mtx", "dict.vals"] {
+        drop(Reader::open(&http, &dir).unwrap());
+        let long = std::fs::metadata(dir.join(file)).unwrap().len();
+        std::fs::write(dir.join(file), vec![0; long as usize]).unwrap();
+        assert!(Reader::open(&http, &dir).is_err(), "{file}");
+        assert!(!dir.exists(), "the next try gets it anew");
     }
 }
