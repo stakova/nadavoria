@@ -2,7 +2,7 @@ export enum Nav { home, search, library, history, queue, now-playing, settings, 
 export enum Phase { blank, loading, ready, failed }
 export enum RowKind { heading, track, cards, strip }
 export enum Saved { no, coming, yes, failed }
-export enum Do { play, play-next, append, download, forget, artist, album, remove, like, unlike, to-playlist, take-out }
+export enum Do { play, play-next, append, download, forget, artist, album, remove, radio, like, unlike, to-playlist, take-out }
 
 // Only a song has an id.
 export struct CardData { id: string, title: string, subtitle: string, thumb: string, round: bool, liked: bool, heart: bool }
@@ -105,6 +105,7 @@ export global Prefs {
     in property <string> offers-note;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
+    in property <bool> endless;
     in property <bool> discord;
     in property <bool> look-for-updates;
     in property <int> limit-mb;
@@ -250,6 +251,7 @@ export global Backend {
     callback offer-keys(string, bool);
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
+    callback set-endless(bool);
     callback set-discord(bool);
     callback set-look-for-updates(bool);
     callback look-for-update();

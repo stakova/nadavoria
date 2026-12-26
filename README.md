@@ -45,6 +45,8 @@ One 14.1 MB program with no browser inside, no background service and no open po
   with the Nadavoria logo and a "Get Nadavoria" button that leads here.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
+- **Endless play and radio:** when your queue ends, similar songs follow. **Start radio** in a song's menu plays songs
+  like it. You can switch endless play off in Settings.
 - **Likes and playlists:** press the heart of a song, or the plus in the player to put it in a playlist. Each song's menu does
   the same. This needs a sign-in.
 - **Optional sign-in** for Listen again, your playlists, library and history. Everything else works without an account.
@@ -263,8 +265,8 @@ Memory is the private working set of the app's single process. It grows as you b
 
 Nadavoria has no telemetry. It contacts:
 
-- **YouTube and Google** for search, audio and pictures. Audio is always requested without your account, even when
-  you are signed in. While signed in, what you play is reported to your YouTube history, and your liked songs and
+- **YouTube and Google** for search, audio and pictures. Audio and similar songs are always requested without your
+  account, even when you are signed in. While signed in, what you play is reported to your YouTube history, and your liked songs and
   playlists change when you change them here. New playlists are private.
 - **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
   artist, album and length. They never receive your cookies.

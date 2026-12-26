@@ -2,6 +2,7 @@
 //! follows, skips what does not play, and reports plays.
 
 use std::{
+    collections::HashSet,
     sync::{Arc, Mutex, MutexGuard, Weak},
     time::{Duration, Instant},
 };
@@ -43,6 +44,8 @@ pub struct Snapshot {
     pub repeat: Repeat,
     pub message: String,
     pub live: bool,
+    /// Nothing comes after it.
+    pub last: bool,
     /// Another number whenever the queue's items changed.
     pub queue_version: u64,
 }
@@ -179,6 +182,7 @@ impl Player {
             repeat: i.queue.repeat,
             message: i.message.clone(),
             live: i.live,
+            last: i.queue.peek_next().is_none(),
             queue_version: i.queue_version,
         }
     }
@@ -242,6 +246,25 @@ impl Player {
             i.queue_version += 1;
             self.start(i, 0.0);
         });
+    }
+
+    /// Puts songs behind `seed`, when that is still the end of the queue: those that are not in it yet.
+    /// Nobody asked for it just now, so it leaves messages and failures as they are.
+    pub fn follow(&self, seed: &str, tracks: Vec<Track>) {
+        let mut i = self.lock();
+        if i.queue.end().is_none_or(|t| t.video_id != seed) {
+            return;
+        }
+        let mut seen: HashSet<String> = i.queue.items().iter().map(|t| t.video_id.clone()).collect();
+        let new: Vec<Track> = tracks.into_iter().filter(|t| seen.insert(t.video_id.clone())).collect();
+        if new.is_empty() {
+            return;
+        }
+        i.queue.append(new);
+        i.queue_version += 1;
+        self.plan(&mut i);
+        drop(i);
+        (self.changed)();
     }
 
     /// Plays the queue's item `index`.
@@ -941,5 +964,27 @@ mod tests {
         assert_eq!(r.p.snapshot().queue_version, v);
         r.p.with_queue(|q| q.append(many("a")));
         assert_ne!(r.p.snapshot().queue_version, v);
+    }
+
+    #[test]
+    fn similar_songs_follow_the_last_one() {
+        let r = rig(SavedState::default(), false, |_| None);
+        r.p.play_all(many("ab"), 0);
+        assert!(!r.p.snapshot().last);
+        r.p.follow(A, many("c"));
+        assert_eq!(r.p.queue().len(), 2, "something follows that one already");
+        r.p.next();
+        assert!(r.p.snapshot().last);
+        wait_for("the last", || r.playing(B));
+        r.p.say("told before");
+        let version = r.p.snapshot().queue_version;
+        r.p.follow(B, many("bacc"));
+        let s = r.p.snapshot();
+        assert_eq!((r.p.queue().len(), s.last, &*s.message, s.queue_version), (3, false, "told before", version + 1));
+        r.p.follow(C, many("abc"));
+        assert_eq!(r.p.snapshot().queue_version, version + 1, "nothing new");
+        wait_for("what follows", || r.playing(C));
+        r.p.set_repeat(Repeat::All);
+        assert!(!r.p.snapshot().last, "it begins again instead");
     }
 }

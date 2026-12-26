@@ -45,6 +45,19 @@ fn searches_and_opens_an_album() {
 }
 
 #[test]
+fn a_radio_goes_on() {
+    let Some(yt) = live() else { return };
+    let c = Catalog::new(yt, Arc::new(SignedOut));
+    let first = c.radio("c-ds99A_T-M").unwrap();
+    assert!(first.len() >= 20 && first[0].video_id == "c-ds99A_T-M");
+    assert!(
+        first.iter().all(|t| !t.title.is_empty() && !t.artist.is_empty() && t.duration_s > 0 && !t.thumb.is_empty())
+    );
+    let second = c.radio(&first.last().unwrap().video_id).unwrap();
+    assert!(second.iter().filter(|t| first.iter().all(|f| f.video_id != t.video_id)).count() >= 10);
+}
+
+#[test]
 fn lyrics_begin_when_the_singer_does() {
     let Some(yt) = live() else { return };
     let c = Catalog::new(yt.clone(), Arc::new(SignedOut));

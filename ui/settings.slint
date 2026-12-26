@@ -296,6 +296,12 @@ export component SettingsView inherits Scroll {
                 clicked => { Backend.set-data-saver(!Prefs.data-saver); }
             }
             Switch {
+                text: "Endless play";
+                note: "When your queue ends, similar songs follow.";
+                on: Prefs.endless;
+                clicked => { Backend.set-endless(!Prefs.endless); }
+            }
+            Switch {
                 text: "Keep playing when the window is closed";
                 note: "Nadavoria stays beside the clock; quit it there with a right click.";
                 on: Prefs.close-to-tray;

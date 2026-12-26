@@ -125,6 +125,12 @@ impl Catalog {
         Ok(parse::tracks_after(&self.browse(json!({"continuation": token}))?))
     }
 
+    /// Songs like this one, itself the first. Asked as nobody: what somebody plays is not told for it.
+    pub fn radio(&self, video_id: &str) -> Result<Vec<Track>> {
+        let body = json!({"videoId": video_id, "playlistId": format!("RDAMVM{video_id}"), "isAudioOnly": true});
+        Ok(parse::radio(&call(&self.yt, vec![], "next", body)?))
+    }
+
     pub fn library(&self, which: LibraryList) -> Result<Vec<Card>> {
         let id = match which {
             LibraryList::Playlists => "FEmusic_liked_playlists",

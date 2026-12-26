@@ -46,6 +46,7 @@ component TrackRow inherits Rectangle {
         Menu {
             MenuItem { title: "Play next"; activated => { root.do(Do.play-next); } }
             MenuItem { title: "Add to queue"; activated => { root.do(Do.append); } }
+            MenuItem { title: "Start radio"; activated => { root.do(Do.radio); } }
             if root.in-queue: MenuItem { title: "Remove from queue"; activated => { root.do(Do.remove); } }
             if Prefs.signed-in && !root.data.heart: MenuItem { title: "Add to liked songs"; activated => { root.do(Do.like); } }
             if Prefs.signed-in && root.data.heart: MenuItem { title: "Remove from liked songs"; activated => { root.do(Do.unlike); } }
@@ -211,6 +212,7 @@ component CardView inherits Rectangle {
         Menu {
             MenuItem { title: "Play next"; activated => { root.act(Do.play-next); } }
             MenuItem { title: "Add to queue"; activated => { root.act(Do.append); } }
+            MenuItem { title: "Start radio"; activated => { root.act(Do.radio); } }
             if Prefs.signed-in && !root.card.heart: MenuItem { title: "Add to liked songs"; activated => { root.act(Do.like); } }
             if Prefs.signed-in && root.card.heart: MenuItem { title: "Remove from liked songs"; activated => { root.act(Do.unlike); } }
             if Prefs.signed-in: MenuItem { title: "Add to playlist…"; activated => { root.act(Do.to-playlist); } }

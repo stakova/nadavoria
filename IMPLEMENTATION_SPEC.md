@@ -289,6 +289,10 @@ A refusal such as a song that is there already is HTTP 200 with `status: "STATUS
 one song can be in a playlist twice. A playlist of one's own has a `musicEditablePlaylistDetailHeaderRenderer` header.
 `newHeader` of the answer tells the new number of songs.
 
+**Radio.** Songs like one: `next` `{videoId, playlistId: "RDAMVM" + videoId, isAudioOnly: true}`, WEB_REMIX, sent
+**without** the account. Some 50 `playlistPanelVideoRenderer`s, the song itself first. Endless play asks for the radio of
+the last song in the queue once it plays, and leaves out what the queue has; of 50, about 35 are new each time.
+
 **Episodes (podcasts).** The reference additionally drips `videostatsWatchtimeUrl` reports
 (`cmt`, `st`, `et`, `rt`, `state`, `final`) on the player's schedule so resume-position is stored.
 Not yet in the PoC; implement if podcast resume matters.

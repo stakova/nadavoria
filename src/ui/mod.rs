@@ -245,6 +245,8 @@ struct Ui {
     downloads: RefCell<Vec<Coming>>,
     accounts: RefCell<Vec<Profile>>,
     likes: RefCell<Likes>,
+    /// The queue that songs were asked for last, and when to ask again if that failed.
+    radio: RefCell<(u64, Option<Instant>)>,
     /// The song that a playlist is being chosen for.
     putting: RefCell<Option<Track>>,
     /// Lyrics of the last tracks, newest last; none for a track without.
@@ -440,6 +442,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         downloads: RefCell::default(),
         accounts: RefCell::default(),
         likes: RefCell::default(),
+        radio: RefCell::new((u64::MAX, None)),
         putting: RefCell::default(),
         words: RefCell::default(),
         words_of: RefCell::default(),
@@ -802,6 +805,10 @@ impl Ui {
             ui.change(|s| s.quality = quality);
         });
         on!(on_set_close_to_tray, |ui, on| ui.change(|s| s.close_to_tray = on));
+        on!(on_set_endless, |ui, on| {
+            ui.change(|s| s.endless = on);
+            ui.app.player.snapshot().last.then(|| ui.show_player());
+        });
         on!(on_set_discord, |ui, on| {
             ui.change(|s| s.discord = on);
             ui.discord.replace(on.then(Discord::start));
@@ -1674,7 +1681,7 @@ impl Ui {
     }
 
     fn act(self: &Rc<Self>, what: Do, block: usize, index: usize) {
-        let (track, index, all, in_queue) = {
+        let (track, index, all, in_queue, searched) = {
             let views = self.views.borrow();
             let Some(b) = views.now().blocks.get(block) else { return };
             let (all, index) = match &b.items {
@@ -1682,11 +1689,15 @@ impl Ui {
                 _ => (b.tracks().to_vec(), index),
             };
             let Some(t) = all.get(index) else { return };
-            (t.clone(), index, all, views.now().place == Place::Queue)
+            let place = &views.now().place;
+            (t.clone(), index, all, *place == Place::Queue, *place == Place::Search)
         };
         let player = &self.app.player;
         match what {
             Do::Play if in_queue => player.jump(index),
+            // The other results are not what somebody searched for: songs like this one follow.
+            Do::Play if searched && self.app.settings.lock().unwrap().endless => player.play_all(vec![track], 0),
+            Do::Radio => self.start_radio(track),
             Do::Play => {
                 player.play_all(all, index);
                 self.queued_here();
@@ -1723,6 +1734,57 @@ impl Ui {
                 self.files_changed();
             }
         }
+    }
+
+    /// Plays a song, and then those like it. One that plays already goes on.
+    fn start_radio(self: &Rc<Self>, t: Track) {
+        let player = &self.app.player;
+        let now = player.snapshot();
+        if now.playing && now.track.is_some_and(|n| n.video_id == t.video_id) {
+            player.with_queue(|q| q.set(vec![t.clone()], 0));
+        } else {
+            player.play_all(vec![t.clone()], 0);
+        }
+        // After the change, which takes older messages away.
+        self.tell(&format!("Songs like “{}” follow.", t.title));
+        self.ask_radio(t, true);
+    }
+
+    /// Gets songs like the last of the queue while that plays.
+    fn keep_going(self: &Rc<Self>, s: &Snapshot) {
+        let Some(t) = s.track.as_ref().filter(|_| s.last && s.playing && !s.live) else { return };
+        let asked = matches!(&*self.radio.borrow(), (version, again) if *version == s.queue_version
+            && again.is_none_or(|at| Instant::now() < at));
+        if !asked && self.app.settings.lock().unwrap().endless {
+            self.ask_radio(t.clone(), false);
+        }
+    }
+
+    /// Puts songs like `t` behind it. `wanted`: somebody waits for them.
+    fn ask_radio(self: &Rc<Self>, t: Track, wanted: bool) {
+        const AGAIN: Duration = Duration::from_secs(30);
+        let version = self.app.player.snapshot().queue_version;
+        *self.radio.borrow_mut() = (version, None);
+        let (app, id) = (self.app.clone(), t.video_id.clone());
+        spawn(
+            move || app.catalog.radio(&id),
+            move |ui, r| {
+                match r {
+                    Ok(tracks) if !tracks.is_empty() => return ui.app.player.follow(&t.video_id, tracks),
+                    Ok(_) => log::line(&format!("{}: no radio", t.video_id)),
+                    Err(e) => {
+                        log::line(&format!("{}: no radio: {e}", t.video_id));
+                        let mut asked = ui.radio.borrow_mut();
+                        if asked.0 == version {
+                            asked.1 = Some(Instant::now() + AGAIN);
+                        }
+                    }
+                }
+                if wanted && ui.app.player.snapshot().queue_version == version {
+                    ui.app.player.say(&format!("No songs like “{}” were found.", t.title));
+                }
+            },
+        );
     }
 
     fn play_all(&self, shuffled: bool) {
@@ -1947,6 +2009,7 @@ impl Ui {
         }
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
+        p.set_endless(s.endless);
         p.set_discord(s.discord);
         p.set_look_for_updates(s.look_for_updates);
         p.set_limit_mb(s.cache_limit_mb as i32);
@@ -2487,6 +2550,7 @@ impl Ui {
         if self.told.get().0 != s.position_s {
             self.told.set((s.position_s, Instant::now()));
         }
+        self.keep_going(&s);
         self.keep_pace(&s);
         self.paint();
         self.show_outside(&s);

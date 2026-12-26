@@ -99,6 +99,8 @@ pub struct Settings {
     pub cache_limit_mb: u32,
     pub proxy: String,
     pub close_to_tray: bool,
+    /// Similar songs follow when the queue ends.
+    pub endless: bool,
     /// Others see it, so only when asked for.
     pub discord: bool,
     /// Japanese lyrics in Latin letters, too.
@@ -133,6 +135,7 @@ impl Default for Settings {
             cache_limit_mb: 2048,
             proxy: String::new(),
             close_to_tray: true,
+            endless: true,
             discord: false,
             romaji: false,
             look_for_updates: true,

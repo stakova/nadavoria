@@ -152,6 +152,11 @@ impl Queue {
         self.current()
     }
 
+    /// The track that plays after all others.
+    pub fn end(&self) -> Option<&Track> {
+        self.order.last().map(|i| &self.items[*i])
+    }
+
     /// What `advance(false)` would give.
     pub fn peek_next(&self) -> Option<&Track> {
         self.next_pos(false).map(|p| &self.items[self.order[p]])

@@ -1,7 +1,7 @@
 //! YouTube Music's browse and search answers, read into the model. What is not understood is
 //! left out: a new kind of shelf must not take the page down.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     error::{Error, Result},
@@ -186,6 +186,21 @@ pub fn liked(v: &Value) -> Option<bool> {
         Value::Array(a) => a.iter().find_map(liked),
         _ => None,
     }
+}
+
+/// The songs of a radio, as the web player lists what comes next.
+pub fn radio(v: &Value) -> Vec<Track> {
+    const TABS: &str = "/contents/singleColumnMusicWatchNextResultsRenderer/tabbedRenderer/watchNextTabbedResultsRenderer/tabs/0/tabRenderer/content/musicQueueRenderer/content/playlistPanelRenderer/contents";
+    let one = |c: &Value| {
+        let wrapped = at(c, "/playlistPanelVideoWrapperRenderer/primaryRenderer/playlistPanelVideoRenderer");
+        let r = if wrapped.is_null() { &c["playlistPanelVideoRenderer"] } else { wrapped };
+        let id = r["videoId"].as_str().filter(|_| r["unplayableText"].is_null())?;
+        let picture = json!({"thumbnail": {"musicThumbnailRenderer": {"thumbnail": r["thumbnail"]}}});
+        let b = Byline::read(list(&r["longBylineText"]["runs"]).iter());
+        let duration_s = duration(&text(&r["lengthText"])).unwrap_or(0);
+        Some(Track { duration_s, ..b.track(id, text(&r["title"]), thumb(&picture), explicit(r)) })
+    };
+    list(at(v, TABS)).iter().filter_map(one).collect()
 }
 
 /// The playlists that a song can be put in. Liked songs are not among them: that is what the heart is for.
@@ -697,5 +712,29 @@ mod tests {
     fn a_next_answer_says_whether_it_is_liked() {
         let v = |s: &str| json!({"playerOverlays": [{}, {"x": {"likeButtonRenderer": {"likeStatus": s}}}]});
         assert_eq!((liked(&v("LIKE")), liked(&v("DISLIKE")), liked(&json!({}))), (Some(true), Some(false), None));
+    }
+
+    #[test]
+    fn a_radio_lists_songs() {
+        let link = |s: &str, id: &str, kind: &str| {
+            json!({"text": s, "navigationEndpoint": {"browseEndpoint": {"browseId": id,
+            "browseEndpointContextSupportedConfigs": {"browseEndpointContextMusicConfig": {"pageType": kind}}}}})
+        };
+        let song = json!({"playlistPanelVideoRenderer": {"videoId": "v1", "title": {"runs": [{"text": "One"}]},
+            "longBylineText": {"runs": [link("Her", "UC1", "MUSIC_PAGE_TYPE_ARTIST"), {"text": " • "},
+                link("Disc", "MPREb_1", "MUSIC_PAGE_TYPE_ALBUM"), {"text": " • "}, {"text": "2022"}]},
+            "thumbnail": {"thumbnails": [{"url": "https://m.test/a", "width": 60}]},
+            "lengthText": {"runs": [{"text": "2:50"}]}}});
+        let mut gone = song.clone();
+        gone["playlistPanelVideoRenderer"]["unplayableText"] = json!({"runs": [{"text": "Not here"}]});
+        let wrapped = json!({"playlistPanelVideoWrapperRenderer": {"primaryRenderer": song}});
+        let v = json!({"contents": {"singleColumnMusicWatchNextResultsRenderer": {"tabbedRenderer":
+            {"watchNextTabbedResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"musicQueueRenderer": {"content":
+            {"playlistPanelRenderer": {"contents": [song, gone, wrapped, {"automixPreviewVideoRenderer": {}}]}}}}}}]}}}}});
+        let r = radio(&v);
+        assert_eq!(r.len(), 2);
+        assert_eq!((&*r[0].video_id, &*r[0].title, &*r[0].artist, &*r[0].album), ("v1", "One", "Her", "Disc"));
+        assert_eq!((r[0].artist_id.as_deref(), r[0].duration_s, &*r[0].thumb), (Some("UC1"), 170, "https://m.test/a"));
+        assert!(radio(&json!({})).is_empty());
     }
 }
