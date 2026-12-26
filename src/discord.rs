@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::{log, player::Snapshot, ui::images::sized};
 
 /// Names Nadavoria to Discord. Public.
-const APP_ID: &str = "";
+const APP_ID: &str = "1586317167584874508";
 const PIPE: &str = r"\\.\pipe\discord-ipc-";
 /// Discord takes 5 updates in 20 seconds.
 const PACE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 4000 });
