@@ -46,10 +46,11 @@ pub const OVER: f32 = 24.0;
 /// The drawings behind a light theme's window, and in its floating one.
 const GROUND: (f32, f32) = (3840.0, 2160.0);
 const FLOAT: (f32, f32) = (1200.0, 600.0);
-/// In a window that is so wide the halves would show what lies in the middle of the drawing twice. There
-/// they go to and fro between the two others, so letters are no good in these. Ornaments lie nearer to the
-/// edge, and what joins the drawing's own halves further in.
-const TURNS: f32 = 1900.0;
+/// In a window that is so wide or wider the halves go to and fro between the two others, for they would
+/// show what lies in the middle of the drawing twice. From there on that piece is never stretched or
+/// narrowed by more than a sixth; a little below it would be a quarter. Letters are no good in it.
+/// Ornaments lie nearer to the edge, and what joins the drawing's own halves further in.
+const TURNS: f32 = 1292.0;
 const TURN: (f32, f32) = (456.0, 532.0);
 /// Under words each part of a colour lies nearer to the ground's than this.
 const QUIET: u8 = 40;
@@ -1865,7 +1866,7 @@ mod tests {
     fn a_wide_floating_window_has_ornaments_at_its_ends_only() {
         let float = json!({"d": "M0 0H80V600H0ZM1120 0H1200V600H1120ZM80 590H1120V600H80Z", "f": "#fff"});
         let s = light(json!({}), json!({}), float);
-        for width in [700, 1000, 1141, 1899, 1900, 1950, 2400, 3001, 8000] {
+        for width in [700, 1000, 1141, 1291, 1292, 1950, 2400, 3001, 8000] {
             for (scale, long) in [(1.0, 80), (1.25, 100)] {
                 let p = s.float(width, 150, scale, [9, 9, 9, 255]);
                 let rows: Vec<_> = p.as_slice().chunks(width as usize).collect();
