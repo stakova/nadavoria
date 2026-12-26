@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -59,14 +59,20 @@ pub struct Resolver {
     pub yt: Arc<InnerTube>,
     quality: Mutex<Quality>,
     streams: Mutex<HashMap<String, Stream>>,
-    /// Asked for what the player API refuses.
-    pub ytdlp: Option<YtDlp>,
+    /// Asked for what the player API refuses. Set as soon as there is one.
+    pub ytdlp: OnceLock<YtDlp>,
     rest: Mutex<Rest>,
 }
 
 impl Resolver {
     pub fn new(yt: Arc<InnerTube>, quality: Quality) -> Resolver {
-        Resolver { yt, quality: Mutex::new(quality), streams: Mutex::default(), ytdlp: None, rest: Mutex::default() }
+        Resolver {
+            yt,
+            quality: Mutex::new(quality),
+            streams: Mutex::default(),
+            ytdlp: OnceLock::new(),
+            rest: Mutex::default(),
+        }
     }
 
     pub fn set_quality(&self, q: Quality) {
@@ -117,7 +123,7 @@ impl Resolver {
     /// Asks YouTube, and yt-dlp for what YouTube refuses.
     fn find(&self, video_id: &str, quality: Quality) -> Result<Resolved> {
         let start = Instant::now();
-        let Some(ytdlp) = &self.ytdlp else { return self.direct(video_id, quality) };
+        let Some(ytdlp) = self.ytdlp.get() else { return self.direct(video_id, quality) };
         let mut why = Error::Refused("YouTube refused to send this track; try again in a while".into());
         if !self.rest.lock().unwrap().resting(self.yt.now()) {
             match self.direct(video_id, quality) {
@@ -442,7 +448,7 @@ mod tests {
     fn rescue(r: &mut Resolver, base: &str, fails: &'static str) -> Arc<Mutex<Vec<String>>> {
         let (runs, base) = (Arc::new(Mutex::new(vec![])), base.to_string());
         let seen = runs.clone();
-        r.ytdlp = Some(YtDlp::fake(move |args, budget| {
+        r.ytdlp = OnceLock::from(YtDlp::fake(move |args, budget| {
             assert!(budget <= TOTAL_TIME);
             let kind = if args.iter().any(|a| a.contains("visionos")) { "quick" } else { "full" };
             seen.lock().unwrap().push(kind.to_string());

@@ -1,12 +1,13 @@
 //! yt-dlp, when it is installed, for what YouTube's player API refuses.
 
 use std::{
-    io::Read,
+    fs,
+    io::{Read, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc::channel,
-    time::Duration,
+    sync::{OnceLock, mpsc::channel},
+    time::{Duration, SystemTime},
 };
 
 use serde_json::Value;
@@ -14,8 +15,18 @@ use serde_json::Value;
 use crate::{
     error::{Error, Result},
     formats::{Container, Picked, Quality},
+    log,
+    net::Http,
+    update::{self, Release},
 };
 
+/// By the repository's number, as in update.rs.
+const LATEST: &str = "https://api.github.com/repositories/307260205/releases/latest";
+/// Our own copy, beside the app. The setup writes the same name; it keeps the file apart from other programs' copies.
+const OURS: &str = "nadavoria-yt-dlp.exe";
+/// How old our copy gets before a newer one is looked for, and how often its age is looked at.
+const STALE: Duration = Duration::from_secs(7 * 24 * 3600);
+const LOOK: Duration = Duration::from_secs(6 * 3600);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The longest wait for YouTube to serve what yt-dlp found.
 const MAX_WAIT: u64 = 30;
@@ -38,13 +49,61 @@ fn on_path(program: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(&name)).find(|p| p.is_file())
 }
 
-/// The setup puts yt-dlp beside the app, unless the user has one. Its name keeps it apart from other programs' copies.
+/// Unless the user has a yt-dlp of their own: gets one, keeps it new, and hands it over once it is there. Never returns.
+pub fn keep(http: &Http, proxy: Option<&str>, ready: &OnceLock<YtDlp>) {
+    loop {
+        if on_path("yt-dlp").is_none()
+            && let Ok(app) = std::env::current_exe()
+            && let Err(e) = renew(http, &app.with_file_name(OURS))
+        {
+            log::line(&format!("yt-dlp was not renewed: {e}"));
+        }
+        if ready.get().is_none()
+            && let Some(found) = YtDlp::find(proxy)
+        {
+            let _ = ready.set(found);
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
+pub fn renew(http: &Http, exe: &Path) -> Result<()> {
+    renew_with(exe, || update::latest(http, LATEST, "yt-dlp.exe"), |r| update::fetch(http, r, |_| ()))
+}
+
+/// The file's time tells when it was last known to be the newest.
+fn renew_with(
+    exe: &Path,
+    latest: impl FnOnce() -> Result<Release>,
+    fetch: impl FnOnce(&Release) -> Result<Vec<u8>>,
+) -> Result<()> {
+    let time = fs::metadata(exe).and_then(|m| m.modified());
+    if time.is_ok_and(|t| t.elapsed().unwrap_or_default() < STALE) {
+        return Ok(());
+    }
+    let newest = latest()?;
+    if fs::read(exe).is_ok_and(|b| update::sha256(&b).is_ok_and(|s| s == newest.sha256)) {
+        fs::File::options().write(true).open(exe)?.set_modified(SystemTime::now())?;
+        return Ok(());
+    }
+    let program = fetch(&newest)?;
+    let new = exe.with_extension("new");
+    let write = || {
+        let mut f = fs::File::create(&new)?;
+        f.write_all(&program)?;
+        f.sync_all()
+    };
+    // Fails while the old one runs; the next look tries again.
+    write().and_then(|()| fs::rename(&new, exe)).inspect_err(|_| drop(fs::remove_file(&new)))?;
+    Ok(())
+}
+
 fn or_installed(own: Option<PathBuf>, app: &Path) -> Option<PathBuf> {
-    own.or_else(|| Some(app.join("nadavoria-yt-dlp.exe")).filter(|p| p.is_file()))
+    own.or_else(|| Some(app.join(OURS)).filter(|p| p.is_file()))
 }
 
 impl YtDlp {
-    /// The one on the PATH, or else the one the setup brought.
+    /// The one on the PATH, or else our own.
     pub fn find(proxy: Option<&str>) -> Option<YtDlp> {
         let exe = or_installed(on_path("yt-dlp"), std::env::current_exe().ok()?.parent()?)?;
         let runtimes = [("node", "node"), ("bun", "bun"), ("qjs", "quickjs")];
@@ -190,6 +249,37 @@ mod tests {
         std::fs::write(&installed, "").unwrap();
         assert_eq!(or_installed(None, dir.path()), Some(installed));
         assert_eq!(or_installed(Some("own.exe".into()), dir.path()), Some("own.exe".into()));
+    }
+
+    #[test]
+    fn our_yt_dlp_is_fetched_when_missing_and_renewed_when_old() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join(OURS);
+        let release = |program: &[u8]| {
+            let sha256 = update::sha256(program).unwrap();
+            Ok(Release { version: "1".into(), page: "".into(), url: "".into(), size: 3, sha256 })
+        };
+        let age = |days: u64| {
+            let f = fs::File::options().write(true).open(&exe).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(days * 24 * 3600)).unwrap();
+        };
+        renew_with(&exe, || release(b"one"), |_| Ok(b"one".to_vec())).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"one");
+
+        // Young: nobody is asked.
+        age(6);
+        renew_with(&exe, || panic!("asked"), |_| panic!("fetched")).unwrap();
+        // Old, but still the newest: only its time changes.
+        age(8);
+        renew_with(&exe, || release(b"one"), |_| panic!("fetched")).unwrap();
+        renew_with(&exe, || panic!("asked"), |_| panic!("fetched")).unwrap();
+        // What fails leaves the old one, to be tried again.
+        age(8);
+        assert!(renew_with(&exe, || release(b"two"), |_| Err(Error::Http(500))).is_err());
+        assert_eq!(fs::read(&exe).unwrap(), b"one");
+        renew_with(&exe, || release(b"two"), |_| Ok(b"two".to_vec())).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), b"two");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]

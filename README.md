@@ -92,12 +92,12 @@ Get-FileHash nadavoria-setup.exe
 ```
 
 **Requirements:** 64-bit Windows 11. Windows 10 is untested.
-[yt-dlp](https://github.com/yt-dlp/yt-dlp) helps with tracks that YouTube's player API refuses. `nadavoria-setup.exe`
-downloads the newest one (about 24 MB) and puts it beside the app, unless you have one on the `PATH`; run a setup again to
-renew it. With `nadavoria.exe` alone, install yt-dlp yourself and keep it up to date.
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) helps with tracks that YouTube's player API refuses. The setup, or
+else the app itself, downloads it (about 24 MB) from its GitHub releases and puts it beside `nadavoria.exe`. The app looks
+for a newer one every week. If you have yt-dlp on the `PATH`, that one is used and nothing is downloaded; keep it up to date.
 
-To remove Nadavoria, quit it from the tray and uninstall it in Windows' Settings, or delete `nadavoria.exe`. Your music,
-settings and sign-in stay until you delete the folders under [Files](#files).
+To remove Nadavoria, quit it from the tray and uninstall it in Windows' Settings, or delete `nadavoria.exe` and
+`nadavoria-yt-dlp.exe`. Your music, settings and sign-in stay until you delete the folders under [Files](#files).
 
 ## Keyboard shortcuts
 

@@ -8,7 +8,7 @@ use nadavoria::{
     catalog::{Catalog, SignedOut},
     engine::{Cmd, Engine, Event, Sound, cpal_output},
     error::{Error, Result},
-    fallback::YtDlp,
+    fallback::{self, YtDlp},
     formats::Quality,
     innertube::InnerTube,
     log, lyrics,
@@ -147,9 +147,12 @@ fn window() -> Result<()> {
     let http = Arc::new(Http::new(proxy)?);
     let yt = Arc::new(InnerTube::new(Http::new(proxy)?, Origins::default()));
     let account = Arc::new(Account::open(yt.clone(), paths.session.clone()));
-    let mut resolver = Resolver::new(yt.clone(), settings.quality);
-    resolver.ytdlp = YtDlp::find(proxy);
-    let resolver = Arc::new(resolver);
+    let resolver = Arc::new(Resolver::new(yt.clone(), settings.quality));
+    if let Some(found) = YtDlp::find(proxy) {
+        let _ = resolver.ytdlp.set(found);
+    }
+    let (r, h, p) = (resolver.clone(), http.clone(), proxy.map(String::from));
+    std::thread::spawn(move || fallback::keep(&h, p.as_deref(), &r.ytdlp));
     let limit = u64::from(settings.cache_limit_mb) << 20;
     let (cache, cache_note) = Cache::open_or(settings.cache_dir.as_deref(), &paths.cache, limit)?;
     let player = Player::new(

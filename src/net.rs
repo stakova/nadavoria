@@ -176,7 +176,8 @@ impl Http {
             return Err(Error::Http(res.status().as_u16()));
         }
         let mut body = res.body_mut().with_config().limit(size + 1).reader();
-        let (mut all, mut some) = (vec![], vec![0; 64 << 10]);
+        // Room for all of it at once: growing would take up to three times as much memory.
+        let (mut all, mut some) = (Vec::with_capacity(size.min(64 << 20) as usize), vec![0; 64 << 10]);
         loop {
             match body.read(&mut some).map_err(Error::net)? {
                 0 => return Ok(all),

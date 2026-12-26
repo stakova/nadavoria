@@ -29,9 +29,9 @@ pub struct Release {
     pub version: String,
     /// What is new, to read.
     pub page: String,
-    url: String,
-    size: u64,
-    sha256: String,
+    pub(crate) url: String,
+    pub(crate) size: u64,
+    pub(crate) sha256: String,
 }
 
 /// All that GitHub is told when asked for a release.
@@ -41,13 +41,23 @@ pub(crate) fn headers() -> [(&'static str, String); 2] {
 
 /// The newest release, if it is newer than this program.
 pub fn newer(http: &Http) -> Result<Option<Release>> {
-    match http.get(LATEST, &headers(), 1 << 20)? {
-        (200, body) => read(&body, env!("CARGO_PKG_VERSION")),
+    let r = latest(http, LATEST, PROGRAM)?;
+    Ok(is_newer(&r.version, env!("CARGO_PKG_VERSION"))?.then_some(r))
+}
+
+/// The newest release at `from`, with the program that is called `name` there.
+pub(crate) fn latest(http: &Http, from: &str, name: &str) -> Result<Release> {
+    match http.get(from, &headers(), 1 << 20)? {
+        (200, body) => read(&body, name),
         (status, _) => Err(Error::Http(status)),
     }
 }
 
-fn read(body: &[u8], ours: &str) -> Result<Option<Release>> {
+fn is_newer(version: &str, ours: &str) -> Result<bool> {
+    Ok(numbers(version).ok_or(Error::Parse("version"))? > numbers(ours).ok_or(Error::Parse("version"))?)
+}
+
+fn read(body: &[u8], name: &str) -> Result<Release> {
     #[derive(Deserialize)]
     struct Answer {
         tag_name: String,
@@ -63,21 +73,18 @@ fn read(body: &[u8], ours: &str) -> Result<Option<Release>> {
     }
     let a: Answer = serde_json::from_slice(body).map_err(|_| Error::Parse("release"))?;
     let version = a.tag_name.trim_start_matches('v');
-    if numbers(version).ok_or(Error::Parse("version"))? <= numbers(ours).ok_or(Error::Parse("version"))? {
-        return Ok(None);
-    }
-    let file = a.assets.into_iter().find(|f| f.name == PROGRAM).ok_or(Error::Parse("no program"))?;
+    let file = a.assets.into_iter().find(|f| f.name == name).ok_or(Error::Parse("no program"))?;
     let sha256 = file.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).ok_or(Error::Parse("no checksum"))?;
     if !file.browser_download_url.starts_with(FILES) || !a.html_url.starts_with(FILES) {
         return Err(Error::Parse("address"));
     }
-    Ok(Some(Release {
+    Ok(Release {
         version: version.into(),
         sha256: sha256.to_lowercase(),
         page: a.html_url,
         url: file.browser_download_url,
         size: file.size,
-    }))
+    })
 }
 
 fn numbers(version: &str) -> Option<[u32; 3]> {
@@ -88,13 +95,18 @@ fn numbers(version: &str) -> Option<[u32; 3]> {
 /// Downloads `r` and puts it where this program is. It runs from the next start on.
 pub fn install(http: &Http, r: &Release, progress: impl FnMut(f32)) -> Result<()> {
     let exe = std::env::current_exe()?;
+    let program = fetch(http, r, progress)?;
+    replace(&exe, &program)?;
+    list(&exe, &r.version);
+    Ok(())
+}
+
+pub(crate) fn fetch(http: &Http, r: &Release, progress: impl FnMut(f32)) -> Result<Vec<u8>> {
     let program = http.download(&r.url, r.size, progress)?;
     if sha256(&program)? != r.sha256 {
         return Err(Error::Refused(DAMAGED.into()));
     }
-    replace(&exe, &program)?;
-    list(&exe, &r.version);
-    Ok(())
+    Ok(program)
 }
 
 /// Windows lets a running program be renamed, though not overwritten.
@@ -174,19 +186,19 @@ mod tests {
 
     #[test]
     fn only_a_newer_version_is_offered() {
-        let get = |tag| read(&answer(tag, "https://github.com/yes", "sha256:AB".into()), "0.1.9");
-        assert_eq!(get("v0.1.9").unwrap(), None);
-        assert_eq!(get("v0.1.8").unwrap(), None);
-        let r = get("v0.1.10").unwrap().unwrap();
+        let get = |tag| read(&answer(tag, "https://github.com/yes", "sha256:AB".into()), PROGRAM).unwrap();
+        let newer = |tag| is_newer(&get(tag).version, "0.1.9");
+        assert!(!newer("v0.1.9").unwrap() && !newer("v0.1.8").unwrap());
+        assert!(newer("v0.1.10").unwrap() && newer("v1.0.0").unwrap());
+        assert!(newer("nightly").is_err());
+        let r = get("v0.1.10");
         assert_eq!((&*r.version, &*r.url, &*r.sha256), ("0.1.10", "https://github.com/yes", "ab"));
-        assert!(get("v1.0.0").unwrap().is_some());
-        assert!(get("nightly").is_err());
     }
 
     #[test]
     fn a_program_without_checksum_or_from_elsewhere_is_not_taken() {
-        assert!(read(&answer("v9.0.0", "https://github.com/yes", serde_json::Value::Null), "0.1.0").is_err());
-        assert!(read(&answer("v9.0.0", "https://github.com.evil.example/x", "sha256:ab".into()), "0.1.0").is_err());
+        assert!(read(&answer("v9.0.0", "https://github.com/yes", serde_json::Value::Null), PROGRAM).is_err());
+        assert!(read(&answer("v9.0.0", "https://github.com.evil.example/x", "sha256:ab".into()), PROGRAM).is_err());
     }
 
     #[test]

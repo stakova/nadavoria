@@ -6,7 +6,7 @@ use nadavoria::{
     cache::Cache,
     catalog::{Catalog, SignedOut},
     decode::Decoder,
-    fallback::YtDlp,
+    fallback::{self, YtDlp},
     formats::Quality,
     innertube::InnerTube,
     lyrics,
@@ -101,9 +101,18 @@ fn yt_dlp_finds_what_the_player_api_does_not_give() {
     // Nothing answers there.
     let dead = Origins { www: "http://127.0.0.1:9".into(), ..Origins::default() };
     let mut r = Resolver::new(Arc::new(InnerTube::new(Http::new(None).unwrap(), dead)), Quality::Best);
-    r.ytdlp = Some(ytdlp);
+    r.ytdlp = ytdlp.into();
     let Resolved::File(s) = r.resolve("dQw4w9WgXcQ").unwrap() else { panic!("live?") };
     assert_eq!((s.client, r.range(&s, 0, 1023).unwrap().len()), ("yt-dlp", 1024));
+}
+
+#[test]
+fn yt_dlp_can_be_fetched() {
+    let Some(_) = live() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("yt-dlp.exe");
+    fallback::renew(&Http::new(None).unwrap(), &exe).unwrap();
+    assert!(std::process::Command::new(&exe).arg("--version").output().unwrap().status.success());
 }
 
 #[test]

@@ -48,7 +48,7 @@ Name: desktopicon; Description: "Create a &desktop shortcut"; Flags: unchecked
 Source: "..\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
-; Downloaded by PrepareToInstall. src/fallback.rs looks for it by this name.
+; Downloaded by PrepareToInstall. src/fallback.rs looks for it by this name, and renews it.
 Source: "{tmp}\nadavoria-yt-dlp.exe"; DestDir: "{app}"; Flags: external ignoreversion skipifsourcedoesntexist
 
 [UninstallDelete]
@@ -101,7 +101,7 @@ begin
     Log('No yt-dlp: ' + GetExceptionMessage);
     if not Download.AbortedByUser then
       SuppressibleMsgBox('yt-dlp could not be downloaded. Nadavoria works without it, but a few songs may not play.'
-        + ' To try again later, run this setup again.', mbInformation, MB_OK, IDOK);
+        + ' It will try again by itself.', mbInformation, MB_OK, IDOK);
   finally
     Download.Hide;
   end;
