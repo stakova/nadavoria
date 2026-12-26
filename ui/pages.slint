@@ -222,6 +222,8 @@ export component Content inherits Rectangle {
         if Words.japanese: VerticalLayout {
             alignment: center;
             Chip {
+                // A radio button cannot be put out with a screen reader.
+                accessible-role: switch;
                 text: Words.romaji-loads ? "Loading…" : "Romaji";
                 on: Words.romaji;
                 clicked => { if (!Words.romaji-loads) { Backend.set-romaji(!Words.romaji); } }
