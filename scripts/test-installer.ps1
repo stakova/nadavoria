@@ -10,6 +10,7 @@ if (-not $iscc) { throw 'Install Inno Setup first: winget install JRSoftware.Inn
 
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D2B9A1F4-7E55-4A0B-9B2D-3C5E8F1A6D47}_is1'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Nadavoria Test.lnk'
+$desktop = "$try\desktop\Nadavoria Test.lnk"
 $setup = "$try\nadavoria-test-setup.exe"
 
 function Invoke-Quietly($program, $more) {
@@ -18,8 +19,8 @@ function Invoke-Quietly($program, $more) {
     if (-not $p.WaitForExit(60000)) { taskkill /T /F /PID $p.Id | Out-Null; throw "$program hangs." }
     $p.ExitCode
 }
-function Install($folder) {
-    $more = if ($folder) { "/DIR=`"$folder`"" }
+function Install($folder, $tasks) {
+    $more = if ($folder) { "/DIR=`"$folder`" $tasks" }
     $code = Invoke-Quietly $setup $more
     if ($code) { throw "The setup failed with $code." }
 }
@@ -33,6 +34,11 @@ function Uninstall {
     for ($i = 0; $i -lt 100 -and ((Test-Path $key) -or (Test-Path $shortcut)); $i++) { Start-Sleep -Milliseconds 100 }
 }
 function Assert($ok, $what) { if (-not $ok) { throw "Failed: $what" } }
+# The setup's log has to say why: without the check, setup itself fails a little later.
+function Assert-Refused($folder, $why) {
+    Assert (Invoke-Quietly $setup "/DIR=`"$folder`" /LOG=`"$try\setup.log`"") "$folder was accepted"
+    Assert (Select-String -Path "$try\setup.log" -Pattern $why -SimpleMatch -Quiet) "$folder was not refused by its check"
+}
 function Assert-In($folder) {
     Assert (Test-Path "$folder\nadavoria.exe") "no program in $folder"
     Assert ((Get-ItemProperty $key).InstallLocation -eq "$folder\") "Windows does not list $folder"
@@ -58,8 +64,19 @@ try {
     $to = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut).TargetPath
     Assert ($to -eq "$try\c\nadavoria.exe") "the shortcut goes to $to"
 
+    # Another program's uninstaller in the same folder stays; ours has the next number there.
+    New-Item "$try\e" -ItemType Directory | Out-Null
+    'exe', 'dat' | ForEach-Object { Set-Content "$try\e\unins000.$_" 'another' }
+    Install "$try\e" '/TASKS=desktopicon'
+    Assert-In "$try\e"
+    Assert (Test-Path $desktop) 'no shortcut on the desktop'
+    Assert ((Get-ItemProperty $key).UninstallString -like '*unins001.exe"') 'our uninstaller has another name'
+    Install "$try\c" '/TASKS='
+    Assert (((Get-ChildItem "$try\e").Name -join ' ') -eq 'unins000.dat unins000.exe') 'not only ours was removed'
+    Assert (-not (Test-Path $desktop)) 'a shortcut to the old folder is left'
+
     Set-Content "$try\c\mine.txt" 'mine'
-    Install "$try\d"
+    Install "$try\d" '/TASKS=desktopicon'
     Assert-In "$try\d"
     Assert (Test-Path "$try\c\mine.txt") 'a file of the user''s was removed'
     Assert (-not (Test-Path "$try\c\nadavoria.exe")) 'the old program is still there'
@@ -78,14 +95,17 @@ try {
     }
 
     # A folder that cannot be written to (here: inside a file) stops a silent setup.
-    Assert (Invoke-Quietly $setup "/DIR=`"$try\c\mine.txt\x`"") 'a folder nobody can write to was accepted'
+    Assert-Refused "$try\c\mine.txt\x" 'cannot write to this folder'
+    # Nor is Program Files taken, whoever runs the setup.
+    Assert-Refused "$env:ProgramFiles\Nadavoria Test" 'needs an administrator'
+    Assert-Refused "${env:ProgramFiles(x86)}\Nadavoria Test" 'needs an administrator'
     Assert-In "$try\d"
 
     Uninstall
     Assert (-not (Test-Path $key)) 'the key is still there'
     Assert (-not (Test-Path $shortcut)) 'the shortcut is still there'
     Assert (-not (Test-Path "$try\d\nadavoria.exe")) 'the program is still there'
-    'All 7 checks passed.'
+    'All 10 checks passed.'
 } finally {
     Uninstall
     if (Test-Path $try) { Remove-Item $try -Recurse -Force }

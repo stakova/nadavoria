@@ -4,10 +4,13 @@
   #define Name "Nadavoria Test"
   #define Id "{{D2B9A1F4-7E55-4A0B-9B2D-3C5E8F1A6D47}"
   #define Setup "nadavoria-test-setup"
+  ; Beside the setup: a test leaves the user's desktop alone.
+  #define Desktop "{src}\desktop"
 #else
   #define Name "Nadavoria"
   #define Id "{{6E0B7C53-3F0B-4C8E-9C1C-6C1B8B0C6B1A}"
   #define Setup "nadavoria-setup"
+  #define Desktop "{userdesktop}"
 #endif
 [Setup]
 ; Windows knows the installed app by this. Never change it, or an update installs beside the old one.
@@ -47,7 +50,7 @@ Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 ; This is what Windows search finds.
 Name: "{userprograms}\{#Name}"; Filename: "{app}\nadavoria.exe"; Comment: "Music player for YouTube Music"
-Name: "{userdesktop}\{#Name}"; Filename: "{app}\nadavoria.exe"; Tasks: desktopicon
+Name: "{#Desktop}\{#Name}"; Filename: "{app}\nadavoria.exe"; Tasks: desktopicon
 
 ; The test build never starts the app: it would be taken for the user's own.
 #ifndef Test
@@ -57,14 +60,26 @@ Filename: "{app}\nadavoria.exe"; Description: "Start Nadavoria"; Flags: nowait p
 
 [Code]
 var
-  // Where the app is installed now; empty the first time.
-  Previous: String;
+  // Where the app is installed now, and its uninstaller; empty the first time.
+  Previous, Uninstaller: String;
+
+function Known(Value: String): String;
+begin
+  if not RegQueryStringValue(HKCU, ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'),
+    Value, Result) then
+    Result := '';
+end;
 
 procedure InitializeWizard;
 begin
-  if not RegQueryStringValue(HKCU, ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'),
-    'InstallLocation', Previous) then
-    Previous := '';
+  Previous := Known('InstallLocation');
+  Uninstaller := RemoveQuotes(Known('UninstallString'));
+end;
+
+function Within(Folder, Parent: String): Boolean;
+begin
+  Parent := AddBackslash(ExpandConstant(Parent));
+  Result := CompareText(Copy(AddBackslash(ExpandFileName(Folder)), 1, Length(Parent)), Parent) = 0;
 end;
 
 // Tries it: makes the folder and a file in it, then removes what was made.
@@ -83,11 +98,20 @@ begin
 end;
 
 function NextButtonClick(Page: Integer): Boolean;
+var
+  Folder, Why: String;
 begin
-  Result := (Page <> wpSelectDir) or CanWrite(RemoveBackslashUnlessRoot(WizardDirValue));
+  Folder := RemoveBackslashUnlessRoot(WizardDirValue);
+  if Page <> wpSelectDir then
+    Why := ''
+  // An administrator's setup could write there, but the app could not.
+  else if Within(Folder, '{commonpf32}') or Within(Folder, '{commonpf64}') then
+    Why := 'Program Files needs an administrator, and updates from inside the app would fail there.'
+  else if not CanWrite(Folder) then
+    Why := 'Nadavoria cannot write to this folder.';
+  Result := Why = '';
   if not Result then
-    SuppressibleMsgBox('Nadavoria cannot write to this folder. Choose one of your own, such as D:\Nadavoria. '
-      + 'Program Files needs an administrator, and updates from inside the app would fail there.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox(Why + ' Choose a folder of your own, such as D:\Nadavoria.', mbError, MB_OK, IDOK);
 end;
 
 // One folder can be spelled in several ways (case, short names, junctions), so a file put in one is looked for in the other.
@@ -101,6 +125,25 @@ begin
   DeleteFile(Probe);
 end;
 
+// Setup writes the shortcut anew only if it is asked for one.
+procedure RemoveShortcut(Target: String);
+var
+  Shortcut: String;
+  Shell, Link: Variant;
+begin
+  Shortcut := ExpandConstant('{#Desktop}\{#Name}.lnk');
+  if not FileExists(Shortcut) then
+    exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Shortcut);
+    if CompareText(Link.TargetPath, Target) = 0 then
+      DeleteFile(Shortcut);
+  except
+    Log('The shortcut could not be read: ' + GetExceptionMessage);
+  end;
+end;
+
 // After a move, one copy remains. Only our own files go; the folder stays if anything else is in it.
 procedure CurStepChanged(Step: TSetupStep);
 var
@@ -110,12 +153,17 @@ begin
   if (Step <> ssPostInstall) or (Old = '') or not FileExists(AddBackslash(Old) + 'nadavoria.exe')
     or not Elsewhere(Old, ExpandConstant('{app}')) then
     exit;
+  // By the name that Windows knows: the folder may hold another program's, too.
+  if CompareText(ExtractFileDir(Uninstaller), Old) = 0 then
+  begin
+    DeleteFile(Uninstaller);
+    DeleteFile(ChangeFileExt(Uninstaller, '.dat'));
+  end;
   Old := AddBackslash(Old);
+  RemoveShortcut(Old + 'nadavoria.exe');
   DeleteFile(Old + 'nadavoria.exe');
   DeleteFile(Old + 'nadavoria.old.exe');
   DeleteFile(Old + 'LICENSE');
   DeleteFile(Old + 'THIRD-PARTY-NOTICES.txt');
-  DeleteFile(Old + 'unins000.exe');
-  DeleteFile(Old + 'unins000.dat');
   RemoveDir(RemoveBackslashUnlessRoot(Old));
 end;
