@@ -19,6 +19,8 @@ const BUNDLED: [(&str, &str); 1] = [("Firefly Hollow", include_str!("../assets/p
 /// The pixel art that is always there. Any other `scene` is the id of an installed theme.
 pub const FOREST: &str = "forest";
 const MAX_FILE: u64 = 64 << 10;
+/// Characters of a text such as a font's name.
+const MAX_TEXT: usize = 100;
 
 /// Red, green, blue, opacity.
 pub type Rgba = [u8; 4];
@@ -63,7 +65,13 @@ macro_rules! theme {
     (@read color $v:ident $d:expr) => {
         $v.as_str().and_then(color).ok_or("needs a colour such as \"#ffb454\"")?
     };
-    (@read text $v:ident $d:expr) => { $v.as_str().ok_or("needs a text in quotes")?.trim().into() };
+    (@read text $v:ident $d:expr) => {
+        $v.as_str()
+            .map(str::trim)
+            .filter(|s| s.chars().count() <= MAX_TEXT)
+            .ok_or_else(|| format!("needs a text in quotes, of at most {MAX_TEXT} characters"))?
+            .into()
+    };
     (@read scene $v:ident $d:expr) => {
         $v.as_str()
             .filter(|s| pack::is_id(s))
@@ -233,6 +241,8 @@ pub fn load(folder: &Path, name: &str) -> (Theme, Vec<String>) {
                 let (t, mut notes) = parse(&json);
                 if t.scene != FOREST && !pack::is_installed(folder, &t.scene) {
                     notes.push(format!("“scene” needs the theme “{}”. Get it under More themes.", t.scene));
+                } else if let Some(pixel) = pack::is_pixel(folder, &t.scene).filter(|p| *p != t.pixel_art) {
+                    notes.push(format!("“scene” is “{}”, and that needs “pixel_art” to be {pixel}.", t.scene));
                 }
                 (t, notes)
             }
@@ -288,6 +298,9 @@ mod tests {
             assert_eq!(notes.iter().filter(|n| n.contains(&format!("“{key}”"))).count(), 1, "{key}: {notes:?}");
         }
         assert_eq!(notes.len(), 3);
+        let (t, notes) = parse(&format!(r#"{{"font": "{}", "title_font": "{}"}}"#, "é".repeat(100), "é".repeat(101)));
+        assert_eq!((t.font.chars().count(), &t.title_font), (100, &Theme::default().title_font));
+        assert_eq!(notes, ["“title_font” needs a text in quotes, of at most 100 characters."]);
         assert!(parse("{\n\"accent\": }").1[0].starts_with("Line 2"));
         assert_eq!(parse("[]").1.len(), 1);
     }
@@ -333,6 +346,12 @@ mod tests {
         assert_eq!(notes, ["“scene” needs the theme “papercut-light”. Get it under More themes."]);
         pack::install(d.path(), "papercut-light", LIGHT).unwrap();
         assert_eq!(load(d.path(), "Mine").1, Vec::<String>::new());
+        // Its art is of one kind only.
+        std::fs::write(file(d.path(), "Mine"), r#"{"scene": "papercut-light", "pixel_art": true}"#).unwrap();
+        assert_eq!(load(d.path(), "Mine").1, ["“scene” is “papercut-light”, and that needs “pixel_art” to be false."]);
+        pack::install(d.path(), "wayang", include_bytes!("../TESTDATA/themes/wayang.theme")).unwrap();
+        std::fs::write(file(d.path(), "Mine"), r#"{"scene": "wayang"}"#).unwrap();
+        assert_eq!(load(d.path(), "Mine").1, ["“scene” is “wayang”, and that needs “pixel_art” to be true."]);
         let (t, notes) = parse(r#"{"scene": "../moon"}"#);
         assert_eq!((&*t.scene, t.drawn(), notes.len()), (FOREST, None, 1));
     }

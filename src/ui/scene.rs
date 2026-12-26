@@ -46,6 +46,9 @@ pub const OVER: f32 = 24.0;
 /// The drawings behind a light theme's window, and in its floating one.
 const GROUND: (f32, f32) = (3840.0, 2160.0);
 const FLOAT: (f32, f32) = (1200.0, 600.0);
+/// A half that is wider goes to and fro between these two, so letters are no good there. Ornaments lie
+/// nearer to the edge, and what joins the drawing's own halves further in.
+const TURN: (f32, f32) = (456.0, 532.0);
 /// Under words each part of a colour lies nearer to the ground's than this.
 const QUIET: u8 = 40;
 /// How well words can be read, at the least.
@@ -54,6 +57,10 @@ const READS: f32 = 4.5;
 /// Nothing in a scene lies further away or is larger than this, however its groups move it; ours reach
 /// 2600. A wide window makes it up to twenty times as large, and tiny-skia panics from some 100 million on.
 const FAR: f32 = 10_000.0;
+/// So many shapes the progress line and the player's ornament may have at most, and so many points with
+/// those of their clips: the window waits for them. Ours have up to 141 and 17 500.
+const MAX_SHAPES: usize = 500;
+const MAX_POINTS: usize = 60_000;
 
 /// What stays, or what is there at some moments.
 #[derive(Deserialize)]
@@ -241,6 +248,14 @@ impl Node {
     fn far(&self) -> f32 {
         let points = self.d.iter().flat_map(Track::values).flat_map(|d| &d.0).flat_map(|p| p.points());
         points.fold(1.0, |far, p| far.max(p.x.abs()).max(p.y.abs()))
+    }
+
+    /// How many shapes and groups it is, and how many points they have; `clips` says it of each clip.
+    fn size(&self, clips: &[usize]) -> (usize, usize) {
+        let own = self.d.iter().flat_map(Track::values).flat_map(|d| &d.0).map(|p| p.points().len()).max();
+        let clip = self.c.iter().flat_map(Track::values).filter_map(|c| clips.get(*c)).max();
+        let all = (1, own.unwrap_or(0) + clip.unwrap_or(&0));
+        self.k.iter().map(|k| k.size(clips)).fold(all, |all, k| (all.0 + k.0, all.1 + k.1))
     }
 
     /// See `Scene::sound`. The groups around it make it at most so much `larger` and move it so far `off`;
@@ -905,7 +920,7 @@ impl<'a> Frame<'a> {
 
 impl Scene {
     /// Whether nothing in it could stop the painter, which asks no more: no number is out of reach, no
-    /// clip or gradient is missing, and the moments follow each other.
+    /// clip or gradient is missing, the moments follow each other, and what the window paints is small.
     pub fn sound(&self) -> bool {
         let some = [&self.scene, &self.panel, &self.ground, &self.float].into_iter().flatten();
         let shapes = some.chain([&self.bar]).chain(self.clips.iter().flatten());
@@ -915,7 +930,14 @@ impl Scene {
             let m = g.m.iter().chain(&g.at).all(|n| n.abs() <= FAR);
             m && matches!(g.at.len(), 3 | 4) && !g.stops.is_empty() && g.stops.iter().all(|s| s.0.is_finite())
         };
-        self.gradients.iter().all(gradient) && shapes.into_iter().all(|n| n.sound(self, &clips, 1.0, 0.0))
+        let points: Vec<usize> = self.clips.iter().map(|c| c.iter().map(|n| n.size(&[]).1).sum()).collect();
+        let small = |n: &Node| {
+            let (shapes, all) = n.size(&points);
+            shapes <= MAX_SHAPES && all <= MAX_POINTS
+        };
+        self.gradients.iter().all(gradient)
+            && shapes.into_iter().all(|n| n.sound(self, &clips, 1.0, 0.0))
+            && self.panel.iter().chain([&self.bar]).all(small)
     }
 
     /// Whether it has no picture that changes beside the page.
@@ -967,7 +989,7 @@ impl Scene {
     /// from the lower edge up.
     pub fn float(&self, width: u32, height: u32, scale: f32, color: Rgba) -> Picture {
         let Some(float) = &self.float else { return Picture::new(0, 0) };
-        let parts = halves(width, FLOAT.0, scale, height as f32 - FLOAT.1 * scale);
+        let parts = to_and_fro(width, scale, height as f32 - FLOAT.1 * scale);
         let image = ground_of(color, width, height).and_then(|p| self.image(float, 0.0, p, &parts));
         image.map_or_else(|| Picture::new(0, 0), |p| picture(&p))
     }
@@ -1080,6 +1102,30 @@ fn halves(width: u32, long: f32, scale: f32, down: f32) -> [(Transform, u32, u32
     let left = Transform::from_scale(scale, scale).post_translate(0.0, down);
     let right = left.post_translate(width as f32 - long * scale, 0.0);
     [(left, 0, width / 2), (right, width / 2, width)]
+}
+
+/// Where a floating window's drawing goes: like `halves`, but wide ones turn round at `TURN`. How far it
+/// is between two turns is stretched a little, so that the last one is where the halves meet.
+fn to_and_fro(width: u32, scale: f32, down: f32) -> Vec<(Transform, u32, u32)> {
+    let both @ [(left, _, half), (right, ..)] = halves(width, FLOAT.0, scale, down);
+    let (w, first, long) = (width as f32, (TURN.0 * scale).round(), (TURN.1 - TURN.0) * scale);
+    let room = w / 2.0 - first;
+    if room <= long {
+        return both.to_vec();
+    }
+    let turns = (room / long).round() as u32;
+    let mut all = vec![(left, 0, first as u32), (right, width - first as u32, width)];
+    for i in 0..turns {
+        // So far from the window's edge, on both sides.
+        let at = |i: u32| first + room / turns as f32 * i as f32;
+        let (from, to) = (at(i).round() as u32, if i + 1 < turns { at(i + 1).round() as u32 } else { width - half });
+        let by = room / turns as f32 / long;
+        let (by, off) = if i % 2 == 0 { (by, at(i) - first * by) } else { (-by, at(i + 1) + first * by) };
+        let across = |off: f32| Transform::from_row(by, 0.0, 0.0, 1.0, off, 0.0);
+        all.push((left.post_concat(across(off)), from, to.min(half)));
+        all.push((right.post_concat(across(w - off - by * w)), width - to, width - from));
+    }
+    all
 }
 
 pub fn moment(at: f32) -> f32 {
@@ -1459,16 +1505,20 @@ fn put(to: &mut Picture, from: &Pixmap, left: usize, top: usize) -> bool {
     true
 }
 
+/// Between two pictures of one size; `u` goes from 0 to 256.
+pub fn fade(from: &Picture, to: &Picture, u: u16) -> Picture {
+    let mut out = Picture::new(from.width(), from.height());
+    let both = from.as_bytes().iter().zip(to.as_bytes());
+    for (to, (a, b)) in out.make_mut_bytes().iter_mut().zip(both) {
+        *to = ((*a as u16 * (256 - u) + *b as u16 * u) >> 8) as u8;
+    }
+    out
+}
+
 impl Slab {
     /// All of it at that step, where nothing moves.
     fn fade(&self, step: u32) -> Picture {
-        let u = (step * 256 / self.steps) as u16;
-        let mut out = Picture::new(self.begin.width(), self.begin.height());
-        let both = self.begin.as_bytes().iter().zip(self.end.as_bytes());
-        for (to, (a, b)) in out.make_mut_bytes().iter_mut().zip(both) {
-            *to = ((*a as u16 * (256 - u) + *b as u16 * u) >> 8) as u8;
-        }
-        out
+        fade(&self.begin, &self.end, (step * 256 / self.steps) as u16)
     }
 
     /// How a piece of it looks at that step.
@@ -1699,6 +1749,21 @@ mod tests {
                 let float = s.float(width, px(150.0), scale, [9, 9, 9, 255]);
                 let float = Image::from_rgb8(float).to_rgba8().unwrap();
                 assert_eq!(ends(float, px(145.0)), (long, long), "{width}, {scale}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_floating_window_has_ornaments_at_its_ends_only() {
+        let float = json!({"d": "M0 0H80V600H0ZM1120 0H1200V600H1120ZM80 590H1120V600H80Z", "f": "#fff"});
+        let s = light(json!({}), json!({}), float);
+        for width in [700, 1000, 1141, 1950, 2400, 3001, 8000] {
+            for (scale, long) in [(1.0, 80), (1.25, 100)] {
+                let p = s.float(width, 150, scale, [9, 9, 9, 255]);
+                let rows: Vec<_> = p.as_slice().chunks(width as usize).collect();
+                assert!(rows[149].iter().all(|p| *p == WHITE), "{width}, {scale}");
+                let ends = |x: usize| x < long || x >= width as usize - long;
+                assert!(rows[9].iter().enumerate().all(|(x, p)| (*p == WHITE) == ends(x)), "{width}, {scale}");
             }
         }
     }

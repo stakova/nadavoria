@@ -26,7 +26,7 @@ pub(crate) const MAX_FILE: u64 = 4 << 20;
 const MAX_JSON: u64 = 16 << 20;
 /// So many lists and objects a file may have; the largest of ours has 13 600. An empty shape is three
 /// bytes there and most of a kilobyte here.
-const MAX_PARTS: usize = 100_000;
+const MAX_PARTS: usize = 40_000;
 /// So deep they may lie in each other; 14 in ours. Each level takes from the stack.
 const MAX_DEEP: usize = 32;
 const DAMAGED: &str = "This is not a theme, or the file is damaged.";
@@ -224,7 +224,7 @@ pub fn art(themes: &Path, scene: &str) -> Result<Art> {
 
 /// The installed themes by name. What does not read is left out.
 pub(crate) fn covers(themes: &Path) -> Vec<Cover> {
-    type Known = HashMap<PathBuf, (SystemTime, Option<Cover>)>;
+    type Known = HashMap<PathBuf, ((SystemTime, u64), Option<Cover>)>;
     // The names are asked for again and again, and to read twelve large files takes too long for that.
     static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
     let mut known = KNOWN.lock().unwrap();
@@ -234,10 +234,10 @@ pub(crate) fn covers(themes: &Path) -> Vec<Cover> {
         .filter_map(|f| {
             let p = f.path();
             let id = p.file_name()?.to_str()?.strip_suffix(".theme")?;
-            let when = f.metadata().and_then(|m| m.modified()).ok()?;
-            if known.get(&p).is_none_or(|k| k.0 != when) {
+            let is = f.metadata().and_then(|m| Ok((m.modified()?, m.len()))).ok()?;
+            if known.get(&p).is_none_or(|k| k.0 != is) {
                 let cover = bytes(&p).and_then(|b| cover(&b)).ok().map(|c| c.0);
-                known.insert(p.clone(), (when, cover.filter(|c| c.id == id)));
+                known.insert(p.clone(), (is, cover.filter(|c| c.id == id)));
             }
             known[&p].1.clone()
         })
@@ -254,6 +254,11 @@ pub fn installed(themes: &Path) -> Vec<(String, String)> {
 /// How the installed theme of that name looks.
 pub fn look(themes: &Path, name: &str) -> Option<Theme> {
     covers(themes).into_iter().find(|c| c.name == name).map(|c| c.look)
+}
+
+/// Whether the art of the installed theme of that id is pixel art.
+pub fn is_pixel(themes: &Path, id: &str) -> Option<bool> {
+    covers(themes).into_iter().find(|c| c.id == id).map(|c| c.look.pixel_art)
 }
 
 /// Keeps the theme, in place of an older one. What is wrong changes nothing.
@@ -393,7 +398,7 @@ pub(crate) mod tests {
             json!({"o": {"t": [0], "v": [1, 0]}}),
             json!({"o": {"t": [5, 5], "v": [1, 0]}}),
             json!({"o": {"t": [9, 5], "v": [1, 0]}}),
-            json!({"k": vec![json!([]); 200_000]}),
+            json!({"k": vec![json!({}); 50_000]}),
             deep(16),
         ] {
             let what: String = bad.to_string().chars().take(80).collect();
@@ -403,6 +408,13 @@ pub(crate) mod tests {
                 let file = with(&shape(json!({})), |v| v["drawn"][key] = bad.clone());
                 assert!(matches!(read(&file), Err(Error::Refused(_))), "{key}: {what}");
             }
+        }
+        // What the window paints itself is smaller than the rest may be.
+        let many = |key: &str, node: Value| read(&with(&shape(json!({})), |v| v["drawn"][key] = node));
+        let line = format!("M0 0{}", "L9 9".repeat(70_000));
+        for node in [json!({"k": vec![json!({}); 600]}), json!({"d": line})] {
+            assert!(many("ground", node.clone()).is_ok());
+            assert!(many("bar", node.clone()).is_err() && many("panel", node).is_err());
         }
         // A clip goes where the shape does that it is for.
         let clipped = |clip: &str, m: Value| {
@@ -439,6 +451,12 @@ pub(crate) mod tests {
         // Changed since it was listed last.
         fs::write(folder.join("wayang.theme"), with(WAYANG, |v| v["name"] = json!("Shadows"))).unwrap();
         assert_eq!(installed(&themes)[1].1, "Shadows");
+        // By a copy that kept the time, too.
+        let wayang = folder.join("wayang.theme");
+        let when = fs::metadata(&wayang).unwrap().modified().unwrap();
+        fs::write(&wayang, WAYANG).unwrap();
+        fs::File::options().write(true).open(&wayang).unwrap().set_modified(when).unwrap();
+        assert_eq!(installed(&themes)[1].1, "Wayang");
 
         fs::write(d.path().join("settings.theme"), PAPERCUT).unwrap();
         fs::write(themes.join("settings.theme"), PAPERCUT).unwrap();

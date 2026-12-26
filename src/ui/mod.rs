@@ -130,8 +130,32 @@ struct Dress {
     began: Option<Instant>,
 }
 
-/// The place, the colour under it, and the theme that a still picture was painted for.
-type StillOf = (scene::View, theme::Rgba, i32);
+impl Dress {
+    /// How far the colours are on their way, 0 to 1.
+    fn way(&self) -> f32 {
+        let way = self.began.map_or(1.0, |t| (t.elapsed().as_secs_f32() / GLIDE_S / self.own.motion).min(1.0));
+        way * way * (3.0 - 2.0 * way)
+    }
+}
+
+/// The ground of a light theme on its way to another colour.
+struct Passing {
+    from: images::Pixels,
+    to: images::Pixels,
+    /// How far the other colours were when it began.
+    since: f32,
+}
+
+impl Passing {
+    fn at(&self, way: f32) -> images::Pixels {
+        let u = (way - self.since) / (1.0 - self.since).max(f32::EPSILON);
+        scene::fade(&self.from, &self.to, (u.clamp(0.0, 1.0) * 256.0) as u16)
+    }
+}
+
+/// The place, the radius of its corners, the colour under it, and the theme that a still picture was
+/// painted for.
+type StillOf = (scene::View, f32, theme::Rgba, i32);
 
 /// A still picture of a theme on the player or behind the floating lyrics.
 #[derive(Default)]
@@ -197,6 +221,7 @@ struct Ui {
     painting: Cell<bool>,
     /// What the ground of a light theme was painted for last.
     grounded: Cell<Option<StillOf>>,
+    passing: RefCell<Option<Passing>>,
     /// The player's ornament in a light theme.
     panel_art: Still,
     /// The next piece of it, once made.
@@ -314,6 +339,9 @@ pub fn show_window() {
 /// Shows the window until the user quits.
 pub fn run(app: Arc<App>) -> Result<()> {
     let broken = |e: slint::PlatformError| Error::Refused(format!("The window did not open: {e}"));
+    // Reads the installed themes while the window is made, which would wait for each of them later.
+    let themes = app.paths.themes();
+    let _ = std::thread::Builder::new().name("themes".into()).spawn(move || pack::installed(&themes));
     let window = AppWindow::new().map_err(broken)?;
     window.set_app_icon(shell::icon());
     let tray = Tray::new().inspect_err(|e| log::line(&format!("no tray: {e}"))).ok();
@@ -372,6 +400,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         tiles,
         painting: Cell::default(),
         grounded: Cell::default(),
+        passing: RefCell::default(),
         panel_art: Still::default(),
         ahead: RefCell::default(),
         making: Cell::default(),
@@ -810,6 +839,7 @@ impl Ui {
         look.set_worn(look.get_worn().wrapping_add(1));
         self.staged.take();
         self.ahead.take();
+        self.passing.take();
         self.tiles.set_vec(vec![]);
         look.set_panel_art(slint::Image::default());
         let stage = self.dress.borrow().stage.clone();
@@ -1032,9 +1062,14 @@ impl Ui {
             return;
         }
         let glides = !at_once && d.own.motion > 0.0;
+        let was = d.way();
         d.from = d.shown.clone();
         d.to = to;
         d.began = glides.then(Instant::now);
+        // Until the ground has the new colour it goes on to the last one from where it is.
+        if let Some(p) = self.passing.borrow_mut().as_mut().filter(|_| glides) {
+            (p.from, p.since) = (p.at(was), 0.0);
+        }
         drop(d);
         self.color();
         self.paint();
@@ -1050,18 +1085,22 @@ impl Ui {
     /// Paints the window as far as the glide has come.
     fn color(&self) {
         let mut d = self.dress.borrow_mut();
-        let way = d.began.map_or(1.0, |t| (t.elapsed().as_secs_f32() / GLIDE_S / d.own.motion).min(1.0));
+        let way = d.way();
         if way == 1.0 {
             d.began = None;
             self.glide.stop();
         }
-        d.shown = tone::between(&d.from, &d.to, way * way * (3.0 - 2.0 * way));
+        d.shown = tone::between(&d.from, &d.to, way);
         let t = &d.shown;
         put_colors(&Look::get(&self.window), t);
         if let Some(f) = &*self.floating.borrow() {
             put_colors(&f.global::<Look>(), t);
         }
         shell::title_bar(self.window.window(), t.background, t.text);
+        if let Some(p) = self.passing.take() {
+            self.show_ground(p.at(way));
+            *self.passing.borrow_mut() = (way < 1.0).then_some(p);
+        }
     }
 
     fn sizes(&self) -> Sizes {
@@ -2126,7 +2165,7 @@ impl Ui {
 
     /// Paints what stands still behind a light theme, when it is not the one there already.
     fn paint_ground(self: &Rc<Self>, scene: Arc<scene::Scene>, view: scene::View, color: theme::Rgba) {
-        let of = (view, color, Look::get(&self.window).get_worn());
+        let of = (view, 0.0, color, Look::get(&self.window).get_worn());
         if self.grounded.get() == Some(of) {
             return;
         }
@@ -2135,21 +2174,28 @@ impl Ui {
             move || scene.ground(&view, color),
             move |ui, picture| {
                 ui.painting.set(false);
-                if Look::get(&ui.window).get_worn() == of.2 {
-                    let (width, height) = (picture.width() as i32, picture.height() as i32);
-                    ui.tiles.set_vec(vec![Tile {
-                        x: 0,
-                        y: 0,
-                        width,
-                        height,
-                        picture: slint::Image::from_rgb8(picture),
-                    }]);
+                if Look::get(&ui.window).get_worn() == of.3 {
+                    // Another colour comes as slowly as those of the window.
+                    let since = ui.dress.borrow().way();
+                    let old = ui.tiles.row_data(0).and_then(|t| t.picture.to_rgb8()).filter(|_| since < 1.0);
+                    let from = old.filter(|o| (o.width(), o.height()) == (picture.width(), picture.height()));
+                    ui.passing.take();
+                    match from {
+                        Some(from) => *ui.passing.borrow_mut() = Some(Passing { from, to: picture, since }),
+                        None => ui.show_ground(picture),
+                    }
                     ui.grounded.set(Some(of));
                 }
                 // The window may have another size by now.
                 ui.paint();
             },
         );
+    }
+
+    fn show_ground(&self, picture: images::Pixels) {
+        let (width, height) = (picture.width() as i32, picture.height() as i32);
+        let tile = Tile { x: 0, y: 0, width, height, picture: slint::Image::from_rgb8(picture) };
+        if self.tiles.row_count() == 1 { self.tiles.set_row_data(0, tile) } else { self.tiles.set_vec(vec![tile]) }
     }
 
     /// Paints what lies behind the floating lyrics.
@@ -2199,8 +2245,8 @@ impl Ui {
         let (w, h, radius) = still.size.get();
         let px = |l: f32| (l * scale).round().clamp(0.0, 8000.0) as u32;
         let view = scene::View { width: px(w), height: px(h), scale, ..Default::default() };
-        let of = (view, color, Look::get(&self.window).get_worn());
-        if still.of.get().is_none_or(|o| o.0.width == 0 || o.2 != of.2) {
+        let of = (view, radius, color, Look::get(&self.window).get_worn());
+        if still.of.get().is_none_or(|o| o.0.width == 0 || o.3 != of.3) {
             still.of.set(Some(of));
             return show(self, paint(view, radius));
         }
@@ -2212,7 +2258,7 @@ impl Ui {
             move || paint(view, radius),
             move |ui, art| {
                 which(ui).painting.set(false);
-                if Look::get(&ui.window).get_worn() == of.2 {
+                if Look::get(&ui.window).get_worn() == of.3 {
                     which(ui).of.set(Some(of));
                     show(ui, art);
                 }
@@ -2529,5 +2575,17 @@ impl Ui {
                 },
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ground_takes_its_colour_with_the_others() {
+        let plain = |c: u8| images::Pixels::clone_from_slice(&[c; 6], 2, 1);
+        let p = Passing { from: plain(0), to: plain(200), since: 0.2 };
+        assert_eq!([0.1, 0.2, 0.6, 1.0].map(|way| p.at(way).as_bytes()[0]), [0, 0, 100, 200]);
     }
 }
