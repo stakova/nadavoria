@@ -81,6 +81,14 @@ try {
     Assert (Test-Path "$try\c\mine.txt") 'a file of the user''s was removed'
     Assert (-not (Test-Path "$try\c\nadavoria.exe")) 'the old program is still there'
 
+    # What Windows runs to uninstall is deleted only if it looks like an uninstaller of ours.
+    Set-Content "$try\d\other.exe" 'another'
+    Set-ItemProperty $key UninstallString "`"$try\d\other.exe`""
+    Install "$try\f"
+    Assert (Test-Path "$try\d\other.exe") 'a program that is no uninstaller was removed'
+    Remove-Item "$try\d" -Recurse
+    Install "$try\d"
+
     # The same folder under another name is not an old copy. (Not a junction: setup will not write through one.)
     $drive = [string][char[]](90..68 | Where-Object { -not (Test-Path "$([char]$_):\") } | Select-Object -First 1) + ':'
     subst $drive $try
@@ -99,13 +107,16 @@ try {
     # Nor is Program Files taken, whoever runs the setup.
     Assert-Refused "$env:ProgramFiles\Nadavoria Test" 'needs an administrator'
     Assert-Refused "${env:ProgramFiles(x86)}\Nadavoria Test" 'needs an administrator'
+    # Its short name is no way around that. Some drives have none.
+    $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:ProgramFiles).ShortPath
+    Assert-Refused "$short\Nadavoria Test" 'needs an administrator'
     Assert-In "$try\d"
 
     Uninstall
     Assert (-not (Test-Path $key)) 'the key is still there'
     Assert (-not (Test-Path $shortcut)) 'the shortcut is still there'
     Assert (-not (Test-Path "$try\d\nadavoria.exe")) 'the program is still there'
-    'All 10 checks passed.'
+    'All 12 checks passed.'
 } finally {
     Uninstall
     if (Test-Path $try) { Remove-Item $try -Recurse -Force }

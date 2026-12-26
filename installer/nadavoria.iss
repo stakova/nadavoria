@@ -76,10 +76,18 @@ begin
   Uninstaller := RemoveQuotes(Known('UninstallString'));
 end;
 
+// By short names, for a folder can be given by either; one that is not there yet has only its own.
 function Within(Folder, Parent: String): Boolean;
+var
+  Last: String;
 begin
-  Parent := AddBackslash(ExpandConstant(Parent));
-  Result := CompareText(Copy(AddBackslash(ExpandFileName(Folder)), 1, Length(Parent)), Parent) = 0;
+  Folder := ExpandFileName(Folder);
+  Parent := GetShortName(ExpandConstant(Parent));
+  repeat
+    Result := CompareText(GetShortName(Folder), Parent) = 0;
+    Last := Folder;
+    Folder := ExtractFileDir(Folder);
+  until Result or (Folder = Last);
 end;
 
 // Tries it: makes the folder and a file in it, then removes what was made.
@@ -154,7 +162,7 @@ begin
     or not Elsewhere(Old, ExpandConstant('{app}')) then
     exit;
   // By the name that Windows knows: the folder may hold another program's, too.
-  if CompareText(ExtractFileDir(Uninstaller), Old) = 0 then
+  if (CompareText(ExtractFileDir(Uninstaller), Old) = 0) and WildcardMatch(Lowercase(ExtractFileName(Uninstaller)), 'unins*.exe') then
   begin
     DeleteFile(Uninstaller);
     DeleteFile(ChangeFileExt(Uninstaller, '.dat'));
