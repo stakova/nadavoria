@@ -20,6 +20,7 @@ AppId={#Id}
 AppName={#Name}
 AppVersion={#Version}
 VersionInfoVersion={#Version}
+VersionInfoProductTextVersion={#Version}
 AppPublisher=stakova
 AppPublisherURL=https://github.com/stakova/nadavoria
 ; For this user only, so nobody is asked for an administrator. The same folder as scripts/install.ps1.

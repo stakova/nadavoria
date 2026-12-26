@@ -1,0 +1,118 @@
+# A tag such as v1.2.3 builds that version here and leaves it as a draft release, for a person to publish.
+# A pull request that touches the build only tries it.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: [.github/workflows/release.yml, scripts/release.ps1, installer/**, build.rs]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read # SignPath checks where the files were built.
+    env:
+      # Signing is off until this variable is set, together with the secret SIGNPATH_API_TOKEN.
+      SIGN: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The tag is the version in Cargo.toml
+        if: github.event_name == 'push'
+        shell: bash
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: rustup toolchain install
+      - run: scripts/release.ps1
+
+      # The program first, for the setup has to hold the signed one.
+      - if: env.SIGN == 'true'
+        id: program
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-program
+          path: target/dist/release/nadavoria.exe
+          if-no-files-found: error
+      - if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: nadavoria
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: program
+          github-artifact-id: ${{ steps.program.outputs.artifact-id }}
+          # Somebody has to approve each request.
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: target/dist/release
+      - if: env.SIGN == 'true'
+        run: scripts/release.ps1 -SetupOnly
+      - if: env.SIGN == 'true'
+        id: setup
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-setup
+          path: target/dist/nadavoria-setup.exe
+          if-no-files-found: error
+      - if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: nadavoria
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: target/dist
+
+      - name: Collect the files
+        run: |
+          $files = 'target/dist/nadavoria-setup.exe', 'target/dist/release/nadavoria.exe'
+          if ($env:SIGN -eq 'true') {
+            foreach ($file in $files) {
+              $status = (Get-AuthenticodeSignature $file).Status
+              if ($status -ne 'Valid') { throw "The signature of $file is $status." }
+            }
+          }
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item ($files + 'LICENSE', 'THIRD-PARTY-NOTICES.txt') out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: out
+          if-no-files-found: error
+
+  # Apart from the build, so that no library's build script runs where a release can be changed.
+  draft:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: out
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          POLICY: ${{ github.server_url }}/${{ github.repository }}#code-signing-policy
+        run: |
+          cd out
+          {
+            echo "[Code signing policy]($POLICY). SHA-256 of the files:"
+            echo
+            echo '```'
+            sha256sum nadavoria-setup.exe nadavoria.exe
+            echo '```'
+          } > ../notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "Nadavoria ${GITHUB_REF_NAME#v}" --notes-file ../notes.md ./*
