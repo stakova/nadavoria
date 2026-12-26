@@ -770,6 +770,8 @@ export component Link inherits Rectangle {
 export component Scroll inherits Rectangle {
     in-out property <length> content-y <=> flick.content-y;
     in property <length> content-height;
+    // How much of its lower end something else covers.
+    in property <length> covered: Theme.covered;
     out property <length> visible-height: root.height;
     callback scrolled;
     public function to(y: length, soft: bool) {
@@ -778,8 +780,8 @@ export component Scroll inherits Rectangle {
     }
     // Brings a piece above what the player covers.
     public function reveal(y: length, height: length) {
-        if (y + height > root.height - Theme.covered - root.content-y) {
-            root.to(y + height - root.height + Theme.covered + 12px, true);
+        if (y + height > root.height - root.covered - root.content-y) {
+            root.to(y + height - root.height + root.covered + 12px, true);
         }
     }
     flick := Flickable {
@@ -796,7 +798,7 @@ export component Scroll inherits Rectangle {
         x: root.width - 14px;
         y: 10px;
         width: 14px;
-        height: root.height - Theme.covered - 10px;
+        height: root.height - root.covered - 10px;
         bar := TouchArea {
             property <length> from;
             property <length> free: self.height - thumb.height;

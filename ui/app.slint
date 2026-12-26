@@ -1,12 +1,13 @@
 import { Spot, Stage, Theme, Tile } from "theme.slint";
 import { Button, Cover, Edge, Hint, Icon, IconButton, Ring, Scene } from "controls.slint";
-import { Backend, Nav, Now, Page, Prefs, Tip, Update, Words } from "state.slint";
+import { Backend, Lists, Nav, Now, Page, Prefs, Tip, Update, Words } from "state.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
+import { ListsView } from "lists.slint";
 export { Tray, TrayMenu } from "tray.slint";
 export { Floating } from "floating.slint";
 
-export { Backend, Now, Page, Prefs, Spot, Stage, Theme, Tile, Update, Words }
+export { Backend, Lists, Now, Page, Prefs, Spot, Stage, Theme, Tile, Update, Words }
 
 component NavItem inherits Rectangle {
     in property <Nav> to;
@@ -160,7 +161,7 @@ export component AppWindow inherits Window {
                 if (e.text == "f" || e.text == "F") { Backend.go(Nav.search); return accept; }
                 return reject;
             }
-            if (e.text == Key.Escape) { Backend.back(); return accept; }
+            if (e.text == Key.Escape) { if (Lists.open) { Backend.close-lists(); } else { Backend.back(); } return accept; }
             if (e.text == "/") { Backend.go(Nav.search); return accept; }
             if (e.text == Key.Space) { if (!e.repeat) { Backend.toggle(); } return accept; }
             if (e.text == Key.LeftArrow) { Backend.seek(max(0, Now.position - 5)); return accept; }
@@ -169,6 +170,8 @@ export component AppWindow inherits Window {
             if (e.text == Key.DownArrow) { Backend.volume(max(0, Now.volume - 0.05)); return accept; }
             if (e.text == "l" || e.text == "L") { if (Now.any) { art.turn(); } return accept; }
             if (e.text == "f" || e.text == "F") { Backend.float(); return accept; }
+            if (e.text == "h" || e.text == "H") { if (Now.any && !e.repeat) { Backend.heart(); } return accept; }
+            if (e.text == "p" || e.text == "P") { if (Now.any && !e.repeat) { Backend.choose-list(); } return accept; }
             if (e.text == "m" || e.text == "M") { player.mute(); return accept; }
             if (e.text == "s" || e.text == "S") { Backend.shuffle(); return accept; }
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
@@ -304,6 +307,7 @@ export component AppWindow inherits Window {
             }
             Ring { on: scope.has-focus; radius: art.border-radius; }
         }
+        ListsView { width: 100%; height: 100%; }
         tip := Rectangle {
             property <bool> shows: Tip.text != "";
             property <string> last;

@@ -2,6 +2,7 @@
 //! It runs on the main thread; whatever waits runs on a worker and comes back with `later`.
 
 pub mod images;
+mod mine;
 pub(crate) mod pixel;
 pub mod scene;
 pub mod shell;
@@ -46,6 +47,7 @@ use crate::{
     update,
 };
 use images::Images;
+use mine::Likes;
 use shell::{Action, Media};
 use views::{
     Block, Items, Layout, Loaded, Place, RowRef, Sizes, State, Strip, Views, blocks, format_size, format_time, home,
@@ -242,6 +244,9 @@ struct Ui {
     queue_version: Cell<u64>,
     downloads: RefCell<Vec<Coming>>,
     accounts: RefCell<Vec<Profile>>,
+    likes: RefCell<Likes>,
+    /// The song that a playlist is being chosen for.
+    putting: RefCell<Option<Track>>,
     /// Lyrics of the last tracks, newest last; none for a track without.
     words: RefCell<Vec<(String, Option<Lyrics>)>>,
     /// The track whose lyrics show or are on their way.
@@ -434,6 +439,8 @@ pub fn run(app: Arc<App>) -> Result<()> {
         queue_version: Cell::new(u64::MAX),
         downloads: RefCell::default(),
         accounts: RefCell::default(),
+        likes: RefCell::default(),
+        putting: RefCell::default(),
         words: RefCell::default(),
         words_of: RefCell::default(),
         parts: RefCell::default(),
@@ -466,9 +473,11 @@ pub fn run(app: Arc<App>) -> Result<()> {
         saved: Cell::new((0, first.volume, first.queue.shuffle, first.queue.repeat)),
     });
     UI.set(Some(ui.clone()));
+    Prefs::get(&ui.window).set_signed_in(ui.app.account.signed_in());
     ui.connect();
     ui.dress();
     ui.go(Place::Home);
+    ui.learn_likes();
     ui.show_player();
     ui.fetch_missing();
     // The first page comes first.
@@ -745,6 +754,12 @@ impl Ui {
             ui.change(|s| s.romaji = on);
             ui.romanize();
         });
+        on!(on_heart, |ui| ui.heart());
+        on!(on_choose_list, |ui| ui.app.player.snapshot().track.into_iter().for_each(|t| ui.choose_list(t)));
+        on!(on_put_in, |ui, id, name| ui.put_in(Some(id.into()), name.into()));
+        on!(on_put_in_new, |ui, name| ui.put_in(None, name.into()));
+        on!(on_ask_lists, |ui| ui.ask_lists());
+        on!(on_close_lists, |ui| ui.close_lists());
         on!(on_dismiss, |ui| ui.app.player.dismiss());
         on!(on_sign_in, |ui| {
             let data = ui.app.paths.data.clone();
@@ -1335,7 +1350,14 @@ impl Ui {
                     all.push(Block { title: String::new(), items: Items::Tracks(p.tracks), more: None });
                 }
                 all.extend(blocks(p.shelves));
-                Ok(Loaded { title: p.title, subtitle: p.subtitle, thumb: p.thumb, blocks: all, more: p.more })
+                Ok(Loaded {
+                    title: p.title,
+                    subtitle: p.subtitle,
+                    thumb: p.thumb,
+                    blocks: all,
+                    more: p.more,
+                    own: p.own,
+                })
             }),
             Place::Queue => {
                 let tracks = self.app.player.queue();
@@ -1372,6 +1394,9 @@ impl Ui {
         spawn(ask, move |ui, r| {
             if let Err(e) = &r {
                 log::line(&format!("page not loaded: {e:?}"));
+            }
+            if let Some(l) = r.as_ref().ok().filter(|_| ui.views.borrow_mut().holder(ticket).is_some()) {
+                ui.likes.borrow_mut().learn_from(l.blocks.iter().flat_map(|b| b.tracks()));
             }
             if ui.views.borrow_mut().finish(ticket, r) {
                 ui.show_page();
@@ -1452,6 +1477,7 @@ impl Ui {
                 if let Some(Block { items: Items::Tracks(t), .. }) = v.blocks.first_mut() {
                     t.extend(tracks.iter().cloned());
                 }
+                ui.likes.borrow_mut().learn_from(tracks.iter());
                 v.more = more;
                 // Whoever pressed Play all meant these, too.
                 if v.queued.is_some_and(|q| q == ui.app.player.snapshot().queue_version) && !tracks.is_empty() {
@@ -1569,13 +1595,18 @@ impl Ui {
         let is_it = |r: &Row| r.kind == RowKind::Strip && r.block == block as i32;
         let Some((i, mut row)) = self.rows.iter().enumerate().find(|(_, r)| is_it(r)) else { return };
         // The covers stay the same ones, so that they glide and keep the keyboard.
-        for (n, card) in strip_cards(s, columns).enumerate() {
+        for (n, card) in strip_cards(s, columns).map(|c| self.loved(c)).enumerate() {
             if row.cards.row_data(n).is_some_and(|c| c != card) {
                 row.cards.set_row_data(n, card);
             }
         }
         row.first = s.first as i32;
         self.rows.set_row_data(i, row);
+    }
+
+    /// The card with what the account thinks of its song.
+    fn loved(&self, c: CardData) -> CardData {
+        CardData { heart: self.likes.borrow().has(&c.id), ..c }
     }
 
     fn row(&self, v: &views::View, r: &RowRef) -> Row {
@@ -1604,13 +1635,15 @@ impl Ui {
                     progress,
                     has_artist: t.artist_id.is_some(),
                     has_album: t.album_id.is_some(),
+                    heart: self.likes.borrow().has(&t.video_id),
+                    ours: v.own && !t.entry.is_empty(),
                     ..Row::default()
                 }
             }
             RowRef::Cards(b, range) => {
                 let cards: Vec<_> = match &v.blocks[*b].items {
                     Items::Cards(c) => c[range.clone()].iter().map(card).collect(),
-                    Items::Strip(s) => s.items[range.clone()].iter().map(cover).collect(),
+                    Items::Strip(s) => s.items[range.clone()].iter().map(|i| self.loved(cover(i))).collect(),
                     Items::Tracks(_) => return Row::default(),
                 };
                 Row {
@@ -1633,7 +1666,7 @@ impl Ui {
                     first: s.first.min(s.items.len().saturating_sub(columns)) as i32,
                     fits: columns as i32,
                     more: v.blocks[*b].more.as_ref().is_some_and(|m| m.more.is_some() || s.items.len() > columns),
-                    cards: ModelRc::new(VecModel::from_iter(strip_cards(s, columns))),
+                    cards: ModelRc::new(VecModel::from_iter(strip_cards(s, columns).map(|c| self.loved(c)))),
                     ..Row::default()
                 }
             }
@@ -1671,6 +1704,16 @@ impl Ui {
             Do::Remove => player.with_queue(|q| q.remove(index)),
             Do::Artist => track.artist_id.into_iter().for_each(|id| self.go(Place::Page(CardKind::Artist, id))),
             Do::Album => track.album_id.into_iter().for_each(|id| self.go(Place::Page(CardKind::Album, id))),
+            Do::Like | Do::Unlike => {
+                let on = what == Do::Like;
+                let told = if on { "is in your liked songs now" } else { "is not in your liked songs any more" };
+                let told = format!("“{}” {told}.", track.title);
+                if self.like(track, on) {
+                    self.tell(&told);
+                }
+            }
+            Do::ToPlaylist => self.choose_list(track),
+            Do::TakeOut => self.take_out(track),
             Do::Download => self.download(track),
             Do::Forget => {
                 self.downloads.borrow_mut().retain(|d| d.track.video_id != track.video_id);
@@ -1979,6 +2022,11 @@ impl Ui {
                         if !ui.app.account.signed_in() {
                             ui.accounts.borrow_mut().clear();
                         }
+                        ui.likes.take();
+                        ui.learn_likes();
+                        ui.close_lists();
+                        Prefs::get(&ui.window).set_signed_in(ui.app.account.signed_in());
+                        ui.show_heart(&ui.app.player.snapshot().track.map(|t| t.video_id).unwrap_or_default());
                         let here = ui.views.borrow().now().place.clone();
                         ui.views.borrow_mut().forget();
                         if here == Place::Settings {
@@ -2477,6 +2525,7 @@ impl Ui {
         n.set_artist(t.artist.as_str().into());
         n.set_has_artist(t.artist_id.is_some());
         n.set_thumb(t.thumb.as_str().into());
+        self.show_heart(&t.video_id);
         if let Some(f) = &*self.floating.borrow() {
             f.set_any(!t.video_id.is_empty());
             f.set_name(t.title.as_str().into());

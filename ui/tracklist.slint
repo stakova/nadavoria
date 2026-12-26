@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Button, Cover, Icon, IconButton, Ring, Title } from "controls.slint";
-import { Backend, Do, Nav, Now, Page, Row, RowKind, Saved, CardData } from "state.slint";
+import { Backend, Do, Nav, Now, Page, Prefs, Row, RowKind, Saved, CardData } from "state.slint";
 
 global Last {
     // When a row was told to play, so that a double click does not pause what it began.
@@ -14,7 +14,7 @@ component TrackRow inherits Rectangle {
     property <length> art: min(root.height - 14px, 64px);
     callback seen();
     // Buttons that only matter to who points at the row; the menu opens without them, too.
-    property <bool> near: touch.has-hover || play.has-hover || more.has-hover || scope.has-focus || dots.has-focus;
+    property <bool> near: touch.has-hover || play.has-hover || more.has-hover || love.has-hover || scope.has-focus || dots.has-focus || heart.has-focus;
     accessible-role: list-item;
     accessible-label: root.data.title + ", " + root.data.artist;
     accessible-item-selected: root.current;
@@ -47,6 +47,10 @@ component TrackRow inherits Rectangle {
             MenuItem { title: "Play next"; activated => { root.do(Do.play-next); } }
             MenuItem { title: "Add to queue"; activated => { root.do(Do.append); } }
             if root.in-queue: MenuItem { title: "Remove from queue"; activated => { root.do(Do.remove); } }
+            if Prefs.signed-in && !root.data.heart: MenuItem { title: "Add to liked songs"; activated => { root.do(Do.like); } }
+            if Prefs.signed-in && root.data.heart: MenuItem { title: "Remove from liked songs"; activated => { root.do(Do.unlike); } }
+            if Prefs.signed-in: MenuItem { title: "Add to playlist…"; activated => { root.do(Do.to-playlist); } }
+            if root.data.ours: MenuItem { title: "Remove from this playlist"; activated => { root.do(Do.take-out); } }
             if root.data.saved == Saved.no || root.data.saved == Saved.failed: MenuItem { title: "Download"; activated => { root.do(Do.download); } }
             if root.data.saved == Saved.yes || root.data.saved == Saved.coming: MenuItem { title: "Remove download"; activated => { root.do(Do.forget); } }
             if root.data.has-artist: MenuItem { title: "Go to artist"; activated => { root.do(Do.artist); } }
@@ -61,6 +65,7 @@ component TrackRow inherits Rectangle {
                 root.clicked = false;
                 if (e.text == Key.Return) { root.press(); return accept; }
                 if (e.text == Key.Delete && root.in-queue) { root.do(Do.remove); return accept; }
+                if (e.text == Key.Delete && root.data.ours) { root.do(Do.take-out); return accept; }
                 if (e.text == Key.Menu) { menu.show({ x: 60px, y: 40px }); return accept; }
                 reject
             }
@@ -144,6 +149,24 @@ component TrackRow inherits Rectangle {
                     vertical-alignment: center;
                     accessible-label: root.data.saved == Saved.yes ? "Downloaded" : self.text;
                 }
+                VerticalLayout {
+                    alignment: center;
+                    // Always in its place, so that nothing moves when it shows.
+                    love := TouchArea {
+                        visible: Prefs.signed-in;
+                        width: 36px;
+                        height: 36px;
+                        heart := IconButton {
+                            icon: root.data.heart ? "\u{EB52}" : "\u{EB51}";
+                            label: (root.data.heart ? "Remove from liked songs: " : "Add to liked songs: ") + root.data.title;
+                            on: root.data.heart;
+                            size: 14px;
+                            enabled: Prefs.signed-in;
+                            opacity: root.data.heart || root.near ? 1 : 0;
+                            clicked => { root.do(root.data.heart ? Do.unlike : Do.like); }
+                        }
+                    }
+                }
                 Rectangle {
                     width: 52px;
                     Text {
@@ -188,6 +211,9 @@ component CardView inherits Rectangle {
         Menu {
             MenuItem { title: "Play next"; activated => { root.act(Do.play-next); } }
             MenuItem { title: "Add to queue"; activated => { root.act(Do.append); } }
+            if Prefs.signed-in && !root.card.heart: MenuItem { title: "Add to liked songs"; activated => { root.act(Do.like); } }
+            if Prefs.signed-in && root.card.heart: MenuItem { title: "Remove from liked songs"; activated => { root.act(Do.unlike); } }
+            if Prefs.signed-in: MenuItem { title: "Add to playlist…"; activated => { root.act(Do.to-playlist); } }
             MenuItem { title: "Download"; activated => { root.act(Do.download); } }
         }
         scope := FocusScope {

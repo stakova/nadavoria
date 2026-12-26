@@ -45,6 +45,8 @@ One 14.1 MB program with no browser inside, no background service and no open po
   with the Nadavoria logo and a "Get Nadavoria" button that leads here.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
+- **Likes and playlists:** press the heart of a song, or the plus in the player to put it in a playlist. Each song's menu does
+  the same. This needs a sign-in.
 - **Optional sign-in** for Listen again, your playlists, library and history. Everything else works without an account.
 
 <table>
@@ -204,6 +206,8 @@ travel.
 | <kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Previous or next track |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Volume |
 | <kbd>M</kbd> | Mute |
+| <kbd>H</kbd> | Like the song that plays, or take that back |
+| <kbd>P</kbd> | Add the song that plays to a playlist |
 | <kbd>S</kbd> / <kbd>R</kbd> | Shuffle / repeat |
 | <kbd>L</kbd> | Lyrics |
 | <kbd>F</kbd> | Floating lyrics |
@@ -260,7 +264,8 @@ Memory is the private working set of the app's single process. It grows as you b
 Nadavoria has no telemetry. It contacts:
 
 - **YouTube and Google** for search, audio and pictures. Audio is always requested without your account, even when
-  you are signed in. While signed in, what you play is reported to your YouTube history.
+  you are signed in. While signed in, what you play is reported to your YouTube history, and your liked songs and
+  playlists change when you change them here. New playlists are private.
 - **betterlyrics.org and lrclib.net** when you open the lyrics. They receive the track's video ID, or its title,
   artist, album and length. They never receive your cookies.
 - **Discord**, only if you switch on **Settings → Playback → Discord Rich Presence**. The Discord app on your PC

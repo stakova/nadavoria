@@ -1,0 +1,182 @@
+import { Theme } from "theme.slint";
+import { Button, Cover, Edge, Field, IconButton, Ring, Scroll, Title } from "controls.slint";
+import { Backend, Choice, Lists } from "state.slint";
+
+component ListRow inherits Rectangle {
+    in property <Choice> list;
+    callback seen();
+    height: 56px;
+    opacity: Lists.changing ? 0.5 : 1;
+    border-radius: min(12px, Theme.corner-radius);
+    background: touch.has-hover ? Theme.hover : Theme.hover.with-alpha(0);
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: root.list.title + ", " + root.list.about;
+    accessible-enabled: !Lists.changing;
+    accessible-action-default => { root.choose(); }
+    function choose() { if (!Lists.changing) { Backend.put-in(root.list.id, root.list.title); } }
+    scope := FocusScope {
+        focus-on-click: false;
+        changed has-focus => { if (self.has-focus) { root.seen(); } }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.choose(); return accept; }
+            reject
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
+        Cover { x: 8px; width: 40px; height: 40px; url: root.list.thumb; }
+        VerticalLayout {
+            x: 60px;
+            width: root.width - 72px;
+            alignment: center;
+            spacing: 1px;
+            Text { text: root.list.title; color: Theme.text; font-size: Theme.text-size; font-weight: 600; overflow: elide; accessible-role: none; }
+            Text { text: root.list.about; color: Theme.dim; font-size: Theme.small-size; overflow: elide; accessible-role: none; }
+        }
+    }
+    Ring { on: scope.has-focus; radius: root.border-radius; }
+}
+
+// Where to put a song. It lies over the window until somebody chose or left it.
+export component ListsView inherits Rectangle {
+    property <float> out: Lists.open ? 1 : 0;
+    animate out { duration: Theme.place; easing: ease-out; }
+    visible: self.out > 0;
+    opacity: self.out;
+    if Lists.open || root.out > 0: Rectangle {
+        background: #00000090;
+        TouchArea {
+            clicked => { Backend.close-lists(); }
+            scroll-event => { accept }
+        }
+        panel := Rectangle {
+            y: (parent.height - self.height) / 2 + (Theme.still ? 0px : (1 - root.out) * 24px);
+            width: min(root.width - 48px, 420px);
+            // As tall as its lines need, once they are known.
+            height: min(root.height - 48px, Lists.asking ? 540px : clamp(list.y + Lists.all.length * 56px + 20px, 240px, 540px));
+            animate height { duration: Theme.travel; easing: ease-out; }
+            border-radius: Theme.corner-radius * 1.2;
+            background: Theme.raised;
+            drop-shadow-blur: 40px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: Theme.shadow;
+            accessible-role: groupbox;
+            accessible-label: "Add to playlist";
+            if Theme.pixel: Edge { }
+            // Clicks beside the buttons are not for what lies behind.
+            TouchArea { scroll-event => { accept } }
+            scope := FocusScope {
+                focus-on-click: false;
+                // The panel is made once, and opened again after that.
+                property <bool> open: Lists.open;
+                changed open => {
+                    if (self.open) {
+                        name.text = "";
+                        list.content-y = 0px;
+                        self.focus();
+                    }
+                }
+                init => { self.focus(); }
+                // The keyboard stays in here, and no key means what it does elsewhere.
+                key-pressed(e) => {
+                    if (e.text == Key.Backtab && self.has-focus) { return accept; }
+                    if (e.text == Key.Backtab) { return reject; }
+                    if (e.text == Key.Escape) { Backend.close-lists(); return accept; }
+                    if (e.text == Key.Tab) { return reject; }
+                    accept
+                }
+                Title {
+                    x: 20px;
+                    y: 18px;
+                    width: parent.width - 80px;
+                    text: "Add to playlist";
+                    font-size: Theme.title-size * 0.56;
+                }
+                Text {
+                    x: 20px;
+                    y: 18px + Theme.title-size * 0.56 * 1.4;
+                    width: parent.width - 40px;
+                    text: Lists.song;
+                    color: Theme.dim;
+                    font-size: Theme.small-size;
+                    overflow: elide;
+                }
+                IconButton {
+                    x: parent.width - self.width - 12px;
+                    y: 12px;
+                    icon: "\u{E711}";
+                    label: "Close";
+                    size: 12px;
+                    clicked => { Backend.close-lists(); }
+                }
+                fresh := HorizontalLayout {
+                    x: 20px;
+                    y: 30px + Theme.title-size * 0.56 * 1.4 + Theme.small-size * 1.4;
+                    width: parent.width - 40px;
+                    height: self.preferred-height;
+                    spacing: 8px;
+                    name := Field {
+                        horizontal-stretch: 1;
+                        background: Theme.text.with-alpha(0.08);
+                        placeholder: "Name of a new playlist";
+                        accepted => { fresh.make(); }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button { text: "Create"; enabled: !name.text.is-empty && !Lists.changing; clicked => { fresh.make(); } }
+                    }
+                    function make() { if (!name.text.is-empty && !Lists.changing) { Backend.put-in-new(name.text); } }
+                }
+                told := VerticalLayout {
+                    x: 20px;
+                    y: fresh.y + fresh.height + 10px;
+                    width: parent.width - 40px;
+                    height: self.preferred-height;
+                    spacing: 8px;
+                    if Lists.note != "": Text {
+                        text: Lists.note;
+                        color: Theme.error;
+                        font-size: Theme.small-size;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                    }
+                    if Lists.can-retry: HorizontalLayout {
+                        alignment: start;
+                        Button { text: "Retry"; clicked => { Backend.ask-lists(); } }
+                    }
+                    if Lists.asking: Text {
+                        text: "Looking for your playlists…";
+                        color: Theme.dim;
+                        font-size: Theme.small-size;
+                        accessible-role: text;
+                    }
+                }
+                list := Scroll {
+                    x: 12px;
+                    y: told.y + told.height + 4px;
+                    width: parent.width - 16px;
+                    height: parent.height - self.y - 12px;
+                    clip: true;
+                    covered: 0px;
+                    content-height: Lists.all.length * 56px;
+                    for one[i] in Lists.all: ListRow {
+                        x: 4px;
+                        y: i * 56px;
+                        width: list.width - 24px;
+                        list: one;
+                        seen => { list.show(self.y, self.height); }
+                    }
+                    function show(y: length, height: length) {
+                        if (y < -self.content-y) { self.to(y, true); } else { self.reveal(y, height); }
+                    }
+                }
+                // Behind the last one it begins again.
+                FocusScope {
+                    focus-on-click: false;
+                    width: 0px;
+                    height: 0px;
+                    changed has-focus => { if (self.has-focus) { scope.focus(); } }
+                }
+            }
+        }
+    }
+}

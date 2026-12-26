@@ -247,6 +247,8 @@ pub struct Loaded {
     pub thumb: String,
     pub blocks: Vec<Block>,
     pub more: Option<String>,
+    /// A playlist that the account may change.
+    pub own: bool,
 }
 
 pub struct View {
@@ -257,6 +259,7 @@ pub struct View {
     pub thumb: String,
     pub blocks: Vec<Block>,
     pub more: Option<String>,
+    pub own: bool,
     pub scroll: f32,
     pub query: String,
     pub filter: Filter,
@@ -306,6 +309,7 @@ impl Views {
             thumb: String::new(),
             blocks: vec![],
             more: None,
+            own: false,
             scroll: 0.0,
             query: String::new(),
             filter: Filter::Songs,
@@ -364,7 +368,7 @@ impl Views {
         match r {
             Ok(l) => {
                 (v.title, v.subtitle, v.thumb) = (l.title, l.subtitle, l.thumb);
-                (v.blocks, v.more) = (l.blocks, l.more);
+                (v.blocks, v.more, v.own) = (l.blocks, l.more, l.own);
                 (v.state, v.loaded_at) = (State::Ready, Some(Instant::now()));
             }
             Err(e) => {

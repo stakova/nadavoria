@@ -149,6 +149,7 @@ impl Byline {
             plays: self.plays,
             thumb,
             explicit,
+            ..Track::default()
         }
     }
 }
@@ -173,6 +174,32 @@ fn card(nav: &Value, title: String, subtitle: String, thumb: String) -> Option<I
     Some(Item::Card(Card { kind, id, title, subtitle, thumb }))
 }
 
+/// What the heart beside a song says.
+fn like_button(v: &Value) -> Option<bool> {
+    v["likeButtonRenderer"]["likeStatus"].as_str().map(|s| s == "LIKE")
+}
+
+/// Whether the account likes the video that a `next` answer is about.
+pub fn liked(v: &Value) -> Option<bool> {
+    match v {
+        Value::Object(o) => like_button(v).or_else(|| o.values().find_map(liked)),
+        Value::Array(a) => a.iter().find_map(liked),
+        _ => None,
+    }
+}
+
+/// The playlists that a song can be put in. Liked songs are not among them: that is what the heart is for.
+pub fn own_playlists(v: &Value) -> Vec<Card> {
+    let all = list(&v["contents"]).iter().flat_map(|c| list(&c["addToPlaylistRenderer"]["playlists"]));
+    all.filter_map(|p| {
+        let p = &p["playlistAddToOptionRenderer"];
+        let id = p["playlistId"].as_str().filter(|id| *id != "LM")?;
+        let (title, subtitle) = (text(&p["title"]), text(&p["shortBylineText"]));
+        Some(Card { kind: CardKind::Playlist, id: id.into(), title, subtitle, thumb: thumb(p) })
+    })
+    .collect()
+}
+
 /// One entry of a list, shelf, album or search answer, read from its list renderer.
 fn list_item(r: &Value) -> Option<Item> {
     let column = |c: &'_ Value| -> Value { at(c, "/musicResponsiveListItemFlexColumnRenderer/text").clone() };
@@ -188,7 +215,9 @@ fn list_item(r: &Value) -> Option<Item> {
             .iter()
             .flat_map(|c| list(at(c, "/musicResponsiveListItemFixedColumnRenderer/text/runs")));
         let b = Byline::read(columns[1..].iter().flat_map(|c| list(&c["runs"])).chain(fixed));
-        return Some(Item::Track(b.track(id, title, thumb(r), explicit(r))));
+        let entry = r["playlistItemData"]["playlistSetVideoId"].as_str().unwrap_or("").into();
+        let liked = list(at(r, "/menu/menuRenderer/topLevelButtons")).iter().find_map(like_button);
+        return Some(Item::Track(Track { entry, liked, ..b.track(id, title, thumb(r), explicit(r)) }));
     }
     let subtitle = columns.get(1).map(text).unwrap_or_default();
     card(&r["navigationEndpoint"], title, subtitle, thumb(r))
@@ -360,13 +389,28 @@ pub fn page(v: &Value, kind: CardKind, id: &str) -> Result<Page> {
     if kind == CardKind::Artist { artist(v) } else { collection(v, kind, id) }
 }
 
+/// The header in `head`, and whether it is of a playlist that the account may change.
+fn header(head: &Value) -> (&Value, bool) {
+    let own = &head["musicEditablePlaylistDetailHeaderRenderer"];
+    let own = (&own["header"]["musicResponsiveHeaderRenderer"], own.is_object());
+    if own.1 { own } else { (&head["musicResponsiveHeaderRenderer"], false) }
+}
+
+/// Whose it is, what it is, and how long.
+fn about(h: &Value) -> String {
+    let all = ["straplineTextOne", "subtitle", "secondSubtitle"].map(|k| text(&h[k]));
+    all.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" • ")
+}
+
+/// What a playlist says about itself after a change.
+pub fn new_about(v: &Value) -> Option<String> {
+    Some(about(header(&v["newHeader"]).0)).filter(|s| !s.is_empty())
+}
+
 fn collection(v: &Value, kind: CardKind, id: &str) -> Result<Page> {
     const COLUMNS: &str = "/contents/twoColumnBrowseResultsRenderer";
     let head = at(at(v, COLUMNS), "/tabs/0/tabRenderer/content/sectionListRenderer/contents/0");
-    let mut h = &head["musicResponsiveHeaderRenderer"];
-    if h.is_null() {
-        h = at(head, "/musicEditablePlaylistDetailHeaderRenderer/header/musicResponsiveHeaderRenderer");
-    }
+    let (h, own) = header(head);
     if h.is_null() {
         return Err(Error::Parse("no page header"));
     }
@@ -374,8 +418,7 @@ fn collection(v: &Value, kind: CardKind, id: &str) -> Result<Page> {
     let cover = thumb(h);
     let by = Byline::read(list(&h["straplineTextOne"]["runs"]).iter());
     let owner = text(&h["straplineTextOne"]);
-    let about = [owner.clone(), text(&h["subtitle"]), text(&h["secondSubtitle"])];
-    let subtitle = about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" • ");
+    let subtitle = about(h);
 
     let section = at(at(v, COLUMNS), "/secondaryContents/sectionListRenderer/contents/0");
     let shelf = section.as_object().and_then(|o| o.values().find(|s| s["contents"].is_array())).unwrap_or(&Value::Null);
@@ -397,7 +440,7 @@ fn collection(v: &Value, kind: CardKind, id: &str) -> Result<Page> {
             _ => {}
         }
     }
-    Ok(Page { title, subtitle, thumb: cover, tracks, shelves: vec![], more: more(&shelf["contents"], shelf) })
+    Ok(Page { title, subtitle, thumb: cover, tracks, shelves: vec![], more: more(&shelf["contents"], shelf), own })
 }
 
 fn artist(v: &Value) -> Result<Page> {
@@ -423,7 +466,7 @@ fn artist(v: &Value) -> Result<Page> {
         }
     }
     let subtitle = if fans.is_empty() { fans } else { format!("{fans} subscribers") };
-    Ok(Page { title, subtitle, thumb: thumb(h), tracks: top, shelves, more: None })
+    Ok(Page { title, subtitle, thumb: thumb(h), tracks: top, shelves, ..Page::default() })
 }
 
 #[cfg(test)]
@@ -604,5 +647,55 @@ mod tests {
             "https://lh3.googleusercontent.com/abc=w226-h226-l90-rj"
         );
         assert_eq!(cover("https://i.ytimg.com/vi/x/hq.jpg?s=w1-h1"), "https://i.ytimg.com/vi/x/hq.jpg?s=w1-h1");
+    }
+
+    #[test]
+    fn a_playlist_of_ones_own_can_be_changed() {
+        let head = |parts: &str| {
+            json!({"musicResponsiveHeaderRenderer": {"title": {"runs": [{"text": "Mine"}]},
+            "subtitle": {"runs": [{"text": "Playlist"}]}, "secondSubtitle": {"runs": [{"text": parts}]}}})
+        };
+        let song = |id: &str, like: &str| {
+            json!({"musicResponsiveListItemRenderer": {
+            "playlistItemData": {"videoId": id, "playlistSetVideoId": format!("set-{id}")},
+            "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": id}]}}}],
+            "menu": {"menuRenderer": {"topLevelButtons": [{"likeButtonRenderer": {"likeStatus": like}}]}}}})
+        };
+        let page_of = |head: Value| {
+            json!({"contents": {"twoColumnBrowseResultsRenderer": {
+            "tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [head]}}}}],
+            "secondaryContents": {"sectionListRenderer": {"contents": [{"musicPlaylistShelfRenderer": {
+                "contents": [song("a", "LIKE"), song("b", "INDIFFERENT")]}}]}}}}})
+        };
+        let own = json!({"musicEditablePlaylistDetailHeaderRenderer": {"header": head("2 tracks")}});
+        let p = page(&page_of(own.clone()), CardKind::Playlist, "PL1").unwrap();
+        assert!(p.own && p.subtitle == "Playlist • 2 tracks", "{}", p.subtitle);
+        assert_eq!((&*p.tracks[0].entry, p.tracks[0].liked, p.tracks[1].liked), ("set-a", Some(true), Some(false)));
+        assert!(!page(&page_of(head("2 tracks")), CardKind::Playlist, "PL1").unwrap().own);
+        assert_eq!(new_about(&json!({"newHeader": own})).as_deref(), Some("Playlist • 2 tracks"));
+        assert_eq!(new_about(&json!({})), None);
+    }
+
+    #[test]
+    fn songs_go_into_all_playlists_but_the_liked_ones() {
+        let one = |id: &str| {
+            json!({"playlistAddToOptionRenderer": {"playlistId": id, "title": {"runs": [{"text": id}]},
+            "shortBylineText": {"runs": [{"text": "3 tracks"}]}, "thumbnailRenderer": {"musicThumbnailRenderer":
+            {"thumbnail": {"thumbnails": [{"url": "https://m.test/a", "width": 60}]}}}}})
+        };
+        let v =
+            own_playlists(&json!({"contents": [{"addToPlaylistRenderer": {"playlists": [one("LM"), one("PL1")]}}]}));
+        assert_eq!(v.len(), 1);
+        assert_eq!(
+            (&*v[0].id, &*v[0].title, &*v[0].subtitle, &*v[0].thumb),
+            ("PL1", "PL1", "3 tracks", "https://m.test/a")
+        );
+        assert!(own_playlists(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn a_next_answer_says_whether_it_is_liked() {
+        let v = |s: &str| json!({"playerOverlays": [{}, {"x": {"likeButtonRenderer": {"likeStatus": s}}}]});
+        assert_eq!((liked(&v("LIKE")), liked(&v("DISLIKE")), liked(&json!({}))), (Some(true), Some(false), None));
     }
 }

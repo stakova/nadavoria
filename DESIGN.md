@@ -305,6 +305,12 @@ A small window in the theme's own colours: ground, a cover in its `accent`, two 
 ### Strip
 Home's covers lie in one line that slides sideways, a line's worth at a time, 260 ms. The next cover is cut off by the window's edge, which says that there is more. At the right of the title: More, back, on; the arrows only where not everything fits. Listen again has the account's round picture (40px) and name with its title. A song's cover carries a 36px dark disc with the play symbol, because it plays at once; everything else opens. Lists on Home show five rows and More.
 
+### Heart
+In the player, at the right end of the title's room: an outline while the song is not liked, filled and in `accent` once it is. It changes on the press, before YouTube answers, and goes back with a message if YouTube refuses. A plus beside it puts the song in a playlist. In a row the heart shows while the row is pointed at, and always once the song is liked. Where the player has no room for the two, the keys and each song's menu do the same.
+
+### Panel
+A choice over the whole window, such as the playlist for a song: `raised`, at most 420 × 540px, in the middle, over black at 56 %. It fades in and rises 24px. The keyboard stays inside; Esc, the cross and a click beside it close it. What went wrong is told inside it, in `error`.
+
 ### Hint
 Names a symbol, and the key that does the same, once the pointer has rested on it for 450 ms. Small words at 600 in `background_end` on a pill of `text`, 8px above the symbol, or below it at the top of the window. It fades and never travels, and goes when the pointer, the page or the list moves on.
 

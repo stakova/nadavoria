@@ -2,10 +2,10 @@ export enum Nav { home, search, library, history, queue, now-playing, settings, 
 export enum Phase { blank, loading, ready, failed }
 export enum RowKind { heading, track, cards, strip }
 export enum Saved { no, coming, yes, failed }
-export enum Do { play, play-next, append, download, forget, artist, album, remove }
+export enum Do { play, play-next, append, download, forget, artist, album, remove, like, unlike, to-playlist, take-out }
 
 // Only a song has an id.
-export struct CardData { id: string, title: string, subtitle: string, thumb: string, round: bool, liked: bool }
+export struct CardData { id: string, title: string, subtitle: string, thumb: string, round: bool, liked: bool, heart: bool }
 export struct Row {
     kind: RowKind,
     y: length,
@@ -24,6 +24,10 @@ export struct Row {
     progress: float,
     has-artist: bool,
     has-album: bool,
+    // The account likes it, as far as is known.
+    heart: bool,
+    // It is in a playlist of the account's own, which this page shows.
+    ours: bool,
     cards: [CardData],
     // Of a strip: the card at its left edge, and how many fit beside each other. Its artist and
     // thumb are whose it is.
@@ -136,6 +140,8 @@ export global Now {
     // 0 off, 1 all, 2 one.
     in property <int> repeat;
     in property <string> message;
+    // The account likes it.
+    in property <bool> heart;
     // The small window with the lyrics is open.
     in property <bool> floating;
 }
@@ -180,6 +186,22 @@ export global Words {
     in property <string> by;
     in property <string> by-page;
     // Why there are none.
+    in property <string> note;
+    in property <bool> can-retry;
+}
+
+export struct Choice { id: string, title: string, about: string, thumb: string }
+
+// The playlists that a song can be put in, over everything else while somebody chooses one.
+export global Lists {
+    in property <bool> open;
+    // The song.
+    in property <string> song;
+    in property <[Choice]> all;
+    // The list of them, or a change of one, is on its way.
+    in property <bool> asking;
+    in property <bool> changing;
+    // Why it did not work, and whether the list can be asked for again.
     in property <string> note;
     in property <bool> can-retry;
 }
@@ -252,6 +274,14 @@ export global Backend {
     callback shift-lyrics(float);
     callback set-romaji(bool);
     callback open-credit(string);
+    // Likes what plays, or takes that back.
+    callback heart();
+    // Asks for the playlist to put it in.
+    callback choose-list();
+    callback put-in(string, string);
+    callback put-in-new(string);
+    callback ask-lists();
+    callback close-lists();
     callback dismiss();
     // Opens or closes the small window with the lyrics.
     callback float();

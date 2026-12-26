@@ -13,6 +13,12 @@ pub struct Track {
     pub plays: String,
     pub thumb: String,
     pub explicit: bool,
+    /// Its place in the playlist that this is an answer of: what takes it out again.
+    #[serde(skip)]
+    pub entry: String,
+    /// Whether the account likes it, where YouTube says so.
+    #[serde(skip)]
+    pub liked: Option<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -61,6 +67,8 @@ pub struct Page {
     pub shelves: Vec<Shelf>,
     /// Asks for the tracks after these.
     pub more: Option<String>,
+    /// A playlist that the account may change.
+    pub own: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

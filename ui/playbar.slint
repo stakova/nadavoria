@@ -58,7 +58,7 @@ export component PlayBar inherits Rectangle {
     VerticalLayout {
         property <float> closed: Now.any ? root.away : 1;
         x: root.slot + (root.slot-side + 14px) * (1 - self.closed) + 12px * self.closed;
-        width: root.wing - self.x - 12px;
+        width: root.wing - self.x - (root.listed ? 84px : root.hearted ? 48px : 12px);
         alignment: center;
         spacing: 2px;
         Swap {
@@ -72,6 +72,25 @@ export component PlayBar inherits Rectangle {
             enabled: Now.has-artist;
             clicked => { Backend.open-artist(); }
         }
+    }
+
+    // The narrowest window has no room for it; the key does the same.
+    property <bool> hearted: Now.any && root.width >= 760px;
+    property <bool> listed: root.hearted && root.roomy;
+    if root.listed: IconButton {
+        x: root.wing - self.width - 8px;
+        icon: "\u{E710}";
+        label: "Add to playlist";
+        key: "P";
+        clicked => { Backend.choose-list(); }
+    }
+    if root.hearted: IconButton {
+        x: root.wing - self.width - (root.listed ? 44px : 8px);
+        icon: Now.heart ? "\u{EB52}" : "\u{EB51}";
+        label: Now.heart ? "Remove from liked songs" : "Add to liked songs";
+        key: "H";
+        on: Now.heart;
+        clicked => { Backend.heart(); }
     }
 
     HorizontalLayout {

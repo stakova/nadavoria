@@ -1,5 +1,5 @@
 //! The optional YouTube Music session: the user's own browser cookies, used to sign catalog calls
-//! and to report plays. It never touches the audio route. Cookie values stay in the session file.
+//! to report plays, and to change likes and playlists. It never touches the audio route. Cookie values stay in the session file.
 
 use std::{
     collections::BTreeMap,
@@ -14,8 +14,9 @@ use crate::{
     catalog::{MUSIC, Signer, call},
     error::{Error, Result},
     innertube::{InnerTube, WEB_AGENT, web_remix_version},
+    model::Card,
     net::host,
-    parse::{logged_in, text},
+    parse::{self, logged_in, text},
     store::{read_json, write_json},
 };
 
@@ -41,6 +42,15 @@ pub struct Profile {
     pub index: u32,
     pub name: String,
     pub handle: String,
+}
+
+/// What a changed playlist says.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Change {
+    /// The place of the song in it.
+    pub entry: String,
+    /// What the playlist now says about itself.
+    pub about: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -73,6 +83,15 @@ fn signed_headers(s: &Session, now: u64) -> Vec<(&'static str, String)> {
         ("X-Goog-AuthUser", s.auth_user.to_string()),
         ("X-Origin", MUSIC.into()),
     ]
+}
+
+/// The first value of that name, however deep.
+fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+    match v {
+        Value::Object(o) => o.get(key).or_else(|| o.values().find_map(|v| find(v, key))),
+        Value::Array(a) => a.iter().find_map(|v| find(v, key)),
+        _ => None,
+    }
 }
 
 pub fn can_sign(cookies: &BTreeMap<String, String>) -> bool {
@@ -228,6 +247,65 @@ impl Account {
             Err(Error::Http(401 | 403)) => Ok(Status { session_valid: false, watch_history: true }),
             Err(e) => Err(e),
         }
+    }
+
+    /// Asks for something that only an account may.
+    fn ask(&self, endpoint: &str, body: Value) -> Result<Value> {
+        self.signed()?;
+        match call(&self.yt, self.headers(), endpoint, body) {
+            Err(Error::Http(401 | 403)) => Err(Error::SessionRejected),
+            // An old session is answered as a stranger instead of refused.
+            Ok(v) if logged_in(&v) == Some(false) => Err(Error::SessionRejected),
+            r => r,
+        }
+    }
+
+    pub fn is_liked(&self, video_id: &str) -> Result<bool> {
+        let v = self.ask("next", json!({"videoId": video_id, "isAudioOnly": true}))?;
+        parse::liked(&v).ok_or(Error::Parse("no like button"))
+    }
+
+    /// Likes a song, or takes that back.
+    pub fn like(&self, video_id: &str, on: bool) -> Result<()> {
+        let endpoint = if on { "like/like" } else { "like/removelike" };
+        self.ask(endpoint, json!({"target": {"videoId": video_id}})).map(drop)
+    }
+
+    /// The playlists that songs can be put in.
+    pub fn playlists(&self, video_id: &str) -> Result<Vec<Card>> {
+        let v = self.ask("playlist/get_add_to_playlist", json!({"videoIds": [video_id], "excludeWatchLater": true}))?;
+        Ok(parse::own_playlists(&v))
+    }
+
+    /// Makes a playlist that nobody else sees, with one song in it, and gives its id.
+    pub fn new_playlist(&self, title: &str, video_id: &str) -> Result<String> {
+        let body = json!({"title": title, "privacyStatus": "PRIVATE", "videoIds": [video_id]});
+        let v = self.ask("playlist/create", body)?;
+        v["playlistId"].as_str().map(Into::into).ok_or(Error::Parse("no new playlist"))
+    }
+
+    fn edit(&self, playlist: &str, action: Value) -> Result<Value> {
+        let v = self.ask("browse/edit_playlist", json!({"playlistId": playlist, "actions": [action]}))?;
+        if v["status"] == "STATUS_SUCCEEDED" {
+            return Ok(v);
+        }
+        // Why not, in YouTube's words: such as that the song is there already.
+        let why = find(&v, "responseText").map(text).filter(|t| !t.is_empty());
+        Err(Error::Refused(why.unwrap_or_else(|| "YouTube did not change the playlist.".into())))
+    }
+
+    /// Puts a song at the end of a playlist.
+    pub fn add(&self, playlist: &str, video_id: &str) -> Result<Change> {
+        let v = self.edit(playlist, json!({"action": "ACTION_ADD_VIDEO", "addedVideoId": video_id}))?;
+        let entry = find(&v["playlistEditResults"], "setVideoId").and_then(Value::as_str).unwrap_or("").into();
+        Ok(Change { entry, about: parse::new_about(&v) })
+    }
+
+    /// Takes one entry of a playlist out; the same song may be in it again elsewhere.
+    pub fn take_out(&self, playlist: &str, video_id: &str, entry: &str) -> Result<Change> {
+        let action = json!({"action": "ACTION_REMOVE_VIDEO", "setVideoId": entry, "removedVideoId": video_id});
+        let v = self.edit(playlist, action)?;
+        Ok(Change { entry: entry.into(), about: parse::new_about(&v) })
     }
 
     /// Video ids of the account's history, newest first.
@@ -452,6 +530,72 @@ mod tests {
             if want == (true, true) {
                 assert_eq!(a.recent_history().unwrap(), ["vid1"]);
             }
+        }
+    }
+
+    #[test]
+    fn likes_and_playlists() {
+        let s = TestServer::start(|r| {
+            let v = r.json();
+            Resp::json(&match r.path.split('?').next().unwrap().trim_start_matches("/youtubei/v1/") {
+                "next" => json!({"x": [{"likeButtonRenderer": {"likeStatus": "LIKE"}}]}),
+                "like/like" | "like/removelike" => json!({"actions": []}),
+                "playlist/create" => json!({"playlistId": "PLnew"}),
+                "browse/edit_playlist" if v["actions"][0]["addedVideoId"] == "there" => {
+                    json!({"status": "STATUS_FAILED",
+                    "actions": [{"a": {"responseText": {"runs": [{"text": "This track is already in the playlist"}]}}}]})
+                }
+                "browse/edit_playlist" if v["playlistId"] == "PLodd" => json!({"status": "STATUS_FAILED"}),
+                "browse/edit_playlist" => json!({"status": "STATUS_SUCCEEDED",
+                    "playlistEditResults": [{"playlistEditVideoAddedResultData": {"videoId": "v", "setVideoId": "S1"}}]}),
+                _ => return accepts("good")(r),
+            })
+        });
+        let d = tempfile::tempdir().unwrap();
+        let a = account(&s, &d);
+        assert!(matches!(a.like("v", true), Err(Error::SignedOut)));
+        assert_eq!(s.count("/like/"), 0, "nothing is sent for nobody");
+        a.sign_in("SAPISID=good").unwrap();
+        assert!(a.is_liked("v").unwrap());
+        a.like("v", true).unwrap();
+        a.like("v", false).unwrap();
+        let sent = |path: &str| s.requests(path).last().unwrap().json();
+        assert_eq!(sent("/like/like")["target"]["videoId"], "v");
+        assert_eq!(sent("/like/removelike")["target"]["videoId"], "v");
+        assert!(s.requests("/like/like")[0].headers.contains_key("authorization"));
+        assert_eq!(a.new_playlist("Mine", "v").unwrap(), "PLnew");
+        let made = sent("/playlist/create");
+        assert_eq!(
+            (&made["title"], &made["privacyStatus"], &made["videoIds"][0]),
+            (&json!("Mine"), &json!("PRIVATE"), &json!("v"))
+        );
+        assert_eq!(a.add("PL1", "v").unwrap().entry, "S1");
+        let refused = |r: Result<Change>| if let Err(Error::Refused(why)) = r { why } else { panic!("{r:?}") };
+        assert_eq!(refused(a.add("PL1", "there")), "This track is already in the playlist");
+        assert_eq!(refused(a.add("PLodd", "v")), "YouTube did not change the playlist.");
+        a.take_out("PL1", "v", "S1").unwrap();
+        let out = &sent("/edit_playlist")["actions"][0];
+        assert_eq!(
+            (&out["action"], &out["setVideoId"], &out["removedVideoId"]),
+            (&json!("ACTION_REMOVE_VIDEO"), &json!("S1"), &json!("v"))
+        );
+    }
+
+    #[test]
+    fn an_old_session_changes_nothing_and_says_so() {
+        for old in [
+            Resp::new(401, ""),
+            Resp::json(&json!({"responseContext": {"serviceTrackingParams": [
+            {"params": [{"key": "logged_in", "value": "0"}]}]}})),
+        ] {
+            let old = std::sync::Mutex::new(Some(old));
+            let s = TestServer::start(move |r| {
+                if r.path.contains("/like/") { old.lock().unwrap().take().unwrap() } else { accepts("good")(r) }
+            });
+            let d = tempfile::tempdir().unwrap();
+            let a = account(&s, &d);
+            a.sign_in("SAPISID=good").unwrap();
+            assert!(matches!(a.like("v", true), Err(Error::SessionRejected)));
         }
     }
 }

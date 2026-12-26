@@ -22,6 +22,7 @@ constants from memory.
 src/                      the app; one module per concern, listed in the plan's File Structure
 ui/*.slint                the interface; its look is in DESIGN.md
 src/lyrics.rs             who is asked for lyrics, and in which order; lyrics/ttml.rs reads them
+src/ui/mine.rs            likes and playlist changes as the window shows them; src/account.rs sends them
 src/romaji.rs             Japanese lyrics in Latin letters; its dictionary is fetched at the first use
 src/discord.rs            what plays, on the user's Discord profile, through Discord's named pipe; off by default
 src/signin.rs             the sign-in window (WebView2), run as `nadavoria --sign-in`
@@ -109,8 +110,8 @@ change to the painter, check all of `out/*.theme` again.
 6. When something breaks after a YouTube-side change, run `nadavoria --selftest` first: it prints which
    client answered, the chosen itag/bitrate, and whether the last-byte check passed.
 7. Account layer: `core/account.py`. Audio stays anonymous (VISIONOS/IOS) even when signed in;
-   the session only powers signed catalog calls and history reports
-   (`playbackTracking.videostatsPlaybackUrl` ping, `ver=2&c=WEB_REMIX&cpn=`). Cookie values stay
+   the session only powers signed catalog calls, likes and playlist changes (only when somebody asks for one)
+   and history reports (`playbackTracking.videostatsPlaybackUrl` ping, `ver=2&c=WEB_REMIX&cpn=`). Cookie values stay
    in the session file only. See spec §3.11.
 8. Multi-account sessions: the account is chosen by `X-Goog-AuthUser` (0..N), not by the cookies.
    Ask `/api/auth/accounts` for the list and `/api/auth/account` to switch; the browser's own page

@@ -273,6 +273,22 @@ Origin/Referer: https://music.youtube.com
    player sends when a track starts, and it is what lands the play in the account's YouTube Music
    history and feeds home/radios.
 
+**Likes and playlists.** All signed, WEB_REMIX, `POST music.youtube.com/youtubei/v1/<endpoint>`:
+
+| What | Endpoint and body | Answer |
+|---|---|---|
+| Is a song liked | `next` `{videoId, isAudioOnly: true}` | the first `likeButtonRenderer.likeStatus`: `LIKE`, `INDIFFERENT` or `DISLIKE`. Rows of playlists carry one, too; rows of a search do not |
+| Like, take back | `like/like`, `like/removelike` `{target: {videoId}}` | HTTP 200 |
+| Playlists to add to | `playlist/get_add_to_playlist` `{videoIds: [id], excludeWatchLater: true}` | `playlistAddToOptionRenderer`s; leave out `LM`, the liked songs |
+| New playlist | `playlist/create` `{title, privacyStatus: "PRIVATE", videoIds: [id]}` | `playlistId` |
+| Add | `browse/edit_playlist` `{playlistId, actions: [{action: "ACTION_ADD_VIDEO", addedVideoId}]}` | `status`; the entry's `setVideoId` in `playlistEditResults` |
+| Take out | the same with `{action: "ACTION_REMOVE_VIDEO", setVideoId, removedVideoId}` | `status` |
+
+A refusal such as a song that is there already is HTTP 200 with `status: "STATUS_FAILED"` and the reason in
+`responseText`: check `status`. `setVideoId` is the entry's place (`playlistItemData.playlistSetVideoId` of a row), since
+one song can be in a playlist twice. A playlist of one's own has a `musicEditablePlaylistDetailHeaderRenderer` header.
+`newHeader` of the answer tells the new number of songs.
+
 **Episodes (podcasts).** The reference additionally drips `videostatsWatchtimeUrl` reports
 (`cmt`, `st`, `et`, `rt`, `state`, `final`) on the player's schedule so resume-position is stored.
 Not yet in the PoC; implement if podcast resume matters.
