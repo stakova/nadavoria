@@ -166,9 +166,23 @@ struct Passing {
     to: images::Pixels,
     /// How far the other colours were when it began.
     since: f32,
+    /// Not before that is it painted again.
+    next: Instant,
 }
 
 impl Passing {
+    /// How it looks when the others are so far, unless it is too early for that. A large one takes long, so
+    /// it has fewer steps, for the window waits for each.
+    fn step(&mut self, way: f32) -> Option<images::Pixels> {
+        let began = Instant::now();
+        if way < 1.0 && began < self.next {
+            return None;
+        }
+        let now = self.at(way);
+        self.next = Instant::now() + began.elapsed() * 4;
+        Some(now)
+    }
+
     fn at(&self, way: f32) -> images::Pixels {
         let u = (way - self.since) / (1.0 - self.since).max(f32::EPSILON);
         scene::fade(&self.from, &self.to, (u.clamp(0.0, 1.0) * 256.0) as u16)
@@ -1166,8 +1180,10 @@ impl Ui {
             put_colors(&f.global::<Look>(), t);
         }
         shell::title_bar(self.window.window(), t.background, t.text);
-        if let Some(p) = self.passing.take() {
-            self.show_ground(p.at(way));
+        if let Some(mut p) = self.passing.take() {
+            if let Some(now) = p.step(way) {
+                self.show_ground(now);
+            }
             *self.passing.borrow_mut() = (way < 1.0).then_some(p);
         }
     }
@@ -2251,7 +2267,9 @@ impl Ui {
                     let from = old.filter(|o| (o.width(), o.height()) == (picture.width(), picture.height()));
                     ui.passing.take();
                     match from {
-                        Some(from) => *ui.passing.borrow_mut() = Some(Passing { from, to: picture, since }),
+                        Some(from) => {
+                            *ui.passing.borrow_mut() = Some(Passing { from, to: picture, since, next: Instant::now() })
+                        }
                         None => ui.show_ground(picture),
                     }
                     ui.grounded.set(Some(of));
@@ -2679,7 +2697,10 @@ mod tests {
     #[test]
     fn a_ground_takes_its_colour_with_the_others() {
         let plain = |c: u8| images::Pixels::clone_from_slice(&[c; 6], 2, 1);
-        let p = Passing { from: plain(0), to: plain(200), since: 0.2 };
+        let mut p = Passing { from: plain(0), to: plain(200), since: 0.2, next: Instant::now() };
         assert_eq!([0.1, 0.2, 0.6, 1.0].map(|way| p.at(way).as_bytes()[0]), [0, 0, 100, 200]);
+        // One that takes long waits, but never with the last step.
+        p.next += Duration::from_secs(9);
+        assert!(p.step(0.6).is_none() && p.step(1.0).is_some());
     }
 }
