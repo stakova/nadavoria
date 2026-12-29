@@ -50,6 +50,9 @@ One 15 MB program with no background service and no open port.
   Nadavoria if you prefer.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
+- **Equalizer** — Under **Settings → Playback**, turn on the equalizer, then pick one of 18 presets by its curve or drag the six
+  points from bass to treble. Every theme draws them in its own style. **Flat** brings back the original sound, and so
+  does the switch, which keeps your curve.
 - **Endless play and radio:** when your queue ends, similar songs follow. **Start radio** in a song's menu plays songs
   like it. You can switch endless play off in Settings.
 - **Likes and playlists:** press the heart of a song, or the plus in the player to put it in a playlist. Each song's menu does

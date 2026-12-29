@@ -8,6 +8,7 @@ pub mod decode;
 #[cfg(windows)]
 pub mod discord;
 pub mod engine;
+pub mod equalizer;
 pub mod error;
 pub mod fallback;
 pub mod formats;

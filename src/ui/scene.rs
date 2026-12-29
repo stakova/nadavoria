@@ -41,6 +41,8 @@ const HIGH: f32 = 604.0;
 /// As wide as the progress lines and the player's ornament are drawn.
 const BAR: f32 = 440.0;
 const PANEL: f32 = 2600.0;
+/// A band of the equalizer, as `ui/equalizer.slint` has it.
+const FADER: (f32, f32) = (44.0, 192.0);
 /// So far an ornament of a light theme rises above the player, as `ui/playbar.slint` has it.
 pub const OVER: f32 = 24.0;
 /// The drawings behind a light theme's window, and in its floating one.
@@ -60,10 +62,11 @@ const READS: f32 = 4.5;
 /// Nothing in a scene lies further away or is larger than this, however its groups move it; ours reach
 /// 2600. A wide window makes it up to twenty times as large, and tiny-skia panics from some 100 million on.
 const FAR: f32 = 10_000.0;
-/// So many nanoseconds the progress line, the player's ornament and the floating window's drawing may take
-/// at their own size, as `Node::work` guesses them: the window waits for them. Then the ground and the
-/// scene, which only hold back the next picture. Ours take up to 8, 120, 280, 1,500 and 2,400 million.
-const MAX_WORK: [f32; 5] = [20e6, 160e6, 350e6, 20e9, 20e9];
+/// So many nanoseconds the progress line, a band of the equalizer, the player's ornament and the floating window's
+/// drawing may take at their own size, as `Node::work` guesses them: the window waits for them. Then the
+/// ground and the scene, which only hold back the next picture. Ours take up to 8, 4, 120, 280, 1,500
+/// and 2,400 million.
+const MAX_WORK: [f32; 6] = [20e6, 20e6, 160e6, 350e6, 20e9, 20e9];
 /// So many dashes any drawing may have, as `Node::dashes` counts them; ours have up to 2 880.
 const MAX_DASHES: f32 = 20_000.0;
 /// So many points a shape may have, for the edges of all of them are in the memory at once; ours have up
@@ -614,6 +617,8 @@ pub struct Scene {
     /// Nothing in a light theme, which has no picture beside the page.
     scene: Option<Node>,
     bar: Node,
+    /// Older files have none.
+    fader: Option<Node>,
     panel: Option<Node>,
     /// What stands still behind a light theme's window.
     ground: Option<Node>,
@@ -1013,7 +1018,7 @@ impl Scene {
     /// Whether nothing in it could stop the painter, which asks no more: no number is out of reach, no
     /// clip or gradient is missing, the moments follow each other, and what the window paints is small.
     pub fn sound(&self) -> bool {
-        let some = [&self.scene, &self.panel, &self.ground, &self.float].into_iter().flatten();
+        let some = [&self.fader, &self.scene, &self.panel, &self.ground, &self.float].into_iter().flatten();
         let shapes = some.clone().chain([&self.bar]).chain(self.clips.iter().flatten());
         let reach = |n: &Node| n.spread().0 * n.far() + n.spread().1;
         let clips: Vec<f32> = self.clips.iter().map(|c| c.iter().map(reach).fold(1.0, f32::max)).collect();
@@ -1031,7 +1036,7 @@ impl Scene {
     }
 
     /// How long each drawing takes, in the order of `MAX_WORK`.
-    fn works(&self) -> [f32; 5] {
+    fn works(&self) -> [f32; 6] {
         const AS_IS: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
         let of = |n: Option<&Node>, size: (f32, f32)| {
             let clip = |c: &Vec<Node>| c.iter().map(|n| n.work(self, None, AS_IS, size, PIXEL)).sum::<f32>();
@@ -1040,6 +1045,7 @@ impl Scene {
         };
         [
             of(Some(&self.bar), (460.0, 34.0)),
+            of(self.fader.as_ref(), FADER),
             of(self.panel.as_ref(), (PANEL, 88.0 + OVER)),
             of(self.float.as_ref(), FLOAT),
             of(self.ground.as_ref(), GROUND),
@@ -1073,6 +1079,20 @@ impl Scene {
         let m = Transform::from_row(k, 0.0, 0.0, k, 10.0 * k, 20.0 * k);
         let bar = Pixmap::new(w, h).and_then(|p| self.image(&self.bar, moment(at), p, &[(m, 0, w)]));
         Image::from_rgba8_premultiplied(to_buffer(bar))
+    }
+
+    pub fn has_fader(&self) -> bool {
+        self.fader.is_some()
+    }
+
+    /// A band of the equalizer, from its lowest place at 0 to its highest at 1. The drawing begins 12 of its
+    /// units above that one, and its middle is at 0.
+    pub fn fader(&self, at: f32, scale: f32) -> Image {
+        let Some(fader) = &self.fader else { return Image::default() };
+        let (w, h) = ((FADER.0 * scale).ceil() as u32, (FADER.1 * scale).ceil() as u32);
+        let m = Transform::from_row(scale, 0.0, 0.0, scale, FADER.0 / 2.0 * scale, 12.0 * scale);
+        let fader = Pixmap::new(w, h).and_then(|p| self.image(fader, moment(at), p, &[(m, 0, w)]));
+        Image::from_rgba8_premultiplied(to_buffer(fader))
     }
 
     /// The ornament of the player: its left half from the left end of the drawing, the other from the right.
@@ -1802,9 +1822,21 @@ mod tests {
         for (name, s, look) in scenes() {
             for at in [0.0, 0.5, 1.0] {
                 assert_eq!(s.bar(at, 440.0).size().width, 460, "{name}");
+                let fader = s.fader(at, 1.5).to_rgba8_premultiplied().unwrap();
+                // The point lies in the middle, 12 from an end.
+                let y = ((180.0 - at * 168.0) * 1.5) as usize;
+                assert_eq!((fader.width(), fader.height()), (66, 288), "{name}");
+                assert!(fader.as_slice()[y * 66 + 33].a > 200, "{name}: no point at {at}");
             }
             assert_eq!(faults(&pack(s, look)), Vec::<String>::new(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_theme_from_before_the_equalizer_has_no_fader() {
+        let old: Scene = serde_json::from_str(r#"{"bar":{"d":"M0 0H9"},"clips":[],"gradients":[]}"#).unwrap();
+        assert!(old.sound() && !old.has_fader());
+        assert_eq!(old.fader(0.5, 1.0).size().width, 0);
     }
 
     fn pack(scene: Arc<Scene>, look: theme::Theme) -> Pack {

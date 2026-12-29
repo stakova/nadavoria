@@ -1,4 +1,5 @@
 // The settings of a phone: one page of a few groups, every row for a thumb.
+import { Equalizer, Presets } from "../equalizer.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Backend, Look, Phone, Prefs, Update } from "../state.slint";
@@ -256,10 +257,13 @@ component Swatch inherits Rectangle {
     }
 }
 
-export component SettingsView inherits Flickable {
+component SettingsPage inherits Flickable {
     // What the system's bars and the app's own cover above and below.
     in property <length> head;
     in property <length> foot;
+    in property <length> eq-height;
+    out property <length> eq-y: slot.absolute-position.y - root.absolute-position.y;
+    out property <length> eq-width: all.column - 24px;
     content-width: self.width;
     content-height: all.preferred-height;
 
@@ -371,6 +375,19 @@ export component SettingsView inherits Flickable {
 
         Group {
             name: "Playback";
+            Toggle {
+                text: "Equalizer";
+                note: Prefs.equalizer ? Prefs.preset + ". Drag a point up for more, down for less." : "Shape the sound with a preset, or by hand.";
+                on: Prefs.equalizer;
+                clicked => { Backend.set-equalizer(!Prefs.equalizer); }
+            }
+            slot := Rectangle { height: root.eq-height; }
+            if Prefs.equalizer: HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: 12px;
+                Presets { }
+            }
             Toggle {
                 text: "Save data";
                 note: "Smaller files that sound a little less good. On mobile data this is always on.";
@@ -492,5 +509,25 @@ export component SettingsView inherits Flickable {
                 AboutSlint { width: 176px; }
             }
         }
+    }
+}
+
+export component SettingsView inherits Rectangle {
+    in property <length> head;
+    in property <length> foot;
+    clip: true;
+    page := SettingsPage {
+        head: root.head;
+        foot: root.foot;
+        eq-height: Prefs.equalizer ? eq.preferred-height + 16px : 0px;
+    }
+    // Over the page, not in it: a Flickable takes a fast vertical drag before a slider gets the press.
+    // What is not a point lets the swipe through to the page.
+    eq := Equalizer {
+        visible: Prefs.equalizer;
+        x: (root.width - self.width) / 2;
+        y: page.eq-y;
+        width: page.eq-width;
+        height: self.preferred-height;
     }
 }

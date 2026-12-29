@@ -142,6 +142,19 @@ export component Goal inherits Image {
     image-rendering: pixelated;
 }
 
+// The point of an equalizer's band.
+export component Knob inherits Image {
+    width: 24px;
+    height: 24px;
+    source: Theme.stage.sprites;
+    source-clip-x: (3 * Theme.stage.walker + (Theme.stage.goal ? 12 : 0)) * Theme.stage.fine;
+    source-clip-y: 0;
+    source-clip-width: 12 * Theme.stage.fine;
+    source-clip-height: 12 * Theme.stage.fine;
+    image-fit: fill;
+    image-rendering: pixelated;
+}
+
 export component Icon inherits Text {
     font-family: Theme.icon-font;
     font-size: 16px;

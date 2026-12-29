@@ -558,8 +558,8 @@ mod tests {
         assert_eq!(
             told,
             [
-                ("blueprint", Have::No, "Heavy · 79 KB · up to 9 % of a processor core"),
-                ("papercut", Have::Yes, "Heavy · 43 KB · up to 9 % of a processor core"),
+                ("blueprint", Have::No, "Heavy · 80 KB · up to 9 % of a processor core"),
+                ("papercut", Have::Yes, "Heavy · 44 KB · up to 9 % of a processor core"),
                 ("wayang", Have::Old, "Light · 24 KB"),
                 ("train", Have::Yes, "Light · 5 KB"),
             ]

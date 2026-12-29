@@ -1,0 +1,359 @@
+// The equalizer in the settings, for both interfaces.
+import { Theme } from "theme.slint";
+import { Backend, Prefs, Preset } from "state.slint";
+import { Edge, Knob, Ring } from "controls.slint";
+
+component Caption inherits Text {
+    width: 100%;
+    font-size: Theme.small-size;
+    color: Theme.dim;
+    horizontal-alignment: center;
+    accessible-role: none;
+}
+
+// The six bands as one soft line over what they lift and lower; each stands in the middle of its sixth.
+component Curve inherits Rectangle {
+    in property <float> a;
+    in property <float> b;
+    in property <float> c;
+    in property <float> d;
+    in property <float> e;
+    in property <float> f;
+    in property <length> thick: 2px;
+    in property <float> shade: 0.16;
+    // So many dB lie between the middle and an edge.
+    in property <float> most: 12;
+    // As steep as a line may be between two others, so that it never goes beyond a band.
+    pure function lean(p: float, q: float) -> float { p * q <= 0 ? 0 : 2 * p * q / (p + q) }
+    property <float> at-b: root.lean(root.b - root.a, root.c - root.b) / 3;
+    property <float> at-c: root.lean(root.c - root.b, root.d - root.c) / 3;
+    property <float> at-d: root.lean(root.d - root.c, root.e - root.d) / 3;
+    property <float> at-e: root.lean(root.e - root.d, root.f - root.e) / 3;
+    property <string> line: "M 0 \{-root.a} L 0.5 \{-root.a} C 0.8 \{-root.a} 1.2 \{root.at-b - root.b} 1.5 \{-root.b} "
+        + "C 1.8 \{-root.b - root.at-b} 2.2 \{root.at-c - root.c} 2.5 \{-root.c} C 2.8 \{-root.c - root.at-c} 3.2 \{root.at-d - root.d} 3.5 \{-root.d} "
+        + "C 3.8 \{-root.d - root.at-d} 4.2 \{root.at-e - root.e} 4.5 \{-root.e} C 4.8 \{-root.e - root.at-e} 5.2 \{-root.f} 5.5 \{-root.f} L 6 \{-root.f}";
+    Path {
+        width: 100%;
+        height: 100%;
+        fit: fill;
+        viewbox-y: -root.most;
+        viewbox-width: 6;
+        viewbox-height: 2 * root.most;
+        fill: Theme.accent.with-alpha(root.shade);
+        commands: root.line + " L 6 0 L 0 0 Z";
+    }
+    Path {
+        // A line is put half its width into its place.
+        x: -root.thick / 2;
+        y: -root.thick / 2;
+        width: root.width + root.thick;
+        height: root.height + root.thick;
+        fit: fill;
+        viewbox-y: -root.most;
+        viewbox-width: 6;
+        viewbox-height: 2 * root.most;
+        stroke: Theme.accent;
+        stroke-width: root.thick;
+        stroke-line-join: round;
+        commands: root.line;
+    }
+}
+
+// One frequency: a point to drag, or the arrow keys; Enter is 0 dB. 7px is 1 dB, and 96px below `top` is 0 dB.
+component Band inherits FocusScope {
+    in property <int> index;
+    in property <string> name;
+    in property <string> frequency;
+    // The same where there is no room for units.
+    in property <string> short;
+    in property <length> top;
+    in property <int> db: Prefs.bands[root.index];
+    // Goes there on a preset; under a finger it is there at once.
+    out property <float> shown: root.db;
+    animate shown { duration: root.dragging ? 0ms : Theme.travel; easing: ease-out; }
+    private property <bool> roomy: root.width >= Theme.small-size * 4.5;
+    private property <bool> near: touch.has-hover || root.dragging;
+    private property <length> position: root.top + 96px - root.shown * 7px;
+    private property <bool> dragging;
+    private property <length> offset;
+    focus-on-click: false;
+    accessible-role: slider;
+    accessible-label: root.name + ", " + root.frequency;
+    accessible-value: root.db + " dB";
+    accessible-value-minimum: -12;
+    accessible-value-maximum: 12;
+    accessible-action-increment => { root.set(root.db + 1); }
+    accessible-action-decrement => { root.set(root.db - 1); }
+    function set(db: int) { Backend.tune(root.index, clamp(db, -12, 12), true); }
+    key-pressed(e) => {
+        if (e.text == Key.UpArrow || e.text == Key.RightArrow) { root.set(root.db + 1); return accept; }
+        if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { root.set(root.db - 1); return accept; }
+        if (e.text == Key.Return || e.text == Key.Home) { root.set(0); return accept; }
+        reject
+    }
+    Caption {
+        y: 0;
+        text: (root.db > 0 ? "+" : root.db < 0 ? "−" : "") + abs(root.db) + (root.roomy ? " dB" : "");
+        font-weight: 600;
+        color: root.db == 0 ? Theme.dim : Theme.text;
+    }
+    if !Theme.fader: Rectangle {
+        y: root.top + 12px;
+        width: Theme.pixel ? 6px : 4px;
+        height: 168px;
+        border-radius: Theme.pixel ? 0px : 2px;
+        background: Theme.pixel ? Theme.background : Theme.text.with-alpha(0.18);
+        if Theme.pixel: Edge { }
+        Rectangle {
+            y: min(84px, 84px - root.shown * 7px);
+            height: abs(root.shown) * 7px;
+            border-radius: parent.border-radius;
+            background: Theme.accent;
+        }
+    }
+    if Theme.fader: Image {
+        y: root.top;
+        width: 44px;
+        height: 192px;
+        image-fit: fill;
+        source: Backend.fader(root.shown / 24 + 0.5, Theme.worn);
+    }
+    if Theme.pixel && Theme.stage.knob: Knob { y: root.position - 12px; }
+    if !Theme.fader && !(Theme.pixel && Theme.stage.knob): Rectangle {
+        y: root.position - self.height / 2;
+        width: root.near ? 20px : 16px;
+        height: self.width;
+        animate width { duration: Theme.quick; }
+        border-radius: Theme.pixel ? 0px : self.width / 2;
+        background: Theme.text;
+        if Theme.pixel: Edge { }
+    }
+    Ring {
+        y: root.position - 12px;
+        width: 24px;
+        height: 24px;
+        on: root.has-focus;
+        radius: Theme.pixel ? 0px : 12px;
+    }
+    // Only around the point, so that a swipe beside it scrolls the page.
+    touch := TouchArea {
+        y: root.position - self.height / 2;
+        height: 48px;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.offset = self.mouse-y - self.height / 2;
+                root.dragging = true;
+            } else if (root.dragging && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) {
+                root.dragging = false;
+                root.set(root.db);
+            }
+        }
+        moved => {
+            if (root.dragging) {
+                let db = clamp(round((root.top + 96px - self.y - self.mouse-y + root.offset) / 7px), -12, 12);
+                if (db != root.db) { Backend.tune(root.index, db, false); }
+            }
+        }
+    }
+    Caption {
+        y: root.top + 200px;
+        text: root.name;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    Caption {
+        y: root.top + 200px + Theme.small-size * 1.5;
+        text: root.roomy ? root.frequency : root.short;
+    }
+}
+
+export component Equalizer inherits Rectangle {
+    // The pane behind it, where the page has none.
+    in property <bool> pane;
+    private property <length> top: Theme.small-size * 1.5 + 4px;
+    private property <length> margin: root.pane ? 16px : 0px;
+    private property <length> step: (root.width - 2 * root.margin) / 6;
+    height: self.preferred-height;
+    preferred-height: root.top + 200px + Theme.small-size * 3 + 2 * root.margin;
+    border-radius: min(12px, Theme.corner-radius);
+    background: !root.pane ? transparent : Theme.pixel ? Theme.raised : Theme.text.with-alpha(0.06);
+    if root.pane && Theme.pixel: Edge { }
+    Rectangle {
+        x: root.margin;
+        y: root.margin + root.top + 95px;
+        width: root.width - 2 * root.margin;
+        height: Theme.pixel ? 2px : 1px;
+        background: Theme.text.with-alpha(0.22);
+    }
+    if !Theme.pixel: Curve {
+        x: root.margin;
+        y: root.margin + root.top + 12px;
+        width: root.width - 2 * root.margin;
+        height: 168px;
+        a: deep.shown;
+        b: bass.shown;
+        c: body.shown;
+        d: voice.shown;
+        e: detail.shown;
+        f: air.shown;
+    }
+    deep := Band {
+        x: root.margin + 0 * root.step;
+        y: root.margin;
+        width: root.step;
+        height: root.height - 2 * root.margin;
+        top: root.top;
+        index: 0;
+        name: "Deep";
+        frequency: "60 Hz";
+        short: "60";
+    }
+    bass := Band {
+        x: root.margin + 1 * root.step;
+        y: root.margin;
+        width: root.step;
+        height: root.height - 2 * root.margin;
+        top: root.top;
+        index: 1;
+        name: "Bass";
+        frequency: "150 Hz";
+        short: "150";
+    }
+    body := Band {
+        x: root.margin + 2 * root.step;
+        y: root.margin;
+        width: root.step;
+        height: root.height - 2 * root.margin;
+        top: root.top;
+        index: 2;
+        name: "Body";
+        frequency: "400 Hz";
+        short: "400";
+    }
+    voice := Band {
+        x: root.margin + 3 * root.step;
+        y: root.margin;
+        width: root.step;
+        height: root.height - 2 * root.margin;
+        top: root.top;
+        index: 3;
+        name: "Voice";
+        frequency: "1 kHz";
+        short: "1k";
+    }
+    detail := Band {
+        x: root.margin + 4 * root.step;
+        y: root.margin;
+        width: root.step;
+        height: root.height - 2 * root.margin;
+        top: root.top;
+        index: 4;
+        name: "Detail";
+        frequency: "2.4 kHz";
+        short: "2.4k";
+    }
+    air := Band {
+        x: root.margin + 5 * root.step;
+        y: root.margin;
+        width: root.step;
+        height: root.height - 2 * root.margin;
+        top: root.top;
+        index: 5;
+        name: "Air";
+        frequency: "15 kHz";
+        short: "15k";
+    }
+}
+
+// A preset: the shape of its sound over its name.
+component Tile inherits Rectangle {
+    in property <Preset> preset;
+    in property <bool> on;
+    callback clicked;
+    border-radius: min(12px, Theme.corner-radius);
+    background: touch.has-hover ? Theme.plain-hover : Theme.pixel ? Theme.plain : Theme.text.with-alpha(0.06);
+    animate background { duration: Theme.quick; }
+    accessible-role: radio-button;
+    accessible-label: root.preset.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    if Theme.pixel: Edge { }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+        // No preset goes further than 6 dB.
+        if !Theme.pixel: Curve {
+            x: 10px;
+            y: 8px;
+            width: root.width - 20px;
+            height: 36px;
+            thick: 1.5px;
+            shade: 0.2;
+            most: 7;
+            a: root.preset.bands[0];
+            b: root.preset.bands[1];
+            c: root.preset.bands[2];
+            d: root.preset.bands[3];
+            e: root.preset.bands[4];
+            f: root.preset.bands[5];
+        }
+        if Theme.pixel: Rectangle {
+            x: 10px;
+            width: root.width - 20px;
+            y: 0;
+            height: 48px;
+            for db[i] in root.preset.bands: Rectangle {
+                x: (i + 0.5) * parent.width / 6 - 4px;
+                y: 25px - max(0, db) * 3px;
+                width: 8px;
+                height: abs(db) * 3px + 2px;
+                background: Theme.accent;
+            }
+        }
+        Text {
+            x: 4px;
+            y: 46px;
+            width: root.width - 8px;
+            height: root.height - 50px;
+            text: root.preset.name;
+            color: Theme.text;
+            font-size: Theme.small-size;
+            font-weight: root.on ? 700 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: Theme.accent;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: Theme.quick; }
+    }
+    Ring { on: scope.has-focus; radius: root.border-radius; }
+}
+
+export component Presets inherits Rectangle {
+    private property <int> columns: root.width >= 600px ? 6 : root.width >= 400px ? 4 : root.width >= Theme.small-size * 20 ? 3 : 2;
+    private property <length> step: (root.width + 8px) / root.columns;
+    private property <length> high: 58px + Theme.small-size;
+    height: self.preferred-height;
+    preferred-height: ceil(Prefs.presets.length / root.columns) * (root.high + 8px) - 8px;
+    for preset[i] in Prefs.presets: Tile {
+        x: mod(i, root.columns) * root.step;
+        y: floor(i / root.columns) * (root.high + 8px);
+        width: root.step - 8px;
+        height: root.high;
+        preset: preset;
+        on: Prefs.preset == preset.name;
+        clicked => { Backend.preset(i); }
+    }
+}

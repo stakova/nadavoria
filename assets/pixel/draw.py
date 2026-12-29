@@ -381,6 +381,8 @@ SPROUT = [
     # asleep
     "............|............|.....ll.....|..lllL......|....Loooo...|...obbbbbo..|..obbbbbbbo.|.hbbbbbbbbh.|.hbkkbbkkbh.|.obbcbbcbbo.|.obbbbbbbbo.|..oooooooo..",
 ]
+# The point of an equalizer's band: fireflies in a jar.
+JAR = "....llll....|...l....l...|..oLLLLLLo..|.oLLLLLLLLo.|.obkkkkkkbo.|.obkhhkkkbo.|.obhbbhkhbo.|.obhbbhkkbo.|.obkhhkkkbo.|.obkkkkhkbo.|.oLLLLLLLLo.|..oooooooo.."
 SPRITES = ["00000000", "10202b", "f4e9c9", "f2a65a", "233743", "8ed16f", "5a9e57", "f7cf5a", "3f8f63", "2c6a55", "1f4a45", "6fc06b"]
 KEY = {".": 0, "o": 1, "b": 2, "c": 3, "k": 4, "l": 5, "L": 6, "h": 7}
 
@@ -393,6 +395,8 @@ def sprites():
             assert len(r) == 12, (i, y, r)
             for x, c in enumerate(r):
                 px[y][i * 12 + x] = KEY[c]
+    for y, r in enumerate(JAR.split("|")):
+        px[y][36:48] = [KEY[c] for c in r]
     # Grass: blades over a line, roots hanging into the earth below it.
     tall = 1
     for x in range(W):

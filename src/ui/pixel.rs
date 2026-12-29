@@ -12,6 +12,7 @@ pub fn forest() -> PixelArt {
         sprites: include_bytes!("../../assets/pixel/sprites.px").to_vec(),
         walker: 12,
         fine: 1,
+        knob: true,
         lights: vec![(52, 118), (134, 131), (206, 122), (246, 135), (280, 121)],
         ..PixelArt::default()
     }
@@ -26,6 +27,7 @@ pub fn stage(p: &PixelArt) -> Stage {
         sprites: picture(&p.sprites, wide),
         walker: p.walker,
         goal: p.goal,
+        knob: p.knob,
         fine: p.fine,
         lights: spots(&p.lights),
     }
@@ -72,8 +74,10 @@ mod tests {
             for pose in 0..3 {
                 assert!(solid(pose * walker, (pose + 1) * walker), "{name}: pose {pose}");
             }
-            assert_eq!(solid(3 * walker, 3 * walker + 12), s.goal, "{name}: the goal");
-            assert!(!solid(3 * walker + 12, 320), "{name}: nothing beside them");
+            assert!(!s.goal || solid(3 * walker, 3 * walker + 12), "{name}: the goal");
+            let end = 3 * walker + if s.goal { 12 } else { 0 };
+            assert_eq!(solid(end, end + 12), s.knob, "{name}: the knob");
+            assert!(!solid(end + 12, 320), "{name}: nothing beside them");
         }
         let s = stage(&train);
         assert_eq!(s.passing.size().width, 320);

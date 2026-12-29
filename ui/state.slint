@@ -91,6 +91,9 @@ export struct Offer {
     progress: float,
 }
 
+// A curve of the equalizer, in dB for each band.
+export struct Preset { name: string, bands: [int] }
+
 export global Prefs {
     in property <bool> signed-in;
     in property <string> name;
@@ -123,6 +126,10 @@ export global Prefs {
     in property <bool> offers-asking;
     // Why there is no list of them.
     in property <string> offers-note;
+    in property <bool> equalizer;
+    in property <[Preset]> presets;
+    in property <string> preset;
+    in property <[int]> bands;
     in property <bool> data-saver;
     in property <bool> close-to-tray;
     in property <bool> endless;
@@ -305,6 +312,9 @@ export global Backend {
     callback remove-theme(string);
     // Whether a button of "More themes" has the keyboard: that of a theme's id, or "?" for Retry.
     callback offer-keys(string, bool);
+    callback set-equalizer(bool);
+    callback preset(int);
+    callback tune(int, int, bool);
     callback set-data-saver(bool);
     callback set-close-to-tray(bool);
     callback set-endless(bool);
@@ -351,6 +361,8 @@ export global Backend {
     // The progress line and the player's ornament of a drawn scene; the last number is `Theme.worn`.
     pure callback bar(float, length, int) -> image;
     pure callback panel(length, length, length, int) -> image;
+    // A band of the equalizer in a drawn theme, from -12 dB at 0 to 12 dB at 1.
+    pure callback fader(float, int) -> image;
     // The player's width, height and radius, for `Theme.panel-art`.
     callback player-sized(length, length, length);
     pure callback time(float) -> string;

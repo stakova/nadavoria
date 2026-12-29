@@ -34,11 +34,12 @@ use std::{
 use slint::{ComponentHandle, Global, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::{
-    AppWindow, Backend, CardData, Do, Have, Nav, Now, Offer, Page, Phase, Prefs, Row, RowKind, Saved, Spot, Stage,
-    Theme as Look, Tile, Update, Who, WordLine, Words,
+    AppWindow, Backend, CardData, Do, Have, Nav, Now, Offer, Page, Phase, Prefs, Preset, Row, RowKind, Saved, Spot,
+    Stage, Theme as Look, Tile, Update, Who, WordLine, Words,
     account::{Account, Profile},
     cache::Cache,
     catalog::{Catalog, LibraryList},
+    equalizer::{Equalizer, Gains, PRESETS},
     error::{Error, Result},
     formats::Quality,
     innertube::InnerTube,
@@ -343,6 +344,10 @@ pub fn player_changed() {
     }
 }
 
+fn preset(&(name, gains): &(&str, Gains)) -> Preset {
+    Preset { name: name.into(), bands: ModelRc::from(gains.map(i32::from)) }
+}
+
 /// The progress line moves by half a pixel.
 fn bar_step(at: f32, width: u32) -> u32 {
     (at * width as f32 * 2.0) as u32
@@ -419,7 +424,10 @@ pub fn run(app: Arc<App>) -> Result<()> {
     let tiles = Rc::new(VecModel::default());
     Look::get(&window).set_tiles(ModelRc::from(tiles.clone()));
     let offers = Rc::new(VecModel::default());
-    Prefs::get(&window).set_offers(ModelRc::from(offers.clone()));
+    let prefs = Prefs::get(&window);
+    prefs.set_offers(ModelRc::from(offers.clone()));
+    prefs.set_presets(ModelRc::new(VecModel::from_iter(PRESETS.iter().map(preset))));
+    prefs.set_bands(ModelRc::new(VecModel::from(vec![0; 6])));
     let first = app.player.saved();
     let ui = Rc::new(Ui {
         app,
@@ -727,6 +735,12 @@ impl Ui {
             let panel = scene.panel((w * k).round() as u32, (h * k).round() as u32, radius * k, k, 0.0);
             slint::Image::from_rgba8_premultiplied(panel)
         });
+        let me = Rc::downgrade(self);
+        b.on_fader(move |at, _| {
+            let Some(ui) = me.upgrade() else { return Default::default() };
+            let scene = ui.dress.borrow().scene.clone();
+            scene.map(|s| s.fader(at, ui.window.window().scale_factor())).unwrap_or_default()
+        });
         on!(on_player_sized, |ui, w, h, radius| {
             ui.panel_art.size.set((w, h, radius));
             ui.paint_panel();
@@ -788,6 +802,23 @@ impl Ui {
             // Behind another window it only waits for them.
             } else if *keys == who && outside::in_front(ui.window.window()) {
                 *keys = SharedString::new();
+            }
+        });
+        on!(on_set_equalizer, |ui, on| {
+            let mut eq = ui.app.settings.lock().unwrap().equalizer;
+            eq.enabled = on;
+            ui.equalize(eq, true);
+        });
+        on!(on_preset, |ui, index| {
+            if let Some(&(_, bands)) = PRESETS.get(index as usize) {
+                ui.equalize(Equalizer { enabled: true, bands }, true);
+            }
+        });
+        on!(on_tune, |ui, index, db, save| {
+            let mut eq = ui.app.settings.lock().unwrap().equalizer;
+            if let Some(band) = eq.bands.get_mut(index as usize) {
+                *band = db.clamp(-12, 12) as i8;
+                ui.equalize(eq, save);
             }
         });
         on!(on_set_data_saver, |ui, on| {
@@ -886,6 +917,7 @@ impl Ui {
         let look = Look::get(&self.window);
         look.set_drawn(self.dress.borrow().scene.is_some());
         look.set_light(self.dress.borrow().scene.as_ref().is_some_and(|s| s.light()));
+        look.set_fader(self.dress.borrow().scene.as_ref().is_some_and(|s| s.has_fader()));
         look.set_worn(look.get_worn().wrapping_add(1));
         self.staged.take();
         self.ahead.take();
@@ -1967,6 +1999,29 @@ impl Ui {
         p.set_folder(own.as_ref().unwrap_or(&self.app.paths.cache).display().to_string().into());
     }
 
+    fn equalize(&self, eq: Equalizer, save: bool) {
+        self.app.player.set_equalizer(eq);
+        if save {
+            self.change(|s| s.equalizer = eq);
+        } else {
+            self.show_equalizer(eq);
+        }
+    }
+
+    fn show_equalizer(&self, eq: Equalizer) {
+        let p = Prefs::get(&self.window);
+        p.set_equalizer(eq.enabled);
+        let gains = eq.gains();
+        let name = PRESETS.iter().find(|p| p.1 == gains).map_or("Custom", |p| p.0);
+        p.set_preset(name.into());
+        let bands = p.get_bands();
+        for (i, db) in gains.into_iter().enumerate() {
+            if bands.row_data(i) != Some(db.into()) {
+                bands.set_row_data(i, db.into());
+            }
+        }
+    }
+
     fn show_choices(&self) {
         let p = Prefs::get(&self.window);
         let s = self.app.settings.lock().unwrap();
@@ -1994,6 +2049,7 @@ impl Ui {
         if !p.get_themes().iter().eq(looks.iter().cloned()) {
             p.set_themes(ModelRc::new(VecModel::from(looks)));
         }
+        self.show_equalizer(s.equalizer);
         p.set_data_saver(s.quality == Quality::DataSaver);
         p.set_close_to_tray(s.close_to_tray);
         p.set_endless(s.endless);

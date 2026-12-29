@@ -13,6 +13,8 @@ export struct Stage {
     sprites: image,
     walker: int,
     goal: bool,
+    // Beside the goal lies the point of an equalizer's band.
+    knob: bool,
     // Pixels of the still pictures to one of the grid.
     fine: int,
     lights: [Spot],
@@ -54,6 +56,8 @@ export global Theme {
     // One without a picture beside the page: its only tile is a still ground, which stands on the lower
     // right corner, and the player's ornament rises above the player.
     in property <bool> light;
+    // It has a drawing for the bands of the equalizer.
+    in property <bool> fader;
     in property <[Tile]> tiles;
     // Rises with each change of the theme, for what is painted with it.
     in property <int> worn;

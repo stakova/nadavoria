@@ -52,6 +52,7 @@ pub fn start(paths: Paths) -> Result<()> {
         read_json(&paths.state()),
         Box::new(ui::player_changed),
     );
+    player.set_equalizer(settings.equalizer);
     if let Some(note) = proxy_note.map(String::from).or(cache_note) {
         player.say(&note);
     }

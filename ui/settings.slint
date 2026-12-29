@@ -1,3 +1,4 @@
+import { Equalizer, Presets } from "equalizer.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Button, Chip, Cover, Field, Icon, Link, Mark, Ring, Scroll, Switch, Title } from "controls.slint";
@@ -434,6 +435,17 @@ export component SettingsView inherits Scroll {
 
         Section {
             name: "Playback";
+            Switch {
+                text: "Equalizer";
+                note: Prefs.equalizer ? Prefs.preset + ". Drag a point up for more, down for less." : "Shape the sound with a preset, or by hand.";
+                on: Prefs.equalizer;
+                clicked => { Backend.set-equalizer(!Prefs.equalizer); }
+            }
+            if Prefs.equalizer: VerticalLayout {
+                spacing: 12px;
+                Equalizer { pane: true; }
+                Presets { }
+            }
             Switch {
                 text: "Save data";
                 note: "Smaller files that sound a little less good. For songs loaded from now on.";

@@ -336,6 +336,9 @@ Cover, title over artist, album, time. No separators, no numbers. One click anyw
 ### Slider
 A 4px line, `text` at 18 %, filled with `accent`. Pointed at, it grows to 6px and shows a 12px knob in `text`. It glides on jumps only, not with the running song.
 
+### Equalizer
+Six upright sliders on a pane of `text` at 6 %, and one soft `accent` line through their points, over `accent` at 16 % down to 0 dB. A band has its value above it, a plain word below (Deep, Bass, Body, Voice, Detail, Air) and its frequency in `dim`. 7px is 1 dB. Only the point can be dragged, so that a swipe beside it scrolls the page. Under it the presets: each a tile with the line of its sound over its name, the chosen one in a frame of `accent`. On a preset the points glide there (`travel`). On the phone there is no pane, for the group is one.
+
 ### The Travelling Cover (signature)
 The picture of what plays exists once and belongs to the window. It lies in the player at 64px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again; in the player it shows an arrow up when pointed at.
 
@@ -346,6 +349,7 @@ Themes with `pixel_art` keep every place and every word, and change the material
 - **Passing:** what goes by in front of the scene, one pixel to the left each second; the city of Last Train.
 - **Walker:** stands where the song is, with its front: two poses a second while it plays, a third while it does not. A sprout, a train, a puppet. A **goal** may wait at the end of the line: a station, a gunungan.
 - **Verge:** what lies on the player's upper edge: grass, a track, a carved border. The player is 104 px high.
+- **Knob:** the point of an equalizer's band, 12 × 12 beside the goal in the sprites: fireflies in a jar, a signal, the lamp of the puppeteer. The line of a preset becomes six blocks.
 - **Lights:** single pixels in `accent` that go on and off.
 
 Walker, passing and lights follow the position that is told anyway; no timer runs for them. Panels, the main button, chips and the cover get an `Edge`: 2 px of dark line without its corners, light from above, shade below. Buttons are solid. No blur, no shadows, no colour from covers.
@@ -356,19 +360,20 @@ Themes without `pixel_art` whose `scene` is the id of an installed theme are dra
 - **Place:** a column at the right, at most 45 % of what the sidebar leaves; the words keep to the left of it. Under 380 px the column goes, and only the ground stays.
 - **Ground:** under words it stays within a breath of `background`, at every step. A test holds it there.
 - **Size:** the picture lies in a box of 670 x 604 and goes on above and below it, so that no window shows an end.
-- **Line and player:** the progress line is a small picture in the scene's material, and the player has an ornament from its two ends. Both are quiet; the times and buttons are the app's own.
+- **Line and player:** the progress line is a small picture in the scene's material, and the player has an ornament from its two ends. Both are quiet; the times and buttons are the app's own. A band of the equalizer is drawn in the same material.
 - **Pace:** it changes with the position only, evenly and never in steps, and nothing moves while the song is paused, the window is minimised or motion is reduced (then it goes on in few steps). While it plays, a clock brings it on 15 times a second, 20 while something travels fast. Between two visible changes nothing is done. Large areas must change slowly: what does is painted once in four seconds and faded over, and only few and small shapes may travel, since they are painted each time. All of it stays under 10 % of one core.
 - **Colour:** the scene's colours are its own. The mist and the cover's colours stay away; the floating lyrics keep their usual look, in the theme's colours.
 
 ### Light themes
-A light theme is drawn in the same way, but has no picture beside the page, and nothing in it moves but the progress line. Its style lies in four drawings. One unit is a logical pixel, and nothing is stretched, but for the middle of a wide floating window.
+A light theme is drawn in the same way, but has no picture beside the page, and nothing in it moves but the progress line. Its style lies in five drawings. One unit is a logical pixel, and nothing is stretched, but for the middle of a wide floating window.
 
 - **Ground** (3840 × 2160): behind the page, its lower right corner in the window's. Above the player each colour channel stays less than 40 of 255 away from `background`; the strip behind and beside the player may be rich.
 - **Panel** (2600 × 112): the player's material, with an ornament that rises up to 24 over its upper edge. The left half is shown from the left end, the right half from the right end. It keeps clear of the cover, the words, the times and the buttons, at 720 wide too, and nothing in it may look cut where the halves meet.
 - **Float** (1200 × 600): the floating lyrics, on the window's lower edge, in halves like the panel. All but the outer 12 px keeps 4.5:1 to `text` and `dim`, and what lies behind words is soft and has no lines. What stands at the sides goes on upwards to about y = -3400, for the window can be pulled to any height.
 - **Float in a wide window:** from 1292 units on, the piece from 456 to 532 units from either end is repeated to and fro up to the middle, every other time mirrored, and up to a sixth wider or narrower. So no letters or digits there, and nothing that has a direction.
 - **Bar:** the progress line, a small picture in the theme's material. It alone follows the song.
-- **Limits:** the painter guesses how long bar, panel and float take, and refuses a theme over 20, 160 and 350 ms at their own size, for the window waits for them; ground and scene may take 20 s. A shape has at most 100,000 points, a drawing at most 20,000 dashes, a gradient at most 16 colours. `nadavoria --check-theme <file>` tells what breaks the rules of contrast and loudness, and refuses a file over the limits.
+- **Fader** (44 × 192, optional): a band of the equalizer in the same material, filled from its middle to its point. Without it the band is the app's own.
+- **Limits:** the painter guesses how long bar, fader, panel and float take, and refuses a theme over 20, 20, 160 and 350 ms at their own size, for the window waits for them; ground and scene may take 20 s. A shape has at most 100,000 points, a drawing at most 20,000 dashes, a gradient at most 16 colours. `nadavoria --check-theme <file>` tells what breaks the rules of contrast and loudness, and refuses a file over the limits.
 - **Cost:** at most 1 percentage point of one core more than the built-in look.
 
 ### Lyrics

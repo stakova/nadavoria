@@ -1,5 +1,5 @@
 //! Playback. The engine thread owns the output and takes commands; a decode thread per track fills
-//! a ring; the sound card's callback only empties it.
+//! a ring. The sound card's callback applies the equalizer and volume as it empties the ring.
 
 use std::{
     collections::VecDeque,
@@ -14,6 +14,7 @@ use std::{
 use crate::{
     cache::TrackFile,
     decode::Decoder,
+    equalizer::{Filter, Gains},
     error::{Error, Result},
     formats::Container,
     live::Live,
@@ -32,9 +33,18 @@ const DEVICE_RETRY: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub struct Shared {
     volume: AtomicU32,
+    // All six gains change together on a preset switch.
+    bands: AtomicU64,
     /// Frames heard.
     played: AtomicU64,
     failed: AtomicBool,
+}
+
+impl Shared {
+    fn gains(&self) -> Gains {
+        let bytes = self.bands.load(Relaxed).to_ne_bytes();
+        std::array::from_fn(|i| bytes[i] as i8)
+    }
 }
 
 pub trait Output {
@@ -95,6 +105,7 @@ pub enum Cmd {
     Pause,
     Seek(Duration),
     Volume(f32),
+    Equalizer(Gains),
     Stop,
 }
 
@@ -124,8 +135,9 @@ pub enum Event {
 
 /// Fills `out` from the ring, and with silence what is missing. Runs in the callback: it neither
 /// locks nor allocates.
-fn fill(ring: &mut rtrb::Consumer<f32>, shared: &Shared, out: &mut [f32]) {
+fn fill(ring: &mut rtrb::Consumer<f32>, shared: &Shared, filter: &mut Filter, out: &mut [f32]) {
     let (got, missing) = ring.pop_partial_slice(out);
+    filter.process(shared.gains(), got);
     let volume = f32::from_bits(shared.volume.load(Relaxed));
     got.iter_mut().for_each(|s| *s *= volume);
     missing.fill(0.0);
@@ -283,6 +295,11 @@ impl State {
             }
             // Loudness is heard about as the square of the amplitude's scale.
             Cmd::Volume(v) => self.shared.volume.store((v * v).clamp(0.0, 1.0).to_bits(), Relaxed),
+            Cmd::Equalizer(gains) => {
+                let mut bytes = [0; 8];
+                bytes[..6].copy_from_slice(&gains.map(|db| db as u8));
+                self.shared.bands.store(u64::from_ne_bytes(bytes), Relaxed);
+            }
             Cmd::Stop => {
                 (self.session, self.next, self.playing) = (None, None, false);
                 self.buffer(false);
@@ -302,7 +319,8 @@ impl State {
         self.session = None;
         // A new one: the old output's callback may still count for a moment.
         let volume = self.shared.volume.load(Relaxed);
-        self.shared = Arc::new(Shared { volume: volume.into(), ..Shared::default() });
+        let bands = self.shared.bands.load(Relaxed);
+        self.shared = Arc::new(Shared { volume: volume.into(), bands: bands.into(), ..Shared::default() });
         self.ids += 1;
         let now = Instant::now();
         let line = Arc::new((Mutex::new(Line { next: self.next.clone(), ..Line::default() }), Condvar::new()));
@@ -563,10 +581,11 @@ pub fn cpal_output() -> OutputFactory {
         let device = cpal::default_host().default_output_device().ok_or(Error::Refused("No sound device".into()))?;
         let config = cpal::StreamConfig { channels: 2, sample_rate: rate, buffer_size: cpal::BufferSize::Default };
         let (ours, theirs) = (shared.clone(), shared.clone());
+        let mut filter = Filter::new(rate, shared.gains());
         let stream = device
             .build_output_stream(
                 config,
-                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&mut ring, &ours, out),
+                move |out: &mut [f32], _: &cpal::OutputCallbackInfo| fill(&mut ring, &ours, &mut filter, out),
                 move |e| {
                     log::line(&format!("sound output: {e}"));
                     theirs.failed.store(true, Relaxed);
@@ -628,6 +647,7 @@ pub mod fake {
             let gone = Arc::new(AtomicBool::new(false));
             let (card, sh, g) = (c.clone(), shared.clone(), gone.clone());
             std::thread::spawn(move || {
+                let mut filter = Filter::new(rate, sh.gains());
                 let mut last = Instant::now();
                 while !g.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(2));
@@ -638,7 +658,7 @@ pub mod fake {
                     }
                     let before = sh.played.load(Relaxed);
                     let mut buf = vec![0.0; n * 2];
-                    fill(&mut ring, &sh, &mut buf);
+                    fill(&mut ring, &sh, &mut filter, &mut buf);
                     let new = (sh.played.load(Relaxed) - before) as usize;
                     let mut heard = card.heard.lock().unwrap();
                     heard.extend_from_slice(&buf[..new * 2]);
@@ -786,6 +806,23 @@ mod tests {
         r.e.send(Cmd::Play);
         wait_for("the end", || r.ended() == 1);
         near(r.heard() / 48000.0, 7.0, 0.05);
+    }
+
+    #[test]
+    fn equalizer_survives_a_load_and_can_be_bypassed() {
+        let r = rig();
+        let energy = |generation, gains| {
+            r.card.heard.lock().unwrap().clear();
+            r.e.send(Cmd::Equalizer(gains));
+            r.load(generation, &tone("webm"), 11.0, true);
+            wait_for("the end", || r.ended() == generation as usize);
+            let samples = r.card.heard.lock().unwrap();
+            samples.iter().skip(4800).map(|x| x * x).sum::<f32>()
+        };
+        // The fixture is a 440 Hz sine.
+        let cut = energy(1, [0, 0, -12, 0, 0, 0]);
+        let flat = energy(2, [0; 6]);
+        assert!(cut > 0.0 && cut < flat * 0.12);
     }
 
     #[test]

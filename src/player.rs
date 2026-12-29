@@ -495,6 +495,10 @@ impl Player {
         });
     }
 
+    pub fn set_equalizer(&self, eq: crate::equalizer::Equalizer) {
+        self.engine.send(Cmd::Equalizer(eq.active()));
+    }
+
     pub fn set_volume(&self, v: f32) {
         self.act(|i| {
             i.volume = v.clamp(0.0, 1.0);

@@ -62,6 +62,9 @@ pub struct PixelArt {
     /// How wide the walker is.
     pub walker: i32,
     pub goal: bool,
+    /// Right of all that lies the point of an equalizer's band, 12 x 12.
+    #[serde(default)]
+    pub knob: bool,
     pub fine: i32,
     #[serde(default)]
     pub lights: Vec<(i32, i32)>,
@@ -75,7 +78,7 @@ impl PixelArt {
         (1..=4).contains(&self.fine)
             && self.scene.len() == size(180)
             && self.sprites.len() == size(20)
-            && (1..=(320 - 12) / 3).contains(&self.walker)
+            && (1..=(320 - if self.knob { 24 } else { 12 }) / 3).contains(&self.walker)
             && (self.passing.is_empty() || passing > 0 && passing.is_multiple_of(160))
             && (0..=180).contains(&self.passing_y)
             && self.passing_y as usize + passing / 160 <= 180

@@ -21,6 +21,7 @@ constants from memory.
 ```
 src/                      the app; one module per concern, listed in the plan's File Structure
 ui/*.slint                the interface; its look is in DESIGN.md
+src/equalizer.rs          six bands and presets, filtered in the output callback; ui/equalizer.slint shows them on both
 src/lyrics.rs             who is asked for lyrics, and in which order; lyrics/ttml.rs reads them
 src/ui/mine.rs            likes and playlist changes as the window shows them; src/account.rs sends them
 src/romaji.rs             Japanese lyrics in Latin letters; its dictionary is fetched at the first use
