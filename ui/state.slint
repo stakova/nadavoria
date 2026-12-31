@@ -330,11 +330,18 @@ export global Recap {
     // It hides all that is beneath, which is then not drawn at all.
     in-out property <bool> covers;
     in property <bool> saving;
-    // Where the picture is, or why there is none.
-    in property <string> note;
+    // Where the picture is, or why there is none; for a moment.
+    in-out property <string> note;
+    // Songs of the month play behind it, and which one is heard.
+    in property <bool> music;
+    in property <string> heard;
     // The month that is ready and was not looked at, and a small picture of it.
     in property <string> offered;
     in property <image> sun;
+    // The month that Home shows, empty for none; its page, and how much was heard in it.
+    in property <string> month;
+    in property <string> month-link;
+    in property <string> month-note;
     // Plays are written down, and Apple is asked for genres.
     in property <bool> on;
     in property <bool> genres;
@@ -348,6 +355,8 @@ export global Recap {
     callback taken();
     callback close();
     callback save();
+    callback set-music(bool);
+    callback open-month();
     callback look();
     callback later();
     callback set-on(bool);

@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Button, Chip, Cover, Field, Icon, Link, Mark, Scroll, Swap, Title } from "controls.slint";
 import { Backend, Nav, Now, Page, Phase, Prefs, Recap, Words } from "state.slint";
+import { MonthCard } from "recap.slint";
 import { RowView } from "tracklist.slint";
 import { SettingsView } from "settings.slint";
 import { LyricsView, Timing } from "nowplaying.slint";
@@ -51,13 +52,12 @@ component Sides inherits HorizontalLayout {
     Chip { text: "Lyrics"; on: Page.nav == Nav.now-playing; clicked => { Backend.go(Nav.now-playing); } }
 }
 
-// What is kept here, what the account played anywhere, and the recaps of its months.
+// What is kept here, and what the account played anywhere.
 component Mine inherits HorizontalLayout {
     alignment: start;
     spacing: 6px;
     Chip { text: "Library"; on: Page.nav == Nav.library; clicked => { Backend.go(Nav.library); } }
     Chip { text: "History"; on: Page.nav == Nav.history; clicked => { Backend.go(Nav.history); } }
-    Chip { text: Recap.name; on: Page.nav == Nav.recaps; clicked => { Backend.go(Nav.recaps); } }
 }
 
 // Whose music shows.
@@ -300,14 +300,15 @@ export component Content inherits Rectangle {
     // Rust knows how high every row is, and only gives the ones in sight.
     list := Scroll {
         property <length> wide: root.width - root.list-x - root.margin;
-        property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps;
+        property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history;
+        property <length> month: Page.nav == Nav.home && Recap.month != "" ? 96px : 0px;
         property <bool> sided: self.mine || Page.nav == Nav.home || (Page.nav == Nav.queue && Now.any);
         property <length> sides-y: root.split ? root.top : root.top + Theme.title-size * 1.36 + 8px;
-        property <length> begins: self.sided ? self.sides-y + sides.preferred-height + (Page.nav == Nav.home ? -4px : 10px)
+        property <length> begins: self.sided ? self.sides-y + sides.preferred-height + (Page.nav == Nav.home ? -4px + self.month : 10px)
             : root.split ? root.top - 8px
             : Page.nav == Nav.search ? root.top + bar.preferred-height + 16px
             : Page.nav == Nav.page ? root.top + 184px
-            : root.top + Theme.title-size * 1.36 + (Page.nav == Nav.queue || Page.nav == Nav.section ? 14px : -4px);
+            : root.top + Theme.title-size * 1.36 + (Page.nav == Nav.queue || Page.nav == Nav.section || Page.nav == Nav.recaps ? 14px : -4px);
         x: root.list-x + root.off-x - 12px;
         y: root.off-y;
         width: root.width - root.list-x + 12px;
@@ -339,6 +340,7 @@ export component Content inherits Rectangle {
             if Page.nav == Nav.queue && list.sided: Sides { x: 0; y: list.sides-y; }
             if list.mine: Mine { x: 0; y: list.sides-y; }
             if Page.nav == Nav.home: Whose { x: 0; y: list.sides-y; }
+            if list.month > 0px: MonthCard { x: 0; y: list.sides-y + sides.preferred-height + 14px; width: list.wide; }
             if Page.nav == Nav.library: Whose { x: list.wide - self.width; y: list.sides-y; width: self.preferred-width; }
             if Page.nav == Nav.home && Page.waits-for-spotify: Text {
                 x: list.wide - self.width;
@@ -352,7 +354,7 @@ export component Content inherits Rectangle {
                 x: 0;
                 y: root.top;
                 width: parent.width;
-                text: Page.nav == Nav.section ? Page.title : Page.nav == Nav.home ? "Home" : list.mine ? "Library" : "Queue";
+                text: Page.nav == Nav.section ? Page.title : Page.nav == Nav.home ? "Home" : list.mine ? "Library" : Page.nav == Nav.recaps ? Recap.name : "Queue";
             }
             if !root.split && Page.nav == Nav.page: HorizontalLayout {
                 x: 0;

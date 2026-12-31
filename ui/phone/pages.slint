@@ -3,6 +3,7 @@
 import { Theme } from "../theme.slint";
 import { Mark } from "../controls.slint";
 import { Backend, Nav, Now, Page, Phase, Phone, Prefs, Recap, Together } from "../state.slint";
+import { MonthCard } from "../recap.slint";
 import { Glyph, Sign } from "icons.slint";
 import { Art, Choose, Drag, Edge, Pill, Round, RowView } from "rows.slint";
 
@@ -270,7 +271,7 @@ export component PagesView inherits Rectangle {
 
     property <bool> listed: Page.nav != Nav.settings && Page.nav != Nav.now-playing;
     property <bool> barred: Page.nav == Nav.page || Page.nav == Nav.section || Page.nav == Nav.queue;
-    property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps;
+    property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history;
     property <length> top: root.head + (root.barred ? 56px : Page.nav == Nav.search ? 108px : 0px);
     property <length> room: root.width - 2 * Edge.margin;
     property <bool> rows-shown: Page.phase == Phase.ready && Page.nothing == "";
@@ -309,7 +310,7 @@ export component PagesView inherits Rectangle {
         content-y <=> Page.scroll;
         // What a header takes, and so where the rows begin.
         property <length> begins: Page.nav == Nav.home ? titles.preferred-height + 4px
-            : root.mine ? titles.preferred-height + 4px
+            : root.mine || Page.nav == Nav.recaps ? titles.preferred-height + 4px
             : Page.nav == Nav.page ? cover-head.height + 8px
             : Page.nav == Nav.search ? 4px : 0px;
         // The backend counts two cards beside each other at the least here; narrow phones make them smaller.
@@ -346,10 +347,10 @@ export component PagesView inherits Rectangle {
                 y: 0;
                 width: parent.width;
                 height: self.preferred-height;
-                visible: Page.nav == Nav.home || root.mine;
+                visible: Page.nav == Nav.home || Page.nav == Nav.recaps || root.mine;
                 padding-top: 16px;
                 Text {
-                    text: Page.nav == Nav.home ? "Home" : "Library";
+                    text: Page.nav == Nav.home ? "Home" : Page.nav == Nav.recaps ? Recap.name : "Library";
                     color: Theme.text;
                     font-family: Theme.title-font;
                     font-size: Theme.title-size;
@@ -361,7 +362,6 @@ export component PagesView inherits Rectangle {
                     spacing: 8px;
                     Choose { text: "Library"; on: Page.nav == Nav.library; clicked => { Backend.go(Nav.library); } }
                     Choose { text: "History"; on: Page.nav == Nav.history; clicked => { Backend.go(Nav.history); } }
-                    Choose { text: Recap.name; on: Page.nav == Nav.recaps; clicked => { Backend.go(Nav.recaps); } }
                 }
                 if Page.nav == Nav.home || Page.nav == Nav.library: HorizontalLayout {
                     alignment: start;
@@ -372,6 +372,7 @@ export component PagesView inherits Rectangle {
                         clicked => { Backend.show(i); }
                     }
                 }
+                if Page.nav == Nav.home && Recap.month != "": VerticalLayout { padding-top: 14px; padding-bottom: 4px; MonthCard { } }
                 if Phone.offline: HorizontalLayout {
                     spacing: 8px;
                     height: 32px;

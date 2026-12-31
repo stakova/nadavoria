@@ -1310,6 +1310,9 @@ impl Ui {
         } else {
             self.show_page();
         }
+        if place == Place::Home {
+            self.show_month();
+        }
         self.turn(from, false);
         self.show_query();
         if place == Place::Search { self.window.invoke_focus_search() } else { self.window.invoke_take_keys() }

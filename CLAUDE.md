@@ -49,6 +49,7 @@ src/ui/theirs.rs          Spotify in the window: the two homes in one, its libra
 src/room.rs, src/room/    "Listen with friends": the clock and the correction (room.rs), what the apps say to each other
                           (say.rs), the connection to the pipe and its encryption (link.rs), the room itself (live.rs);
                           its thread and connection exist only while a room is open. `NADAVORIA_ROOMS` names another pipe
+src/player/score.rs       the music behind the recap: an engine of its own, outside of queue, history and Discord
 src/player/room.rs        what the player does for a room, and what a friend may do in it
 ui/room.slint             its panel, for both; src/ui/room.rs fills it and takes invites (`nadavoria://join/<code>`)
 pipe/                     the server that joins the apps of a room and passes bytes on; a crate of its own (`cd pipe`)

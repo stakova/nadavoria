@@ -306,8 +306,11 @@ pub(super) fn scene(r: &Recap, card: &Card, last: bool, v: &View, letters: &mut 
             break;
         }
     }
-    // The buttons, above and on the last card below.
-    let mut clear = vec![[w - 190.0, v.head + 20.0, w, v.head + 68.0]];
+    // The buttons, above and on the last card below, and the song that is heard.
+    let mut clear = vec![
+        [w - if tall { 304.0 } else { 240.0 }, v.head + 20.0, w, v.head + 68.0],
+        [w * 0.6, h - v.foot - 20.0, w, h - v.foot],
+    ];
     if last {
         clear.push([0.0, h - v.foot - 72.0, (w * 0.065).max(22.0) + 260.0, h - v.foot - 16.0]);
     }

@@ -150,6 +150,8 @@ pub struct Settings {
     pub recap: bool,
     /// Apple is asked which genre the artists of a recap are.
     pub genres: bool,
+    /// Songs of the month play behind its recap.
+    pub recap_music: bool,
     /// The month whose recap was offered last, as `plays::Month::key`.
     pub recap_offered: String,
     /// What friends call the user in a room; empty until they said it.
@@ -196,6 +198,7 @@ impl Default for Settings {
             look_for_updates: true,
             recap: true,
             genres: true,
+            recap_music: true,
             recap_offered: String::new(),
             room_name: String::new(),
             theme: String::new(),

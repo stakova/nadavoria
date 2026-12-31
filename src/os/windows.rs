@@ -114,11 +114,6 @@ pub fn keep_picture(name: &str, png: &[u8]) -> Result<String> {
     };
     let file = folder.join(name);
     crate::store::write(&file, png)?;
-    if tried.is_none() {
-        use std::os::windows::process::CommandExt;
-        // Explorer wants these quotes just so.
-        let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
-    }
     Ok(format!("Saved in {}.", folder.display()))
 }
 

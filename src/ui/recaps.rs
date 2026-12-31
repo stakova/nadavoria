@@ -1,7 +1,7 @@
 //! The recap of a month in the window: what its cards say, the record that goes with each, and where it is found.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     sync::{
         Arc,
@@ -16,15 +16,16 @@ use slint::{ComponentHandle, Global, Image, ModelRc, SharedString, Timer, TimerM
 use super::{
     App, Ui,
     glow::{self, Paint, Picture},
-    images::Pixels,
+    images::{self, Pixels},
     later, poster, spawn,
     stage::{Frame, Say, Stage, View},
     views::Loaded,
 };
 use crate::{
     Backend,
+    engine::cpal_output,
     genres::AT_ONCE,
-    model::{Card as Link, CardKind, Item, Shelf},
+    model::{Card as Link, CardKind, Item, Shelf, Track},
     os,
     plays::{self, Month},
     recap::{Earlier, Moment, NAME, NAMED, Recap, Top, enough},
@@ -39,6 +40,8 @@ const AGAIN: Duration = Duration::from_millis(300);
 const SPOKES: std::ops::RangeInclusive<usize> = 36..=110;
 /// The window has faded out what it showed.
 const GONE: Duration = Duration::from_millis(900);
+/// For so many days Home still shows the month before.
+const FIRST_DAYS: u32 = 7;
 /// Small pictures of months that stay.
 const SMALL: usize = 40;
 /// The first page comes first, and what is new in the app.
@@ -84,6 +87,8 @@ pub(super) struct Card {
     pub lines: Vec<(String, String)>,
     /// The song whose cover it shows.
     pub cover: Option<usize>,
+    /// Those that it is about, of `Recap::songs`.
+    pub songs: HashSet<usize>,
 }
 
 /// "51 h 12 min".
@@ -181,6 +186,7 @@ fn cards(r: &Recap) -> Vec<Card> {
             big: name.clone(),
             after: unknown,
             lines: named().map(|g| line(&g.0, percent(g.1))).collect(),
+            songs: r.genres[0].2.clone(),
             ..Card::default()
         });
     }
@@ -197,6 +203,7 @@ fn cards(r: &Recap) -> Vec<Card> {
             ),
             lines: others(&r.artists, |t| spent(t.seconds)),
             cover: Some(t.cover),
+            songs: t.own.clone(),
         });
     }
     if let Some(t) = r.albums.first() {
@@ -206,6 +213,7 @@ fn cards(r: &Recap) -> Vec<Card> {
             big: short(&t.name).into(),
             after: format!("{} with {}, and {} of it.", spent(t.seconds), t.artist, many(t.songs, "song")),
             cover: Some(t.cover),
+            songs: t.own.clone(),
             ..Card::default()
         });
     }
@@ -218,10 +226,16 @@ fn cards(r: &Recap) -> Vec<Card> {
             after: format!("By {}. {}{spokes}.", t.artist, many(t.plays, "play")),
             lines: others(&r.tracks, |t| many(t.plays, "play")),
             cover: Some(t.cover),
+            songs: t.own.clone(),
         });
     }
     for m in &r.moments {
-        let of = |t: &Top| Card { big: short(&t.name).into(), cover: Some(t.cover), ..Card::default() };
+        let of = |t: &Top| Card {
+            big: short(&t.name).into(),
+            cover: Some(t.cover),
+            songs: t.own.clone(),
+            ..Card::default()
+        };
         out.push(match m {
             Moment::Repeat { song, day, times } => Card {
                 kind: Kind::Again(*times),
@@ -265,6 +279,30 @@ fn cards(r: &Recap) -> Vec<Card> {
     out
 }
 
+/// The song that is heard at each card: one of those it is about, or else the one before goes on. A card that is not
+/// about one song leaves that to those that are, for a month has more than one good song.
+fn music(r: &Recap, cards: &[Card]) -> Vec<Track> {
+    let one = |c: &Card| matches!(c.kind, Kind::Song(..) | Kind::Again(_) | Kind::Days(_));
+    let place = |c: &Card| r.tracks.iter().position(|t| !t.own.is_disjoint(&c.songs));
+    let later: HashSet<usize> = cards.iter().filter(|c| one(c)).filter_map(place).collect();
+    let mut taken = later.clone();
+    let mut last = (0..r.tracks.len()).find(|i| !taken.contains(i)).unwrap_or(0);
+    taken.insert(last);
+    let mut out = vec![];
+    for c in cards {
+        if one(c) {
+            last = place(c).unwrap_or(last);
+        } else if !c.songs.is_empty() {
+            let own: Vec<usize> = (0..r.tracks.len()).filter(|i| !r.tracks[*i].own.is_disjoint(&c.songs)).collect();
+            let but = |not: &HashSet<usize>| own.iter().find(|i| !not.contains(i));
+            last = *but(&taken).or_else(|| but(&later)).or(own.first()).unwrap_or(&last);
+            taken.insert(last);
+        }
+        out.extend(r.tracks.get(last).map(|t| r.songs[t.cover].track()));
+    }
+    out
+}
+
 /// The whole month in a few words.
 pub(super) fn whole(r: &Recap, big: String) -> Card {
     Card { kind: Kind::Month, big, lines: facts(r), ..Card::default() }
@@ -294,6 +332,8 @@ pub(super) struct Shown {
     recap: Option<Arc<Recap>>,
     cards: Arc<Vec<Card>>,
     stage: Option<Stage>,
+    /// The window was gone when the last picture came.
+    away: bool,
     /// The last picture, until the window has the next one in its place.
     past: Option<Pixels>,
     /// Waits until the window is there again to show it.
@@ -367,6 +407,14 @@ impl Ui {
         on!(on_hold, |ui, on| ui.direct(Say::Hold(on)));
         on!(on_close, |ui| ui.close_recap());
         on!(on_save, |ui| ui.save_recap());
+        on!(on_open_month, |ui| {
+            let link = crate::Recap::get(&ui.window).get_month_link();
+            link.strip_prefix(LINK).and_then(Month::parse).into_iter().for_each(|m| ui.open_recap(m));
+        });
+        on!(on_set_music, |ui, on| {
+            ui.change(|s| s.recap_music = on);
+            ui.play_recap();
+        });
         on!(on_look, |ui| {
             let month = ui.recaps.borrow().offered;
             ui.offered();
@@ -376,6 +424,7 @@ impl Ui {
         on!(on_set_on, |ui, on| {
             ui.app.plays.set_on(on);
             ui.change(|s| s.recap = on);
+            ui.show_month();
         });
         on!(on_set_genres, |ui, on| ui.change(|s| s.genres = on));
         on!(on_forget, |ui| {
@@ -385,6 +434,7 @@ impl Ui {
             (s.small, s.offered) = (HashMap::new(), None);
             let w = crate::Recap::get(&ui.window);
             w.set_offered(SharedString::new());
+            ui.show_month();
             w.set_settings_note(match done {
                 Ok(()) => "All months are deleted.".into(),
                 Err(e) => format!("Not all of it could be deleted: {e}").into(),
@@ -394,6 +444,30 @@ impl Ui {
         self.recaps.borrow().soon.start(TimerMode::SingleShot, SOON, move || {
             me.upgrade().into_iter().for_each(|ui| ui.offer_recap());
         });
+    }
+
+    /// Puts the month on Home: this one, or in its first days the one that is just over.
+    pub(super) fn show_month(self: &Rc<Self>) {
+        let app = self.app.clone();
+        spawn(
+            move || {
+                let now = plays::now();
+                let of = |m: Month| {
+                    let seconds: u32 = app.plays.read(m).plays.iter().map(|p| p.heard).sum();
+                    (seconds >= 60).then_some((m, seconds))
+                };
+                let (this, last) = (now.month, now.month.previous());
+                let found = if now.day <= FIRST_DAYS { of(last).or_else(|| of(this)) } else { of(this) };
+                found.map(|(m, s)| (m, spent(s) + if m == this { " of music so far" } else { " of music" }))
+            },
+            |ui, found| {
+                let w = crate::Recap::get(&ui.window);
+                let (month, note) = found.unzip();
+                w.set_month_note(note.unwrap_or_default().into());
+                w.set_month_link(month.map(|m| format!("{LINK}{}", m.key())).unwrap_or_default().into());
+                w.set_month(month.map_or("", Month::name).into());
+            },
+        );
     }
 
     /// The months that have plays, the last one first.
@@ -535,6 +609,7 @@ impl Ui {
                 }
                 ui.put_cards();
                 w.set_open(true);
+                ui.play_recap();
                 if ui.asks_genres() {
                     ui.learn_genres(r, visit);
                 }
@@ -558,6 +633,7 @@ impl Ui {
                     }
                     ui.put_cards();
                     let cards = ui.recaps.borrow().cards.clone();
+                    ui.app.player.plan_score(music(&r, &cards));
                     ui.direct(Say::Cards(r, cards));
                 }
             },
@@ -578,6 +654,41 @@ impl Ui {
     /// Another card shows.
     fn turned(&self, i: usize) {
         self.direct(Say::Turn(i));
+        self.app.player.turn_score(i);
+    }
+
+    /// Plays the month's songs behind the recap, or what was played before it.
+    fn play_recap(&self) {
+        let w = crate::Recap::get(&self.window);
+        let (on, look) = {
+            let s = self.app.settings.lock().unwrap();
+            (s.recap_music, (s.equalizer, s.even_volume))
+        };
+        w.set_music(on);
+        w.set_heard(SharedString::new());
+        if !on {
+            return self.app.player.close_score();
+        }
+        let s = self.recaps.borrow();
+        let Some(r) = &s.recap else { return };
+        let visit = s.visit.load(Relaxed);
+        let tells = move |t: &Track| {
+            let said = SharedString::from(format!("{} · {}", short(&t.title), t.artist));
+            later(move |ui| {
+                let w = crate::Recap::get(&ui.window);
+                if ui.recaps.borrow().visit.load(Relaxed) == visit && w.get_music() {
+                    w.set_heard(said);
+                }
+            });
+        };
+        self.app.player.open_score(music(r, &s.cards), w.get_at() as usize, cpal_output(), look, Box::new(tells));
+    }
+
+    /// The music waits, as the pictures do, while nobody sees them.
+    fn seen(&self, on: bool) {
+        if std::mem::replace(&mut self.recaps.borrow_mut().away, !on) == on {
+            self.app.player.hide_score(!on);
+        }
     }
 
     /// The window is this large, and the system has so much of it above and below.
@@ -607,7 +718,9 @@ impl Ui {
             return;
         }
         // Nobody sees it. Without a picture that comes back no more are painted.
-        if self.window.window().is_minimized() || self.hidden.get() {
+        let gone = self.window.window().is_minimized() || self.hidden.get();
+        self.seen(!gone);
+        if gone {
             let (me, f) = (Rc::downgrade(self), std::cell::Cell::new(Some(f)));
             self.recaps.borrow().waits.start(TimerMode::SingleShot, AGAIN, move || {
                 if let Some((ui, f)) = me.upgrade().zip(f.take()) {
@@ -634,12 +747,13 @@ impl Ui {
             return;
         }
         w.set_open(false);
+        self.app.player.close_score();
         {
             let mut s = self.recaps.borrow_mut();
             s.visit.fetch_add(1, Relaxed);
             // Its thread ends, and the last picture fades with the window over it.
             (s.stage, s.past) = (None, None);
-            (s.recap, s.cards) = Default::default();
+            (s.recap, s.cards, s.away) = Default::default();
         }
         self.window.invoke_take_keys();
         Timer::single_shot(GONE, || {
@@ -654,15 +768,17 @@ impl Ui {
     }
 
     fn save_recap(self: &Rc<Self>) {
-        let (r, pixel) = (self.recaps.borrow().recap.clone(), self.dress.borrow().own.pixel_art);
+        let (r, cards) = (self.recaps.borrow().recap.clone(), self.recaps.borrow().cards.clone());
         let Some(r) = r else { return };
         let w = crate::Recap::get(&self.window);
+        let (app, i, pixel) = (self.app.clone(), w.get_at() as usize, self.dress.borrow().own.pixel_art);
         w.set_saving(true);
         w.set_note(SharedString::new());
         spawn(
             move || {
-                let png = poster::png(&r, pixel)?;
-                os::keep_picture(&format!("{NAME} {}.png", r.month.key()), &png)
+                let cover = |song: usize, px| images::square(&app.http, &app.paths.covers(), &r.songs[song].thumb, px);
+                let png = poster::png(&r, &cards, i, pixel, cover)?;
+                os::keep_picture(&format!("{NAME} {} {}.png", r.month.key(), i + 1), &png)
             },
             |ui, done| {
                 let w = crate::Recap::get(&ui.window);
@@ -738,6 +854,23 @@ mod tests {
     }
 
     #[test]
+    fn each_card_is_heard_with_a_song_of_its_own() {
+        let songs = [("One", "A", "X"), ("Two", "A", "X"), ("Three", "B", "Y"), ("Four", "A", "X")];
+        let plays: Vec<_> = [(0, 5), (1, 4), (2, 3), (3, 2)]
+            .iter()
+            .flat_map(|&(song, n)| (0..n).map(move |i| (song, 3 + 2 * i, 9 + song as u32, 200)))
+            .collect();
+        let r = november(&songs, &plays);
+        let cards = cards(&r);
+        let all = music(&r, &cards);
+        let heard: Vec<&str> = all.iter().map(|t| &*t.video_id).collect();
+        // The month and its hours; the artist A, the album X, the song One, and that to the end.
+        assert_eq!(heard, ["Two", "Two", "Four", "Two", "One", "One"]);
+        let one = november(&songs[..1], &[(0, 3, 9, 200)]);
+        assert!(music(&one, &super::cards(&one)).iter().all(|t| t.video_id == "One"));
+    }
+
+    #[test]
     fn a_play_shines_on_the_small_record() {
         let r = november(&[("Diri", "Tulus", "")], &[(0, 3, 9, 3000)]);
         let mut none = r.clone();
@@ -790,11 +923,18 @@ mod tests {
     #[test]
     fn the_picture_is_whole_in_every_kind_of_look() {
         let r = november(&[("Diri", "Tulus", "")], &[(0, 3, 9, 200), (0, 30, 23, 200)]);
+        let cards = cards(&r);
         for pixel in [false, true] {
-            let img = image::load_from_memory(&poster::png(&r, pixel).unwrap()).unwrap().to_rgb8();
-            assert_eq!(img.dimensions(), (1080, 1920));
-            // Its title is there.
-            assert!(img.enumerate_pixels().any(|(_, y, p)| y < 700 && p.0.iter().all(|c| *c > 240)));
+            for i in 0..cards.len() {
+                let png = poster::png(&r, &cards, i, pixel, |_, _| None).unwrap();
+                let img = image::load_from_memory(&png).unwrap().to_rgb8();
+                assert_eq!(img.dimensions(), (1080, 1920));
+                // Its title is there, and at the foot whose app it is from.
+                let white = |from: u32, to: u32| {
+                    img.enumerate_pixels().any(|(_, y, p)| (from..to).contains(&y) && p.0.iter().all(|c| *c > 240))
+                };
+                assert!(white(0, 700) && white(1760, 1900), "{i}");
+            }
         }
     }
 }

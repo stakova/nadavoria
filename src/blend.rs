@@ -32,6 +32,8 @@ const PERIODS: (f64, f64) = (0.3, 1.0);
 const STRETCH: f64 = 0.08;
 /// How far the beat must stand out from all other sound.
 const SURE: f64 = 2.6;
+/// And in a song that keeps its tempo.
+const STEADY: f64 = 1.7;
 /// The beats that both are heard for: four bars, or two of a slow song, for which four last longer than `LONG`.
 const BEATS: f64 = 16.0;
 const LONG: f64 = 10.0;
@@ -70,6 +72,8 @@ struct Voice {
 struct Sketch {
     grid: Option<(Beat, Option<Beat>)>,
     voice: Option<Voice>,
+    /// How far a beat must stand out.
+    sure: f64,
     /// Samples in a step.
     size: f64,
     due: f64,
@@ -106,6 +110,7 @@ impl Sketch {
         Sketch {
             grid: None,
             voice: None,
+            sure: SURE,
             size,
             due: size,
             count: 0.0,
@@ -203,6 +208,31 @@ impl Sketch {
         if (0.0..=WORDS).contains(&(sung - over)) { sung } else { over }
     }
 
+    /// Whether it has the same tempo nearly everywhere, which tells a beat better than how far that stands out.
+    fn steady(&self) -> bool {
+        let far = (0..).map(|i| i as f64 * NEAR).take_while(|t| t + NEAR <= self.level.len() as f64 * STEP);
+        let mut all: Vec<f64> = far.filter_map(|t| self.beat(t, t + NEAR)).map(|b| b.period).collect();
+        all.sort_by(f64::total_cmp);
+        let Some(middle) = all.get(all.len() / 2) else { return false };
+        let same = all.iter().filter(|p| (*p / middle - 1.0).abs() < 0.015).count();
+        all.len() >= 3 && same * 3 >= all.len() * 2
+    }
+
+    /// The bar from which on it is loud for a while, best where it has just become so: often the first chorus.
+    fn strongest(&self) -> f64 {
+        let last = COMES.min(self.level.len() as f64 * STEP / 2.0);
+        let usual = Self::usual(&Self::calm(&self.level)).max(1e-6);
+        let good = |t: &f64| {
+            let more = self.loud(*t, t + 4.0) / self.loud(t - 4.0, *t).max(usual * 0.1);
+            self.loud(*t, t + 12.0) / usual + 0.4 * more.min(2.0)
+        };
+        let places = (8..).map(|i| i as f64 * 0.5).take_while(|t| *t < last);
+        let best = places.max_by(|a, b| good(a).total_cmp(&good(b))).unwrap_or(0.0);
+        let Some(beat) = self.beat(best, best + NEAR).filter(|b| b.sure >= self.sure) else { return best };
+        let bar = self.bar(beat, best, best + NEAR);
+        bar.after(best - bar.period / 2.0).max(0.0)
+    }
+
     /// When the last sound is over.
     fn end(&self) -> f64 {
         let least = Self::usual(&self.level) * BEGUN;
@@ -290,12 +320,27 @@ impl Sketch {
     /// The beat before it is over, and the one after it has begun, where they are clear.
     fn last_beat(&self) -> Option<Beat> {
         let over = self.over();
-        self.beat((over - NEAR).max(0.0), over).filter(|b| b.sure >= SURE)
+        self.beat((over - NEAR).max(0.0), over).filter(|b| b.sure >= self.sure)
     }
 
     fn first_beat(&self) -> Option<Beat> {
         let into = self.begun();
-        self.beat(into, into + NEAR).filter(|b| b.sure >= SURE)
+        self.beat(into, into + NEAR).filter(|b| b.sure >= self.sure)
+    }
+
+    /// What was heard between two times, as if it were all.
+    fn part(&self, from: f64, to: f64) -> Sketch {
+        let at = |s: f64| ((s.max(0.0) / STEP).round() as usize).min(self.hits.len());
+        let range = at(from)..at(to).max(at(from));
+        Sketch {
+            level: self.level[range.clone()].to_vec(),
+            middle: self.middle[range.clone()].to_vec(),
+            hits: self.hits[range.clone()].to_vec(),
+            bass: self.bass[range.clone()].to_vec(),
+            tones: self.tones[range].to_vec(),
+            sure: self.sure,
+            ..Sketch::new(48000)
+        }
     }
 
     fn begun(&self) -> f64 {
@@ -518,7 +563,7 @@ pub fn end(a: &Arc<TrackFile>, cancel: &Arc<AtomicBool>) -> Result<Option<End>> 
     }
     // A little more than there should be, in case its length is not told right.
     let more = if end * 1e3 < a.duration_ms() as f64 { 0.0 } else { END * 0.2 };
-    let (sketch, at) = listen(a, end - END, end + more, cancel, beat_this::end)?;
+    let (sketch, at) = listen(a, end - END, end + more, cancel, Some(beat_this::end))?;
     Ok(Some(End { sketch, at }))
 }
 
@@ -527,7 +572,7 @@ pub fn start(b: &Arc<TrackFile>, cancel: &Arc<AtomicBool>) -> Result<Option<Star
     if until - into < SHORT {
         return Ok(None);
     }
-    let (sketch, at) = listen(b, into, into + START, cancel, beat_this::start)?;
+    let (sketch, at) = listen(b, into, into + START, cancel, Some(beat_this::start))?;
     Ok(Some(Start { sketch, at }))
 }
 
@@ -560,15 +605,73 @@ impl End {
     }
 }
 
+/// So much of a song is heard for a `Part`, from about here on, in seconds and as a share of it.
+const HEARD: f64 = 110.0;
+const FROM: f64 = 0.15;
+/// The best place to come in is looked for in this much of that.
+const COMES: f64 = 50.0;
+/// Both are heard at most this long when somebody waits for the next song.
+const QUICK: f64 = 6.0;
+
+/// The middle of a song. From any place in it the next song may follow, and it begins where it is at its strongest.
+pub struct Part {
+    sketch: Sketch,
+    at: f64,
+    /// Which second of the song it is best begun at.
+    pub begins: f64,
+}
+
+/// `None` for a song that is too short.
+pub fn part(f: &Arc<TrackFile>, cancel: &Arc<AtomicBool>) -> Result<Option<Part>> {
+    let (begin, end) = f.music();
+    if end - begin < SHORT {
+        return Ok(None);
+    }
+    let from = begin + (end - begin) * FROM;
+    let (mut sketch, at) = listen(f, from, (from + HEARD).min(end), cancel, None)?;
+    if sketch.steady() {
+        sketch.sure = STEADY;
+    }
+    let begins = at + sketch.strongest();
+    Ok(Some(Part { sketch, at, begins }))
+}
+
+impl Part {
+    /// The second of the song after which nothing was heard.
+    pub fn until(&self) -> f64 {
+        self.at + self.sketch.level.len() as f64 * STEP
+    }
+
+    /// How it goes over into `next` within the first bar after the second `from`.
+    pub fn over_to(&self, from: f64, next: &Part) -> Blend {
+        let begins = (from - NEAR + QUICK).max(self.at);
+        let end = self.sketch.part(begins - self.at, from + QUICK * 1.5 - self.at);
+        let start = next.sketch.part(next.begins - next.at, next.begins - next.at + START);
+        let long = QUICK / 2.0;
+        let plain = Blend { out: from, into: next.begins, long, turn: long, speed: 1.0, level: 0.0, echo: 0.0 };
+        let Some(how) = automatic(&end, begins, &start, QUICK) else { return plain };
+        // Any other bar does as well as the one that was chosen: the song goes on.
+        let out = end.last_beat().map_or(from, |b| from + (how.out - from).rem_euclid(b.period * 4.0));
+        Blend { out, into: next.begins + how.into, ..how }
+    }
+}
+
 type Models = fn(&mut Sketch, &beat_this::Audio, &AtomicBool) -> Option<()>;
 
 /// A part of a song, and which second it really begins at.
-fn listen(f: &Arc<TrackFile>, from: f64, to: f64, cancel: &Arc<AtomicBool>, models: Models) -> Result<(Sketch, f64)> {
+fn listen(
+    f: &Arc<TrackFile>,
+    from: f64,
+    to: f64,
+    cancel: &Arc<AtomicBool>,
+    models: Option<Models>,
+) -> Result<(Sketch, f64)> {
     let stopped = || if cancel.load(Relaxed) { Err(Error::Cancelled) } else { Ok(()) };
     let mut d = Sound::File(f.clone()).open(cancel)?;
     let at = if from > 0.0 { d.seek(Duration::from_secs_f64(from))?.as_secs_f64() } else { 0.0 };
     let (mut s, mut buf) = (Sketch::new(d.rate()), vec![]);
-    let mut audio = beat_this::worker().map(|_| beat_this::Audio::new(d.rate(), (to - at).clamp(0., 55.) + 1.));
+    let worker = models.and_then(|_| beat_this::worker());
+    let mut audio = worker.map(|_| beat_this::Audio::new(d.rate(), (to - at).clamp(0., 55.) + 1.));
     while (s.level.len() as f64) < (to - at) / STEP && d.next(&mut buf)? {
         stopped()?;
         s.add(&buf);
@@ -579,7 +682,7 @@ fn listen(f: &Arc<TrackFile>, from: f64, to: f64, cancel: &Arc<AtomicBool>, mode
     if let Some(why) = f.failure() {
         return Err(Error::Refused(why));
     }
-    if let Some(audio) = audio
+    if let (Some(audio), Some(models)) = (audio, models)
         && models(&mut s, &audio, cancel).is_none()
     {
         stopped()?;
@@ -825,6 +928,20 @@ mod tests {
         let b = Track { video_id: "b".into(), ..a.clone() };
         assert!(!s.transitions.allows(&a, &b));
         assert!(Options { albums: false, ..s.transitions }.allows(&a, &b));
+    }
+
+    #[test]
+    fn from_the_middle_the_next_comes_in_within_a_bar_and_on_the_beat() {
+        let path = format!("{}/TESTDATA/beat-120.webm", env!("CARGO_MANIFEST_DIR"));
+        let f = TrackFile::finished(path.as_ref(), crate::formats::Container::WebM, 90_008);
+        let p = part(&f, &Arc::default()).unwrap().unwrap();
+        for from in [25.0, 40.3, 61.7] {
+            let how = p.over_to(from, &p);
+            assert!((from..from + 2.1).contains(&how.out), "{from}: {how:?}");
+            assert!(how.long <= QUICK && (how.speed - 1.0).abs() < 0.01, "{how:?}");
+            // Two a second in both, so they meet when the places are whole beats apart.
+            assert!(off(how.out - how.into, 0.5, 0.0) < 0.02, "{how:?}");
+        }
     }
 
     #[test]

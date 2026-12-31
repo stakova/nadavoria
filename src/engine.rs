@@ -631,7 +631,7 @@ impl State {
 type Coming = (u64, Arc<TrackFile>, Blend);
 
 /// How long a song that came in at another speed takes to its own, in seconds.
-const EASE: f64 = 8.0;
+pub const EASE: f64 = 8.0;
 
 /// Turns one song down while `even` says so. A change takes some 10 ms, so that nobody hears a click.
 struct Level {

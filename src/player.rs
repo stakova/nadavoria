@@ -30,6 +30,7 @@ use crate::{
 };
 
 mod room;
+mod score;
 pub use room::{Aim, Look, Tell};
 
 /// This many unplayable tracks in a row stop the player.
@@ -191,6 +192,9 @@ pub struct Player {
     resolver: Arc<Resolver>,
     account: Arc<Account>,
     changed: Box<dyn Fn() + Send + Sync>,
+    /// The music behind a recap; and whether the user's own waits for its end.
+    score: Mutex<Option<score::Score>>,
+    aside: AtomicBool,
     pub finder: OnceLock<Finder>,
     pub skips: OnceLock<Skips>,
     pub plays: OnceLock<Arc<Plays>>,
@@ -282,6 +286,8 @@ impl Player {
                 resolver,
                 account,
                 changed,
+                score: Mutex::default(),
+                aside: AtomicBool::new(false),
                 finder: OnceLock::new(),
                 skips: OnceLock::new(),
                 plays: OnceLock::new(),
@@ -468,6 +474,9 @@ impl Player {
     }
 
     pub fn toggle(&self) {
+        if self.quiet_score(None) {
+            return;
+        }
         let on = self.lock().playing;
         if self.apart(!on) {
             return;
@@ -505,6 +514,9 @@ impl Player {
 
     /// Nothing when it plays already.
     pub fn play(&self) {
+        if self.quiet_score(Some(false)) {
+            return;
+        }
         let on = self.lock().playing;
         if !on && !self.apart(true) {
             self.act(|i| {
@@ -517,6 +529,9 @@ impl Player {
 
     /// Nothing when it does not play.
     pub fn pause(&self) {
+        if self.quiet_score(Some(true)) {
+            return;
+        }
         let on = self.lock().playing;
         if on && !self.apart(false) {
             self.act(|i| {
@@ -558,6 +573,7 @@ impl Player {
             }
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
+                p.end_score();
                 if i.playing {
                     p.halt(&mut i);
                 }
@@ -600,7 +616,7 @@ impl Player {
     }
 
     pub fn next(&self) {
-        if self.wish(Wish::Next) {
+        if self.wish(Wish::Next) || self.behind().is_some() {
             return;
         }
         self.act(|i| {
@@ -611,7 +627,7 @@ impl Player {
     }
 
     pub fn previous(&self) {
-        if self.wish(Wish::Previous) {
+        if self.wish(Wish::Previous) || self.behind().is_some() {
             return;
         }
         let i = self.lock();
@@ -736,6 +752,7 @@ impl Player {
 
     /// Plays the queue's current track from `at`.
     fn start(&self, i: &mut Inner, mut at: f64) {
+        self.end_score();
         self.stop(i);
         match self.reach(i) {
             Some(true) => at = 0.0,
@@ -1199,7 +1216,7 @@ pub mod tests {
     pub struct Rig {
         pub p: Arc<Player>,
         s: TestServer,
-        card: Arc<Card>,
+        pub card: Arc<Card>,
         changes: Arc<AtomicUsize>,
         _d: tempfile::TempDir,
     }
@@ -1212,10 +1229,10 @@ pub mod tests {
             let r = self.s.requests(&format!("/videoplayback?id={id}"));
             r.iter().filter(|r| r.range().is_some_and(|(a, b)| b > a)).count()
         }
-        fn now(&self) -> String {
+        pub fn now(&self) -> String {
             self.p.snapshot().track.map(|t| t.video_id).unwrap_or_default()
         }
-        fn playing(&self, id: &str) -> bool {
+        pub fn playing(&self, id: &str) -> bool {
             let s = self.p.snapshot();
             s.playing && !s.buffering && s.position_s > 0.0 && self.now() == id
         }
@@ -1236,7 +1253,27 @@ pub mod tests {
         signed: bool,
         hook: impl Fn(&Req) -> Option<Resp> + Send + Sync + 'static,
     ) -> Rig {
-        let tone = std::fs::read(format!("{}/TESTDATA/tone.webm", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        rig_with("tone.webm", speed, saved, signed, hook)
+    }
+    /// One where every song is this file.
+    pub fn rig_of(file: &'static str, seconds: u32) -> Rig {
+        let size = std::fs::metadata(format!("{}/TESTDATA/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap().len();
+        rig_with(file, 1.0, SavedState::default(), false, move |r| {
+            (r.path.contains("/youtubei/v1/player") && !web(r)).then(|| {
+                let mut v = playable(r, size as usize, 251);
+                v["streamingData"]["adaptiveFormats"][0]["approxDurationMs"] = format!("{seconds}000").into();
+                Resp::json(&v)
+            })
+        })
+    }
+    fn rig_with(
+        file: &str,
+        speed: f64,
+        saved: SavedState,
+        signed: bool,
+        hook: impl Fn(&Req) -> Option<Resp> + Send + Sync + 'static,
+    ) -> Rig {
+        let tone = std::fs::read(format!("{}/TESTDATA/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let s = youtube(tone, move |r| {
             if r.path.contains("/api/stats") {
                 return Some(Resp::new(204, ""));

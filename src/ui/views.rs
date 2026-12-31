@@ -112,8 +112,9 @@ impl Place {
             Place::Search => Some(1),
             Place::Queue => Some(2),
             Place::Library => Some(3),
-            Place::Settings => Some(4),
-            Place::NowPlaying | Place::History | Place::Recaps | Place::Page(..) | Place::Section(_) => None,
+            Place::Recaps => Some(4),
+            Place::Settings => Some(5),
+            Place::NowPlaying | Place::History | Place::Page(..) | Place::Section(_) => None,
         }
     }
 

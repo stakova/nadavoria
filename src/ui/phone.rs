@@ -203,6 +203,15 @@ impl Ui {
 
     /// Keeps the notification, the lock screen and the screen's light up to date.
     pub(super) fn show_outside(&self, s: &Snapshot) {
+        // So that Android gives the music of a recap the sound, and a call or unplugged headphones stop it.
+        let behind = self.app.player.behind().map(|(track, playing)| Snapshot {
+            track: Some(track),
+            playing,
+            buffering: false,
+            live: true,
+            ..s.clone()
+        });
+        let s = behind.as_ref().unwrap_or(s);
         let (say, awake) = {
             let mut n = self.outside.notice.borrow_mut();
             (n.say(s, Instant::now()), n.awake(self.words_elsewhere(), s.playing))

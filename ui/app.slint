@@ -2,6 +2,7 @@ import { Spot, Stage, Theme, Tile } from "theme.slint";
 import { Button, Cover, Edge, Hint, Icon, IconButton, Ring, Scene, Scroll } from "controls.slint";
 import { Backend, Lists, Nav, Now, Page, Phone, Prefs, Recap, Sleep, Tip, Together, Update, Words } from "state.slint";
 import { NewsLines } from "news.slint";
+import { Glyph, Sign } from "phone/icons.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
 import { ListsView } from "lists.slint";
@@ -20,7 +21,7 @@ component NavItem inherits Rectangle {
     in property <bool> beside;
     // The lyrics are the queue's other side.
     property <bool> on: Page.nav == root.to || (root.to == Nav.queue && Page.nav == Nav.now-playing)
-        || (root.to == Nav.library && (Page.nav == Nav.history || Page.nav == Nav.recaps));
+        || (root.to == Nav.library && Page.nav == Nav.history);
     property <color> ink: root.on ? Theme.accent : touch.has-hover ? Theme.text : Theme.dim;
     animate ink { duration: Theme.quick; }
     accessible-role: button;
@@ -42,6 +43,14 @@ component NavItem inherits Rectangle {
             text: root.icon;
             font-size: 18px;
             color: root.ink;
+        }
+        // The font has no setting sun.
+        if root.icon == "": Glyph {
+            x: root.beside ? 16px : (root.width - self.width) / 2;
+            y: root.beside ? (root.height - self.height) / 2 : 9px;
+            sign: Sign.sunset;
+            ink: root.ink;
+            size: 22px;
         }
         Text {
             x: root.beside ? 52px : 0px;
@@ -93,7 +102,7 @@ component Rail inherits Rectangle {
     property <bool> beside: self.width >= 150px;
     property <length> item: root.beside ? 44px : 56px;
     property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.queue || Page.nav == Nav.now-playing ? 2
-        : Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps ? 3 : Page.nav == Nav.settings ? 4 : -1;
+        : Page.nav == Nav.library || Page.nav == Nav.history ? 3 : Page.nav == Nav.recaps ? 4 : Page.nav == Nav.settings ? 5 : -1;
     // Where the mark was last, when the page is none of these.
     property <int> last;
     changed at => { if (root.at >= 0) { root.last = root.at; } }
@@ -123,6 +132,7 @@ component Rail inherits Rectangle {
         { to: Nav.search, icon: "\u{E721}", text: "Search" },
         { to: Nav.queue, icon: "\u{E90B}", text: "Queue" },
         { to: Nav.library, icon: "\u{E8F1}", text: "Library" },
+        { to: Nav.recaps, icon: "", text: Recap.name },
         { to: Nav.settings, icon: "\u{E713}", text: "Settings" },
     ]: NavItem {
         x: 8px;
@@ -446,7 +456,7 @@ export component AppWindow inherits Window {
             }
         }
         offer := Rectangle {
-            property <float> out: Update.offered ? 1 : 0;
+            property <float> out: Update.offered && !Recap.open ? 1 : 0;
             animate out { duration: Theme.place; easing: ease-out; }
             property <bool> tells: Update.news.length > 0;
             visible: self.out > 0;

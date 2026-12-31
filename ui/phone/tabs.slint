@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Backend, Nav, Page } from "../state.slint";
+import { Backend, Nav, Page, Recap } from "../state.slint";
 import { Glyph, Sign } from "icons.slint";
 
 component Tab inherits Rectangle {
@@ -43,8 +43,8 @@ export component Tabs inherits Rectangle {
     height: 64px + root.foot;
     background: Theme.background-end;
 
-    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps ? 2
-        : Page.nav == Nav.settings ? 3 : -1;
+    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.library || Page.nav == Nav.history ? 2
+        : Page.nav == Nav.recaps ? 3 : Page.nav == Nav.settings ? 4 : -1;
     // A page such as an album keeps the tab that it was opened from lit.
     property <int> last;
     changed at => { if (root.at >= 0) { root.last = root.at; } }
@@ -60,10 +60,11 @@ export component Tabs inherits Rectangle {
             { to: Nav.home, sign: Sign.home, text: "Home" },
             { to: Nav.search, sign: Sign.search, text: "Search" },
             { to: Nav.library, sign: Sign.library, text: "Library" },
+            { to: Nav.recaps, sign: Sign.sunset, text: Recap.name },
             { to: Nav.settings, sign: Sign.settings, text: "Settings" },
         ]: Tab {
-            x: i * parent.width / 4;
-            width: parent.width / 4;
+            x: i * parent.width / 5;
+            width: parent.width / 5;
             to: it.to;
             sign: it.sign;
             text: it.text;

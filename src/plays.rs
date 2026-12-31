@@ -159,6 +159,21 @@ impl Song {
         }
     }
 
+    /// To be played.
+    pub fn track(&self) -> Track {
+        Track {
+            video_id: self.id.clone(),
+            title: self.title.clone(),
+            artist: self.artist.clone(),
+            artist_id: self.artist_id.clone(),
+            album: self.album.clone(),
+            album_id: self.album_id.clone(),
+            thumb: self.thumb.clone(),
+            duration_s: self.duration,
+            ..Track::default()
+        }
+    }
+
     pub fn tone(&self) -> Option<Tone> {
         self.tone.map(|(hue, strength)| Tone { hue, strength })
     }

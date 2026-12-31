@@ -347,7 +347,8 @@ impl Show {
 
     /// Whether nothing moves any more.
     pub fn rests(&self, s: &Scene) -> bool {
-        s.last && self.t >= RESTS.1 - 0.05
+        // The very end of slowing down would take minutes.
+        s.last && self.t >= RESTS.1 - 1.0
     }
 
     /// Paints the next frame, `dt` seconds after the last, into three bytes for each pixel.
