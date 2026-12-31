@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
-import { Backend, Now, Together, Update } from "../state.slint";
+import { Backend, Now, Recap, Together, Update } from "../state.slint";
+import { RecapOffer } from "../recap.slint";
 import { NewsLines } from "../news.slint";
 import { Glyph, Sign } from "icons.slint";
 import { MiniPlayer } from "mini.slint";
@@ -130,6 +131,14 @@ export component Frame inherits Rectangle {
         }
     }
 
+    month := RecapOffer {
+        shows: Recap.offered != "" && !Update.offered && !Recap.open;
+        button: 48px;
+        x: (root.width - self.width) / 2;
+        y: root.edge - self.height - 8px;
+        width: root.card-width;
+    }
+
     note := Card {
         property <string> last: Now.message;
         property <string> message: Now.message;
@@ -137,7 +146,7 @@ export component Frame inherits Rectangle {
         changed message => { if (self.message != "") { self.last = self.message; } }
         shows: Now.message != "";
         x: (root.width - self.width) / 2;
-        y: root.edge - self.height - 8px - offer.out * (offer.height + 8px);
+        y: root.edge - self.height - 8px - offer.out * (offer.height + 8px) - month.out * (month.height + 8px);
         width: root.card-width;
         height: max(56px, words.preferred-height + 24px);
         words := Text {

@@ -3,7 +3,7 @@ import { Equalizer, Presets } from "equalizer.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Button, Chip, Cover, Field, Icon, Link, Mark, Ring, Scroll, Switch, Title } from "controls.slint";
-import { Backend, Have, Look, Now, Offer, Prefs, Update } from "state.slint";
+import { Backend, Have, Look, Now, Offer, Prefs, Recap, Update } from "state.slint";
 
 component Heading inherits Title {
     font-size: Theme.title-size * 0.56;
@@ -489,6 +489,35 @@ export component SettingsView inherits Scroll {
                 note: "Songs of one album play without a transition.";
                 on: Prefs.albums;
                 clicked => { Backend.set-gapless-albums(!Prefs.albums); }
+            }
+        }
+
+        Section {
+            name: "Monthly recap";
+            Switch {
+                text: "Remember what I play";
+                note: "Each month becomes your " + Recap.name + ", in your library. It stays on this device.";
+                on: Recap.on;
+                clicked => { Recap.set-on(!Recap.on); }
+            }
+            Switch {
+                text: "Look up genres";
+                note: "YouTube Music does not tell them. This sends the artist’s name and a song title to Apple’s music search.";
+                on: Recap.genres;
+                clicked => { Recap.set-genres(!Recap.genres); }
+            }
+            Setting {
+                name: "Your listening";
+                note: Recap.settings-note != "" ? Recap.settings-note : sure ? "This removes all months for good." : "Every play that was written down for the recaps.";
+                property <bool> sure;
+                Timer { interval: 5s; running: sure; triggered => { sure = false; } }
+                Button {
+                    text: sure ? "Delete all months" : "Delete";
+                    clicked => {
+                        if (sure) { Recap.forget(); }
+                        sure = !sure;
+                    }
+                }
             }
         }
 

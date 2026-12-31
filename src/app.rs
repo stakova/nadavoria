@@ -8,6 +8,7 @@ use crate::{
     catalog::{Catalog, SignedOut},
     engine::cpal_output,
     error::Result,
+    genres::Genres,
     innertube::InnerTube,
     log,
     matching::Matcher,
@@ -79,6 +80,7 @@ pub fn start(paths: Paths) -> Result<()> {
     let finder = matcher.clone();
     let _ = player.finder.set(Box::new(move |t| finder.find(t)));
     let spotify = Spotify::open(&paths.data);
+    let genres = Genres::open(paths.data.join("genres.json"));
     let settings = settings.into();
     let room = Room::new(http.clone(), player.clone(), Box::new(ui::player_changed));
     os::heard::keep_invites(&paths.data);
@@ -91,6 +93,7 @@ pub fn start(paths: Paths) -> Result<()> {
         spotify,
         matcher,
         plays,
+        genres,
         resolver,
         http,
         yt,

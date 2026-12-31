@@ -43,7 +43,7 @@ export component Tabs inherits Rectangle {
     height: 64px + root.foot;
     background: Theme.background-end;
 
-    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.library || Page.nav == Nav.history ? 2
+    property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps ? 2
         : Page.nav == Nav.settings ? 3 : -1;
     // A page such as an album keeps the tab that it was opened from lit.
     property <int> last;

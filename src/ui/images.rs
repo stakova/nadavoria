@@ -197,6 +197,11 @@ pub fn colour(http: &Http, covers: &Path, url: &str) -> Option<Tone> {
     Some(tone::of(decode(&bytes, SMALL)?.as_bytes()))
 }
 
+/// A cover for whoever can wait for it.
+pub fn square(http: &Http, covers: &Path, url: &str, px: u32) -> Option<Pixels> {
+    decode(&cover(http, covers, Some(url).filter(|u| u.starts_with("https://"))?, px)?, px)
+}
+
 fn name(url: &str) -> Option<String> {
     Some(sha256(sized(url, KEPT).as_bytes()).ok()? + ".jpg")
 }

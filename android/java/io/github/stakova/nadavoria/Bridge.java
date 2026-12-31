@@ -1,6 +1,9 @@
 package io.github.stakova.nadavoria;
 
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -8,11 +11,16 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.util.Log;
 import android.view.WindowManager;
+
+import java.io.IOException;
+import java.io.OutputStream;
 
 /**
  * All that Java and Rust say to each other. The natives are only ever called on the main thread, so
@@ -113,6 +121,48 @@ final class Bridge {
                 Log.w(TAG, "nothing opens this address");
             }
         });
+    }
+
+    /** Puts a picture into the gallery and offers to send it. Before Android 10 that needs a permission we do not ask for. */
+    static boolean keepPicture(String name, byte[] png) {
+        if (Build.VERSION.SDK_INT < 29) {
+            return false;
+        }
+        ContentResolver to = app.getContentResolver();
+        ContentValues about = new ContentValues();
+        about.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+        about.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+        about.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Nadavoria");
+        about.put(MediaStore.Images.Media.IS_PENDING, 1);
+        Uri uri = null;
+        try {
+            uri = to.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, about);
+            if (uri == null) {
+                return false;
+            }
+            try (OutputStream out = to.openOutputStream(uri)) {
+                out.write(png);
+            }
+            about.clear();
+            about.put(MediaStore.Images.Media.IS_PENDING, 0);
+            to.update(uri, about, null, null);
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "picture not kept", e);
+            if (uri != null) {
+                to.delete(uri, null, null);
+            }
+            return false;
+        }
+        Uri kept = uri;
+        MAIN.post(() -> {
+            if (activity != null) {
+                Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, kept)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                send.setClipData(ClipData.newRawUri(null, kept));
+                activity.startActivity(Intent.createChooser(send, null));
+            }
+        });
+        return true;
     }
 
     static void share(String text) {

@@ -3,7 +3,7 @@ import { Transitions } from "../transitions.slint";
 import { Equalizer, Presets } from "../equalizer.slint";
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Backend, Look, Phone, Prefs, Update } from "../state.slint";
+import { Backend, Look, Phone, Prefs, Recap, Update } from "../state.slint";
 import { Glyph, Sign } from "icons.slint";
 
 component Note inherits Text {
@@ -276,6 +276,13 @@ component SettingsPage inherits Flickable {
         triggered => { root.sure = false; }
     }
 
+    property <bool> sure-of-plays;
+    Timer {
+        interval: 5s;
+        running: root.sure-of-plays;
+        triggered => { root.sure-of-plays = false; }
+    }
+
     all := VerticalLayout {
         property <length> column: min(root.width - 32px, 560px);
         x: (root.width - self.width) / 2;
@@ -421,6 +428,35 @@ component SettingsPage inherits Flickable {
                 note: "Songs of one album play without a transition.";
                 on: Prefs.albums;
                 clicked => { Backend.set-gapless-albums(!Prefs.albums); }
+            }
+        }
+
+        Group {
+            name: "Monthly recap";
+            Toggle {
+                text: "Remember what I play";
+                note: "Each month becomes your " + Recap.name + ", in your library. It stays on this device.";
+                on: Recap.on;
+                clicked => { Recap.set-on(!Recap.on); }
+            }
+            Toggle {
+                text: "Look up genres";
+                note: "YouTube Music does not tell them. This sends the artist’s name and a song title to Apple’s music search.";
+                on: Recap.genres;
+                clicked => { Recap.set-genres(!Recap.genres); }
+            }
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                Note { text: Recap.settings-note != "" ? Recap.settings-note : "Deleting removes all months for good."; }
+                Push {
+                    text: root.sure-of-plays ? "Tap again to delete" : "Delete what I played";
+                    primary: root.sure-of-plays;
+                    clicked => {
+                        if (root.sure-of-plays) { Recap.forget(); }
+                        root.sure-of-plays = !root.sure-of-plays;
+                    }
+                }
             }
         }
 

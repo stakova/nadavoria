@@ -31,6 +31,11 @@ src/blend.rs              where one song goes over into the next, on the beat wh
 src/blend/beat_this.rs    the optional Beat This! worker (Windows x64), which finds beats and voices for AutoMix; scripts/beat-this.py
                           builds it from beat-this.cpp into a folder beside the exe. Without it, signal analysis does the work
 src/rate.rs, stretch.rs   a song at another sample rate, so that the sound output stays open; at another speed with its own pitch
+src/plays.rs              the plays on this device, for the monthly recap: one small file of lines for each month, written on
+                          a thread of its own; src/recap.rs sums a month up (its name, Afterglow, is `recap::NAME`)
+src/genres.rs             an artist's genre, from Apple's music search; none rather than a wrong one
+src/ui/recaps.rs          the recap in the window: its words, colours, notice and saving; ui/recap.slint shows it, for both;
+                          ui/glow.rs paints the record of a month, ui/poster.rs the picture to share
 src/discord.rs            what plays, on the user's Discord profile, through Discord's named pipe; off by default
 src/browser.rs            the WebView2 window that the sign-ins share
 src/spotify.rs            Spotify: signing in keeps the sp_dc cookie sealed (DPAPI) in spotify/session.dpapi;

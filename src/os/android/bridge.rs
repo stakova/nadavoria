@@ -189,6 +189,20 @@ pub fn share(what: &str) {
     text(jni_str!("share"), what);
 }
 
+/// Keeps a picture in the gallery, and lets the user choose whom to send it to. Says where it is.
+pub fn keep_picture(name: &str, png: &[u8]) -> AppResult<String> {
+    let kept = call(|env, class| {
+        let (name, png) = (env.new_string(name)?, env.byte_array_from_slice(png)?);
+        let args = [JValue::Object(&name), JValue::Object(&png)];
+        env.call_static_method(class, jni_str!("keepPicture"), jni_sig!("(Ljava/lang/String;[B)Z"), &args)?.z()
+    });
+    if kept == Some(true) {
+        Ok("Saved in your gallery.".into())
+    } else {
+        Err(Error::Refused("this phone did not take it. Saving pictures needs Android 10 or newer.".into()))
+    }
+}
+
 /// Hands a downloaded update to Android, which asks the user itself.
 pub fn install(apk: &std::path::Path) -> AppResult<()> {
     text(jni_str!("install"), &apk.to_string_lossy())

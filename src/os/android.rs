@@ -6,7 +6,7 @@ use super::Site;
 use crate::{error::Result, spotify};
 
 mod bridge;
-pub use self::bridge::{awake, background, cover, hide, install, open, seal, share, show, unseal};
+pub use self::bridge::{awake, background, cover, hide, install, keep_picture, open, seal, share, show, unseal};
 
 /// Opens the site's sign-in and waits for its cookies.
 pub fn sign_in(site: Site, _data: &Path) -> Result<String> {

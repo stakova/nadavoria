@@ -343,6 +343,14 @@ Six upright sliders on a pane of `text` at 6 %, and one soft `accent` line throu
 ### The Travelling Cover (signature)
 The picture of what plays exists once and belongs to the window. It lies in the player at 64px, or large on Now playing and the split queue, and flies between the two; the player's words close the gap it leaves. The title and artist beside it appear only as it lands. It opens Now playing, and closes it again; in the player it shows an arrow up when pointed at.
 
+### The Record of a Month
+The monthly recap (Afterglow) fills the window, one card at a time (`ui/recap.slint`). One object stays through all of them: a record on which each turn is a day from midnight to midnight and each light a play, in the colour of its cover, that fades over about an hour. It rises on the first card, stands lower on each one that follows, and is whole at the end. A card about an artist, a song or a genre keeps only its own lights bright and puts the cover on the label; the album is its sleeve.
+
+- **Words:** one name in up to 84px (64px on a phone), as large as it fits whole, its line set to 0.84 of the font's own height. This is the one display size that does not come from `title_size`. A sentence above it, one below, and at most five lines. They say only what was counted.
+- **Colour:** the window takes on the colour of what the card is about, or that of the month where its cover has none. Themes with a scene or pixel art keep their own colours; there the record is made of whole pixels.
+- **Moving:** a card stays for 9 seconds. Holding it, the pause button and Space stop it; arrows, a tap on either third and a swipe turn it. With `motion` 0 nothing goes on by itself.
+- **The picture** to share is 1080 × 1920 and painted by `src/ui/poster.rs` with the theme's fonts and colours.
+
 ### Pixel art
 Themes with `pixel_art` keep every place and every word, and change the material. `scene` names the stage they are played on: `forest` (Firefly Hollow), which comes with the app, or the id of an installed theme, such as `train` (Last Train) or `wayang` (Wayang). A stage is a `Stage` in `src/ui/pixel.rs`. `assets/pixel/draw.py` draws the forest, the font Nadavoria Pixel and the app's icons at the places of Segoe Fluent Icons; the scripts of the other two are in `nadavoria-themes`, and their pictures come in the `.theme` file. A new one needs no change to the app.
 

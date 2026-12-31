@@ -1525,7 +1525,8 @@ pub mod tests {
     #[test]
     fn plays_are_written_down_with_all_that_was_heard() {
         let d = tempfile::tempdir().unwrap();
-        let r = rig(SavedState::default(), false, |_| None);
+        // Not as fast as the others: a busy computer would skip so much that it looks like a seek.
+        let r = rig_at(4.0, SavedState::default(), false, |_| None);
         let plays = Arc::new(Plays::open(d.path().into(), true, Box::new(|_| None)));
         assert!(r.p.plays.set(plays.clone()).is_ok());
         let heard = || {

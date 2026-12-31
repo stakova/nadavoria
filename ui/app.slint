@@ -1,16 +1,17 @@
 import { Spot, Stage, Theme, Tile } from "theme.slint";
 import { Button, Cover, Edge, Hint, Icon, IconButton, Ring, Scene, Scroll } from "controls.slint";
-import { Backend, Lists, Nav, Now, Page, Phone, Prefs, Sleep, Tip, Together, Update, Words } from "state.slint";
+import { Backend, Lists, Nav, Now, Page, Phone, Prefs, Recap, Sleep, Tip, Together, Update, Words } from "state.slint";
 import { NewsLines } from "news.slint";
 import { PlayBar } from "playbar.slint";
 import { Content } from "pages.slint";
 import { ListsView } from "lists.slint";
+import { RecapOffer, RecapView } from "recap.slint";
 import { RoomMenu } from "room.slint";
 import { SleepMenu } from "sleep.slint";
 export { Tray, TrayMenu } from "tray.slint";
 export { Floating } from "floating.slint";
 
-export { Backend, Lists, Now, Page, Phone, Prefs, Sleep, Spot, Stage, Theme, Tile, Together, Update, Words }
+export { Backend, Lists, Now, Page, Phone, Prefs, Recap, Sleep, Spot, Stage, Theme, Tile, Together, Update, Words }
 
 component NavItem inherits Rectangle {
     in property <Nav> to;
@@ -19,7 +20,7 @@ component NavItem inherits Rectangle {
     in property <bool> beside;
     // The lyrics are the queue's other side.
     property <bool> on: Page.nav == root.to || (root.to == Nav.queue && Page.nav == Nav.now-playing)
-        || (root.to == Nav.library && Page.nav == Nav.history);
+        || (root.to == Nav.library && (Page.nav == Nav.history || Page.nav == Nav.recaps));
     property <color> ink: root.on ? Theme.accent : touch.has-hover ? Theme.text : Theme.dim;
     animate ink { duration: Theme.quick; }
     accessible-role: button;
@@ -92,7 +93,7 @@ component Rail inherits Rectangle {
     property <bool> beside: self.width >= 150px;
     property <length> item: root.beside ? 44px : 56px;
     property <int> at: Page.nav == Nav.home ? 0 : Page.nav == Nav.search ? 1 : Page.nav == Nav.queue || Page.nav == Nav.now-playing ? 2
-        : Page.nav == Nav.library || Page.nav == Nav.history ? 3 : Page.nav == Nav.settings ? 4 : -1;
+        : Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps ? 3 : Page.nav == Nav.settings ? 4 : -1;
     // Where the mark was last, when the page is none of these.
     property <int> last;
     changed at => { if (root.at >= 0) { root.last = root.at; } }
@@ -360,7 +361,7 @@ export component AppWindow inherits Window {
             visible: self.out > 0;
             opacity: self.out;
             x: (root.width - self.width) / 2;
-            y: player.y - self.height - 12px - offer.out * (offer.height + 12px) + (Theme.still ? 0px : (1 - self.out) * 24px);
+            y: player.y - self.height - 12px - offer.out * (offer.height + 12px) - month.out * (month.height + 12px) + (Theme.still ? 0px : (1 - self.out) * 24px);
             width: min(root.width - 48px, words.preferred-width + 84px + (Together.can-undo ? undo.preferred-width : 0px));
             height: max(48px, words.preferred-height + 22px);
             border-radius: min(24px, Theme.corner-radius * 1.4);
@@ -400,6 +401,13 @@ export component AppWindow inherits Window {
             anchor: { x: player.x + player.people-middle, y: player.y - 8px };
             closed => { root.alone(); }
         }
+        month := RecapOffer {
+            shows: Recap.offered != "" && !Update.offered && !Recap.open;
+            x: (root.width - self.width) / 2;
+            y: player.y - self.height - 12px + (Theme.still ? 0px : (1 - self.out) * 24px);
+            width: min(root.width - 48px, 520px);
+        }
+        RecapView { width: 100%; height: 100%; }
         tip := Rectangle {
             property <bool> shows: Tip.text != "";
             property <string> last;

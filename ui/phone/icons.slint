@@ -3,7 +3,7 @@
 export enum Sign {
     home, search, library, settings, play, pause, next, previous, shuffle, repeat, repeat-one, heart, heart-full,
     add, more, close, back, down, up, moon, lyrics, queue, download, downloaded, offline, trash, artist, album, radio,
-    play-next, retry, check, swap, cloud, volume, playlist-add, people,
+    play-next, retry, check, swap, cloud, volume, playlist-add, people, left, right,
 }
 
 export component Glyph {
@@ -46,6 +46,8 @@ export component Glyph {
         }
         if sign == Sign.close { return "M6 6 L18 18 M18 6 L6 18"; }
         if sign == Sign.back { return "M20 12 H4 M10 6 L4 12 L10 18"; }
+        if sign == Sign.left { return "M15 6 L9 12 L15 18"; }
+        if sign == Sign.right { return "M9 6 L15 12 L9 18"; }
         if sign == Sign.down { return "M6 9 L12 15 L18 9"; }
         if sign == Sign.up { return "M6 15 L12 9 L18 15"; }
         if sign == Sign.moon { return "M20 14.5 A8.5 8.5 0 1 1 9.5 4 A7 7 0 0 0 20 14.5 Z"; }

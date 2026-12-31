@@ -255,12 +255,12 @@ fn append(path: &Path, lines: &str) -> std::io::Result<()> {
     }
     let mut f = OpenOptions::new().create(true).read(true).append(true).open(path)?;
     // After a line that a crash tore, on a new one.
-    let mut last = [b'\n'];
+    let mut last = *b"\n";
     if f.seek(SeekFrom::End(0))? > 0 {
         f.seek(SeekFrom::End(-1))?;
         f.read_exact(&mut last)?;
     }
-    let start = if last == [b'\n'] { "" } else { "\n" };
+    let start = if last == *b"\n" { "" } else { "\n" };
     f.write_all(format!("{start}{lines}").as_bytes())?;
     f.sync_data()
 }

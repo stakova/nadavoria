@@ -78,6 +78,18 @@ pub fn of(pixels: &[u8]) -> Tone {
     Tone { hue: b.atan2(a), strength: (squares / chroma.max(1e-6) / COLOURFUL).min(1.0) * present }
 }
 
+/// The colour of a light of this tone, so light and at most so colourful.
+pub fn lamp(tone: Tone, l: f32, chroma: f32) -> [u8; 3] {
+    // A grey cover gives a nearly white one.
+    let mut chroma = chroma * tone.strength.max(0.08);
+    loop {
+        if let Some(c) = rgb([l, chroma * tone.hue.cos(), chroma * tone.hue.sin()]) {
+            return c;
+        }
+        chroma *= 0.9;
+    }
+}
+
 /// The theme inside a cover of this tone.
 pub fn tinted(t: &Theme, tone: Tone) -> Theme {
     let mut t = t.clone();

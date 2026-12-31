@@ -25,7 +25,7 @@ fn swaps(v: &View) -> bool {
         Place::Page(CardKind::Playlist, id) => !v.own && id != "LM",
         Place::Page(..) => true,
         // In the queue, the player puts the song there when its turn comes.
-        Place::Queue | Place::Library | Place::NowPlaying | Place::Settings => false,
+        Place::Queue | Place::Library | Place::NowPlaying | Place::Settings | Place::Recaps => false,
     }
 }
 

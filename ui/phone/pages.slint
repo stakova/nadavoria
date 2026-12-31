@@ -2,7 +2,7 @@
 // and sections. What Settings and the lyrics show lives elsewhere.
 import { Theme } from "../theme.slint";
 import { Mark } from "../controls.slint";
-import { Backend, Nav, Now, Page, Phase, Phone, Prefs, Together } from "../state.slint";
+import { Backend, Nav, Now, Page, Phase, Phone, Prefs, Recap, Together } from "../state.slint";
 import { Glyph, Sign } from "icons.slint";
 import { Art, Choose, Drag, Edge, Pill, Round, RowView } from "rows.slint";
 
@@ -270,7 +270,7 @@ export component PagesView inherits Rectangle {
 
     property <bool> listed: Page.nav != Nav.settings && Page.nav != Nav.now-playing;
     property <bool> barred: Page.nav == Nav.page || Page.nav == Nav.section || Page.nav == Nav.queue;
-    property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history;
+    property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps;
     property <length> top: root.head + (root.barred ? 56px : Page.nav == Nav.search ? 108px : 0px);
     property <length> room: root.width - 2 * Edge.margin;
     property <bool> rows-shown: Page.phase == Phase.ready && Page.nothing == "";
@@ -361,6 +361,7 @@ export component PagesView inherits Rectangle {
                     spacing: 8px;
                     Choose { text: "Library"; on: Page.nav == Nav.library; clicked => { Backend.go(Nav.library); } }
                     Choose { text: "History"; on: Page.nav == Nav.history; clicked => { Backend.go(Nav.history); } }
+                    Choose { text: Recap.name; on: Page.nav == Nav.recaps; clicked => { Backend.go(Nav.recaps); } }
                 }
                 if Page.nav == Nav.home || Page.nav == Nav.library: HorizontalLayout {
                     alignment: start;

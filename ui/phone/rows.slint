@@ -343,7 +343,7 @@ component CardView inherits Rectangle {
     // Flicked too quickly for the strip to see it move: which way.
     callback flicked(int);
     accessible-role: button;
-    accessible-label: root.card.title + ", " + root.card.subtitle + (root.card.spotify ? ", from Spotify" : ", from YouTube");
+    accessible-label: root.card.title + ", " + root.card.subtitle + (root.card.recap ? "" : root.card.spotify ? ", from Spotify" : ", from YouTube");
     accessible-action-default => { root.press(); }
     // A song plays at once; everything else opens.
     function press() {
@@ -418,7 +418,7 @@ component CardView inherits Rectangle {
         HorizontalLayout {
             alignment: root.card.round ? center : start;
             spacing: 6px;
-            Mark { spotify: root.card.spotify; }
+            if !root.card.recap: Mark { spotify: root.card.spotify; }
             Text {
                 max-width: root.width - Theme.small-size - 6px;
                 text: root.card.subtitle;

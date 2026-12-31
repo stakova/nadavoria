@@ -43,6 +43,8 @@ pub enum Place {
     Search,
     Library,
     History,
+    /// The months, each with its recap.
+    Recaps,
     Queue,
     NowPlaying,
     Settings,
@@ -100,7 +102,7 @@ pub struct Block {
 impl Place {
     /// Shows what changes on this computer, so it is read anew every time.
     pub fn is_ours(&self) -> bool {
-        matches!(self, Place::Queue | Place::Library | Place::NowPlaying | Place::Settings)
+        matches!(self, Place::Queue | Place::Library | Place::NowPlaying | Place::Settings | Place::Recaps)
     }
 
     /// Where it stands in the sidebar.
@@ -111,7 +113,7 @@ impl Place {
             Place::Queue => Some(2),
             Place::Library => Some(3),
             Place::Settings => Some(4),
-            Place::NowPlaying | Place::History | Place::Page(..) | Place::Section(_) => None,
+            Place::NowPlaying | Place::History | Place::Recaps | Place::Page(..) | Place::Section(_) => None,
         }
     }
 

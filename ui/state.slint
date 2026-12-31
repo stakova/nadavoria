@@ -1,11 +1,11 @@
-export enum Nav { home, search, library, history, queue, now-playing, settings, page, section }
+export enum Nav { home, search, library, history, recaps, queue, now-playing, settings, page, section }
 export enum Phase { blank, loading, ready, failed }
 export enum RowKind { heading, track, cards, strip }
 export enum Saved { no, coming, yes, failed }
 export enum Do { play, play-next, append, download, forget, artist, album, remove, radio, like, unlike, to-playlist, take-out, another }
 
 // Only a song has an id.
-export struct CardData { id: string, title: string, subtitle: string, thumb: string, round: bool, liked: bool, heart: bool, spotify: bool }
+export struct CardData { id: string, title: string, subtitle: string, thumb: string, round: bool, liked: bool, heart: bool, spotify: bool, recap: bool }
 export struct Row {
     kind: RowKind,
     y: length,
@@ -312,6 +312,59 @@ export global Together {
     callback remove(int);
     callback share();
     callback undo();
+}
+
+// `share` is how much of a line under it is full; none without it.
+export struct RecapLine { name: string, about: string, thumb: string, round: bool, share: float }
+export struct RecapCard {
+    before: string,
+    // What it is about, and the longest word of that.
+    big: string,
+    long: string,
+    after: string,
+    lines: [RecapLine],
+    // `about` of the lines says what they are, and not how much.
+    labels: bool,
+    // The cover of an album, which the record comes out of.
+    sleeve: string,
+    // The record's label is the plain one.
+    sun: bool,
+    // Where the record stands: 0 it rises, 1 it is beside the words, 2 it is whole at the end; and how far it sank.
+    place: int,
+    sunk: float,
+}
+
+// The recap of a month.
+export global Recap {
+    // What it is called.
+    in property <string> name;
+    in property <bool> open;
+    in property <[RecapCard]> cards;
+    in-out property <int> at;
+    in property <image> record;
+    // It is on its way to being whole, day by day.
+    in property <bool> grows;
+    in property <bool> saving;
+    // Where the picture is, or why there is none.
+    in property <string> note;
+    // The month that is ready and was not looked at, and a small picture of it.
+    in property <string> offered;
+    in property <image> sun;
+    // Plays are written down, and Apple is asked for genres.
+    in property <bool> on;
+    in property <bool> genres;
+    in property <string> settings-note;
+    // Another card shows.
+    callback turned(int);
+    // How large the record is.
+    callback sized(length);
+    callback close();
+    callback save();
+    callback look();
+    callback later();
+    callback set-on(bool);
+    callback set-genres(bool);
+    callback forget();
 }
 
 // What only a phone has.

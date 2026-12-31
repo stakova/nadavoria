@@ -8,11 +8,14 @@ mod outside;
 #[path = "phone.rs"]
 mod outside;
 
+mod glow;
 pub mod images;
 mod marks;
 mod mine;
 pub mod offline;
 pub(crate) mod pixel;
+mod poster;
+mod recaps;
 mod room;
 pub mod scene;
 #[cfg(windows)]
@@ -44,6 +47,7 @@ use crate::{
     equalizer::{Equalizer, Gains, PRESETS},
     error::{Error, Result},
     formats::Quality,
+    genres::Genres,
     innertube::InnerTube,
     log,
     lyrics::{self, Lyrics, Part},
@@ -53,7 +57,7 @@ use crate::{
     os,
     pack::{self, Art},
     player::{Player, Snapshot},
-    plays::Plays,
+    plays::{Month, Plays},
     queue::Repeat,
     resolver::Resolver,
     romaji::{self, Reader},
@@ -124,6 +128,7 @@ pub struct App {
     pub matcher: Arc<Matcher>,
     /// What was heard on this device.
     pub plays: Arc<Plays>,
+    pub genres: Genres,
     pub resolver: Arc<Resolver>,
     pub http: Arc<Http>,
     pub yt: Arc<InnerTube>,
@@ -261,6 +266,7 @@ struct Ui {
     /// The queue that songs were asked for last, and when to ask again if that failed.
     radio: RefCell<(u64, Option<Instant>)>,
     together: room::Shown,
+    recaps: RefCell<recaps::Shown>,
     /// The song that a playlist is being chosen for.
     putting: RefCell<Option<Track>>,
     /// Lyrics of the last tracks, newest last; none for a track without.
@@ -466,6 +472,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
         homes: RefCell::default(),
         radio: RefCell::new((u64::MAX, None)),
         together: Default::default(),
+        recaps: RefCell::default(),
         putting: RefCell::default(),
         words: RefCell::default(),
         words_of: RefCell::default(),
@@ -529,9 +536,10 @@ fn card(c: &crate::model::Card) -> CardData {
         title: c.title.as_str().into(),
         subtitle: c.subtitle.as_str().into(),
         thumb: c.thumb.as_str().into(),
-        round: c.kind == CardKind::Artist,
+        round: c.kind == CardKind::Artist || c.id.starts_with(recaps::LINK),
         liked: c.id == "LM" || c.id == spotify::LIKED,
         spotify: is_theirs(&c.id),
+        recap: c.id.starts_with(recaps::LINK),
         ..CardData::default()
     }
 }
@@ -633,6 +641,7 @@ impl Ui {
             Nav::Search => Place::Search,
             Nav::Library => Place::Library,
             Nav::History => Place::History,
+            Nav::Recaps => Place::Recaps,
             Nav::Queue => Place::Queue,
             Nav::NowPlaying => Place::NowPlaying,
             Nav::Settings => Place::Settings,
@@ -672,7 +681,9 @@ impl Ui {
                 },
                 _ => None,
             };
-            if let Some(c) = card {
+            if let Some(m) = card.as_ref().and_then(|c| Month::parse(c.id.strip_prefix(recaps::LINK)?)) {
+                ui.open_recap(m);
+            } else if let Some(c) = card {
                 ui.go(Place::Page(c.kind, c.id));
                 // What the card told already need not wait for the page.
                 let mut views = ui.views.borrow_mut();
@@ -911,6 +922,7 @@ impl Ui {
         self.connect_outside();
         self.connect_offline();
         self.connect_room();
+        self.connect_recap();
         b.on_time(|s| format_time(s as f64).into());
         let me = Rc::downgrade(self);
         b.on_mark(move |spotify, side| {
@@ -925,6 +937,9 @@ impl Ui {
                 return slint::Image::default();
             }
             let px = (side * ui.window.window().scale_factor()).round().clamp(1.0, 1000.0) as u32;
+            if url.starts_with(recaps::LINK) {
+                return ui.small_recap(&url, px);
+            }
             ui.images.borrow_mut().get(&url, px)
         });
     }
@@ -1211,7 +1226,7 @@ impl Ui {
         let mut d = self.dress.borrow_mut();
         // Until a new cover is there the colour of the last one stays.
         d.tone = self.images.borrow().tone(&url).unwrap_or(d.tone);
-        let to = d.tone.map_or_else(|| d.own.clone(), |t| tone::tinted(&d.own, t));
+        let to = self.recaps.borrow().tone.or(d.tone).map_or_else(|| d.own.clone(), |t| tone::tinted(&d.own, t));
         if to == d.to && !at_once {
             return;
         }
@@ -1399,6 +1414,7 @@ impl Ui {
                 return self.show_page();
             }
             Place::Library => return self.load_library(),
+            Place::Recaps => Box::new(move || Ok(Ui::months(&app))),
             Place::Settings => {
                 self.offer_keys.take();
                 self.show_page();
@@ -1547,6 +1563,7 @@ impl Ui {
             Place::Search => Nav::Search,
             Place::Library => Nav::Library,
             Place::History => Nav::History,
+            Place::Recaps => Nav::Recaps,
             Place::Queue => Nav::Queue,
             Place::NowPlaying => Nav::NowPlaying,
             Place::Settings => Nav::Settings,
@@ -1568,6 +1585,7 @@ impl Ui {
             (Place::Queue, _) => "The queue is empty. Play a song and what follows it shows up here.".into(),
             (Place::Library, _) => "Songs you play or download show up here.".into(),
             (Place::History, _) => HISTORY_EMPTY.into(),
+            (Place::Recaps, _) => self.no_months().into(),
             _ => "There is nothing here.".into(),
         });
         let (phase, why, retry) = match &v.state {
@@ -1979,6 +1997,7 @@ impl Ui {
         if self.watch_updates.get().due(SystemTime::now()) {
             self.look_for_update(false);
         }
+        self.offer_recap();
     }
 
     /// Asks for a newer version, and offers it. Without `asked`, trouble goes to the log only.
@@ -2163,6 +2182,9 @@ impl Ui {
         p.set_albums(s.transitions.albums);
         p.set_even_volume(s.even_volume);
         p.set_skip(s.skip);
+        let recap = crate::Recap::get(&self.window);
+        recap.set_on(s.recap);
+        recap.set_genres(s.genres);
         p.set_shows(s.shows as i32);
         p.set_discord(s.discord);
         p.set_discord_names_app(s.discord_names_app);

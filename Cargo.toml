@@ -17,10 +17,13 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1_smol = "1"
 getrandom = "0.4"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 lindera = { version = "7.4.3", default-features = false, features = ["mmap"] }
 # These are in the app already, for the window and the dictionary.
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# As Slint has them: the words in the picture of a recap.
+parley = "0.12"
+skrifa = "0.44"
 svgtypes = "0.16"
 flate2 = "1"
 # A room of "Listen with friends"; TLS is ureq's.

@@ -93,6 +93,35 @@ pub fn open(what: &str) -> std::io::Result<()> {
     std::process::Command::new("explorer.exe").arg(what).spawn().map(drop)
 }
 
+/// Keeps a picture among the user's own and shows it there. Says where it is.
+pub fn keep_picture(name: &str, png: &[u8]) -> Result<String> {
+    use windows::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath},
+    };
+    // Whoever tries the app with another folder has the pictures there, too.
+    let tried = std::env::var_os("NADA_DATA").map(std::path::PathBuf::from);
+    let folder = match &tried {
+        Some(data) => data.join("pictures"),
+        None => unsafe {
+            let path = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None)
+                .map_err(|e| Error::Refused(e.message()))?;
+            let folder = path.to_string().map(std::path::PathBuf::from);
+            CoTaskMemFree(Some(path.as_ptr().cast()));
+            folder.map_err(|_| Error::Refused("The Pictures folder has no readable name.".into()))?
+        }
+        .join("Nadavoria"),
+    };
+    let file = folder.join(name);
+    crate::store::write(&file, png)?;
+    if tried.is_none() {
+        use std::os::windows::process::CommandExt;
+        // Explorer wants these quotes just so.
+        let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+    }
+    Ok(format!("Saved in {}.", folder.display()))
+}
+
 /// How many minutes the clock here is ahead of UTC.
 pub fn utc_offset() -> i32 {
     use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};

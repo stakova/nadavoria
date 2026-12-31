@@ -212,7 +212,7 @@ component CardView inherits Rectangle {
     callback seen(bool);
     width: Theme.card-size;
     accessible-role: button;
-    accessible-label: root.card.title + ", " + root.card.subtitle + (root.card.spotify ? ", from Spotify" : ", from YouTube");
+    accessible-label: root.card.title + ", " + root.card.subtitle + (root.card.recap ? "" : root.card.spotify ? ", from Spotify" : ", from YouTube");
     accessible-action-default => { root.clicked(); }
     menu := ContextMenuArea {
         enabled: root.song;
@@ -286,7 +286,7 @@ component CardView inherits Rectangle {
                 HorizontalLayout {
                     alignment: root.card.round ? center : start;
                     spacing: 6px;
-                    Mark { spotify: root.card.spotify; }
+                    if !root.card.recap: Mark { spotify: root.card.spotify; }
                     Text {
                         max-width: Theme.card-size - Theme.small-size - 6px;
                         text: root.card.subtitle;

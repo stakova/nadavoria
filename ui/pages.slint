@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Button, Chip, Cover, Field, Icon, Link, Mark, Scroll, Swap, Title } from "controls.slint";
-import { Backend, Nav, Now, Page, Phase, Prefs, Words } from "state.slint";
+import { Backend, Nav, Now, Page, Phase, Prefs, Recap, Words } from "state.slint";
 import { RowView } from "tracklist.slint";
 import { SettingsView } from "settings.slint";
 import { LyricsView, Timing } from "nowplaying.slint";
@@ -51,12 +51,13 @@ component Sides inherits HorizontalLayout {
     Chip { text: "Lyrics"; on: Page.nav == Nav.now-playing; clicked => { Backend.go(Nav.now-playing); } }
 }
 
-// What is kept here, and what the account played anywhere.
+// What is kept here, what the account played anywhere, and the recaps of its months.
 component Mine inherits HorizontalLayout {
     alignment: start;
     spacing: 6px;
     Chip { text: "Library"; on: Page.nav == Nav.library; clicked => { Backend.go(Nav.library); } }
     Chip { text: "History"; on: Page.nav == Nav.history; clicked => { Backend.go(Nav.history); } }
+    Chip { text: Recap.name; on: Page.nav == Nav.recaps; clicked => { Backend.go(Nav.recaps); } }
 }
 
 // Whose music shows.
@@ -299,7 +300,7 @@ export component Content inherits Rectangle {
     // Rust knows how high every row is, and only gives the ones in sight.
     list := Scroll {
         property <length> wide: root.width - root.list-x - root.margin;
-        property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history;
+        property <bool> mine: Page.nav == Nav.library || Page.nav == Nav.history || Page.nav == Nav.recaps;
         property <bool> sided: self.mine || Page.nav == Nav.home || (Page.nav == Nav.queue && Now.any);
         property <length> sides-y: root.split ? root.top : root.top + Theme.title-size * 1.36 + 8px;
         property <length> begins: self.sided ? self.sides-y + sides.preferred-height + (Page.nav == Nav.home ? -4px : 10px)

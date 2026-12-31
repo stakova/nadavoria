@@ -57,6 +57,9 @@ One 15 MB program with no background service and no open port.
   with the Nadavoria logo and a "Get Nadavoria" button that leads here. The short status under your name is the song, or
   Nadavoria if you prefer.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
+- **Your month as a record**: when a month ends, its Afterglow shows your top genre, artist, album and song, how long you
+  listened, and what you may not have noticed. Every turn of the record is a day and every light a song you played. Save
+  it as a picture to share. It is made on your device, from plays that never leave it.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
 - **Equalizer** — Under **Settings → Playback**, turn on the equalizer, then pick one of 18 presets by its curve or drag the six
   points from bass to treble. Every theme draws them in its own style. **Flat** brings back the original sound, and so
@@ -330,6 +333,10 @@ Nadavoria has no telemetry. It contacts:
   for your Home, library and lists, using your sign-in and a short-lived code; nothing runs in the background, and
   nothing you play or like here is reported to Spotify. To play one of its songs, Nadavoria searches YouTube Music
   for the title and artist, without your account.
+- **Apple's music search** (itunes.apple.com), when a month is over or you open a recap, to learn genres. For each artist you heard that
+  it was not asked about before it receives the artist's name and the title of one song, and nothing else about you. You can
+  switch this off in **Settings → Monthly recap**. The list of what you played stays on your device; you can stop it or delete
+  it there, too.
 - **Discord**, only if you switch on **Settings → Discord → Show what you play**. The Discord app on your PC
   receives the title, artist, album, times, and the public addresses of the cover and the song's page, and shows them on
   your profile until you pause or quit.

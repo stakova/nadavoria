@@ -294,7 +294,10 @@ impl Recap {
 
         let night: Vec<Light> = self.lights.iter().filter(|l| l.minute < NIGHT_ENDS).cloned().collect();
         let nights = tops(&self.songs, &night, |s| Some(artist_key(s)).filter(|k| !k.is_empty()));
-        if let Some((_, t)) = nights.first().filter(|(_, t)| t.seconds >= NIGHT_S && t.plays >= NIGHT_PLAYS) {
+        if let Some((_, t)) = nights.first().filter(|(k, t)| {
+            // Whom the whole month belonged to is no surprise.
+            by_artist.first().is_none_or(|a| a.0 != *k) && t.seconds >= NIGHT_S && t.plays >= NIGHT_PLAYS
+        }) {
             out.push(Moment::Night { artist: named(&self.songs, t), seconds: t.seconds });
         }
 
@@ -309,7 +312,8 @@ impl Recap {
 
         // Somebody who stopped listening at all dropped no song.
         let end = self.lights.last().map_or(0, |l| l.day);
-        let dropped = self.tracks.iter().filter(|t| t.plays >= LOVED_PLAYS).find_map(|t| {
+        let told = |t: &&Top| !matches!(out.first(), Some(Moment::Repeat { song, .. }) if song.cover == t.cover);
+        let dropped = self.tracks.iter().filter(|t| t.plays >= LOVED_PLAYS).filter(told).find_map(|t| {
             let last = self.of_own(t).last()?.day;
             (last + DROPPED_DAYS <= end).then_some((t, last))
         });
@@ -470,8 +474,9 @@ mod tests {
 
     #[test]
     fn moments_are_found_and_not_made_up() {
-        let songs = || vec![song("loop", "A", ""), song("night", "N", ""), song("new", "F", "")];
+        let songs = || vec![song("loop", "A", ""), song("night", "N", ""), song("new", "F", ""), song("gone", "A", "")];
         let mut plays = vec![(0, 3, 14, 200); 6];
+        plays.extend([[(3, 1, 14, 300); 3], [(3, 2, 14, 300); 3]].concat());
         plays.extend([(1, 5, 2, 400), (1, 6, 1, 400), (1, 7, 4, 400), (1, 8, 0, 400)]);
         plays.extend([(2, 9, 12, 100), (2, 10, 12, 100), (2, 20, 12, 100), (2, 21, 12, 100), (2, 22, 12, 100)]);
         let earlier = Earlier { artists: ["a".into(), "n".into()].into(), days: KNOWN_DAYS, last: None };
@@ -480,12 +485,17 @@ mod tests {
             Moment::Repeat { day: 3, times: 6, .. },
             Moment::Night { artist, seconds: 1600 },
             Moment::Found { artist: found, day: 9 },
-            Moment::Dropped { song, last: 3 },
+            Moment::Dropped { song, last: 2 },
         ] = &r.moments[..]
         else {
             panic!("{:?}", r.moments)
         };
-        assert_eq!((&*artist.name, &*found.name, &*song.name), ("N", "F", "loop"));
+        assert_eq!((&*artist.name, &*found.name, &*song.name), ("N", "F", "gone"));
+
+        // Whom the month belonged to anyway is no surprise at night, and no song is told twice.
+        plays.retain(|p| p.0 != 3);
+        let r = of(heard(songs(), &plays), &earlier);
+        assert!(matches!(&r.moments[..], [Moment::Repeat { .. }, Moment::Found { .. }]), "{:?}", r.moments);
 
         // With nothing written down before, nobody knows who is new.
         let r = of(heard(songs(), &plays), &Earlier::default());
