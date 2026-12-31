@@ -44,6 +44,8 @@ pub(super) enum Msg {
     Turn(usize, Instant),
     /// Nobody sees the recap.
     Hidden(bool),
+    /// The card stands still.
+    Held(bool),
     /// Silent, or not, or the other way round, by a key or the system.
     Quiet(Option<bool>),
     End,
@@ -134,6 +136,7 @@ struct Work {
     numbers: u64,
     playing: bool,
     hidden: bool,
+    held: bool,
     quiet: bool,
     ends: bool,
     /// That none can be played was told.
@@ -177,6 +180,7 @@ impl Player {
                 numbers: 0,
                 playing: false,
                 hidden: false,
+                held: false,
                 quiet: false,
                 ends: false,
                 gave_up: false,
@@ -203,6 +207,10 @@ impl Player {
 
     pub fn hide_score(&self, on: bool) {
         self.score(Msg::Hidden(on));
+    }
+
+    pub fn hold_score(&self, on: bool) {
+        self.score(Msg::Held(on));
     }
 
     /// Fades out, and what played before goes on.
@@ -294,7 +302,7 @@ impl Work {
     }
 
     fn aim(&self) -> f32 {
-        if self.now.is_none() || self.hidden || self.quiet || self.ends { 0.0 } else { 1.0 }
+        if self.now.is_none() || self.hidden || self.held || self.quiet || self.ends { 0.0 } else { 1.0 }
     }
 
     /// Goes on towards as loud as it should be.
@@ -313,6 +321,10 @@ impl Work {
             self.playing = plays;
             self.engine.send(if plays { Cmd::Play } else { Cmd::Pause });
             if let Some(n) = &mut self.now {
+                // The song that comes in has waited, too.
+                if let Some((_, by)) = self.next.as_mut().filter(|_| plays) {
+                    *by += n.told.1.elapsed();
+                }
                 n.told.1 = Instant::now();
             }
             self.show();
@@ -335,6 +347,7 @@ impl Work {
                 }
             }
             Msg::Hidden(on) => self.hidden = on,
+            Msg::Held(on) => self.held = on,
             Msg::Quiet(on) => self.quiet = on.unwrap_or(!self.quiet),
             Msg::End => self.ends = true,
             Msg::Ready(id, piece) => {
@@ -433,7 +446,9 @@ impl Work {
             // While the wanted one is on its way, nothing takes its place.
             let first = wanted.filter(|t| !self.pieces.get(&t.video_id).is_some_and(Option::is_none));
             let any = || self.plan[from..].iter().chain(&self.plan[..from]).find_map(|t| self.ready(t));
-            if let Some(p) = first.map_or_else(any, |t| self.ready(t)).filter(|_| !self.hidden && !self.quiet) {
+            if let Some(p) =
+                first.map_or_else(any, |t| self.ready(t)).filter(|_| !self.hidden && !self.held && !self.quiet)
+            {
                 self.begin(p);
             }
             return;
@@ -541,6 +556,11 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1000));
         assert_eq!(*heard.lock().unwrap(), "a", "not before the card comes");
         wait_for("the music", || *heard.lock().unwrap() == "ab");
+        // It stands still with the card, and goes on with it.
+        r.p.hold_score(true);
+        wait_for("the music", || r.p.behind().is_some_and(|b| !b.1));
+        r.p.hold_score(false);
+        wait_for("the music", || r.p.behind().is_some_and(|b| b.1));
         // The pause key means this music.
         r.p.pause();
         wait_for("the music", || r.p.behind().is_some_and(|b| !b.1));

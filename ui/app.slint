@@ -193,6 +193,9 @@ export component AppWindow inherits Window {
     init => { keys.focus(); }
 
     keys := FocusScope {
+        // While the recap lies under the title bar, all else keeps its place.
+        y: Recap.bar;
+        height: root.height - Recap.bar;
         focus-on-click: false;
         focus-on-tab-navigation: false;
         key-pressed(e) => {
@@ -226,7 +229,7 @@ export component AppWindow inherits Window {
         backdrop := Rectangle {
             visible: !Recap.covers;
             // The words keep to the left of it. As in `tools/stage.html` of `nadavoria-themes`.
-            property <length> room: min((root.width - Theme.sidebar-width) * 0.45, (root.height - Theme.player-height - 28px) * 670 / 604);
+            property <length> room: min((root.width - Theme.sidebar-width) * 0.45, (keys.height - Theme.player-height - 28px) * 670 / 604);
             out property <length> column: Theme.drawn && !Theme.light && self.room >= 380px ? self.room : 0px;
             property <bool> drawn: Theme.drawn;
             // On another screen it may have the same size in more pixels.
@@ -234,7 +237,7 @@ export component AppWindow inherits Window {
             width: 100%;
             height: 100%;
             clip: true;
-            function tell() { if (Theme.drawn) { Backend.staged(self.width, self.height, self.column, root.height - Theme.player-height - 28px); } }
+            function tell() { if (Theme.drawn) { Backend.staged(self.width, self.height, self.column, keys.height - Theme.player-height - 28px); } }
             changed width => { self.tell(); }
             changed height => { self.tell(); }
             changed column => { self.tell(); }
@@ -263,7 +266,7 @@ export component AppWindow inherits Window {
             visible: !Theme.pixel && !Recap.covers;
             background: @linear-gradient(180deg, Theme.background, Theme.background.with-alpha(0));
         }
-        Rail { x: 0; y: 0; width: Theme.sidebar-width; height: root.height; visible: !Recap.covers; }
+        Rail { x: 0; y: 0; width: Theme.sidebar-width; height: keys.height; visible: !Recap.covers; }
         content := Content {
             visible: !Recap.covers;
             x: Theme.sidebar-width;
@@ -276,7 +279,7 @@ export component AppWindow inherits Window {
         player := PlayBar {
             visible: !Recap.covers;
             x: 12px;
-            y: root.height - self.height - 12px;
+            y: keys.height - self.height - 12px;
             width: root.width - 24px;
             away: art.way;
             lyrics => { art.turn(); }
@@ -420,7 +423,7 @@ export component AppWindow inherits Window {
             y: player.y - self.height - 12px + (Theme.still ? 0px : (1 - self.out) * 24px);
             width: min(root.width - 48px, 520px);
         }
-        RecapView { width: 100%; height: 100%; }
+        RecapView { y: -Recap.bar; width: 100%; height: root.height; head: Recap.bar; }
         tip := Rectangle {
             property <bool> shows: Tip.text != "";
             property <string> last;
@@ -438,7 +441,8 @@ export component AppWindow inherits Window {
             width: min(root.width - 16px, name.preferred-width + 24px);
             height: name.preferred-height + 14px;
             x: clamp(Tip.at.x - self.width / 2, 8px, root.width - self.width - 8px);
-            y: Tip.at.y - self.height - 8px >= 8px ? Tip.at.y - self.height - 8px : Tip.at.y + Tip.below + 8px;
+            property <length> at: Tip.at.y - Recap.bar;
+            y: self.at - self.height - 8px >= 8px ? self.at - self.height - 8px : self.at + Tip.below + 8px;
             border-radius: min(self.height / 2, Theme.corner-radius);
             background: Theme.text;
             drop-shadow-blur: 16px;

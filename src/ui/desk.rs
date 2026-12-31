@@ -196,6 +196,24 @@ impl Ui {
         shell::title_bar(self.window.window(), t.background, t.text);
     }
 
+    /// Gives the recap the place of the title bar, or that back.
+    pub(super) fn bare(&self, on: bool) {
+        shell::bare(self.window.window(), on);
+        self.bar();
+    }
+
+    /// How high the title bar is that the recap has, which another screen or size changes.
+    pub(super) fn bar(&self) {
+        let w = self.window.window();
+        let r = crate::Recap::get(&self.window);
+        r.set_bar(shell::bar(w) as f32 / w.scale_factor());
+        r.set_large(w.is_maximized());
+    }
+
+    pub(super) fn frame(&self, what: i32) {
+        shell::press(self.window.window(), what);
+    }
+
     pub(super) fn float_player(&self, s: &Snapshot, t: &Track) {
         if let Some(f) = &*self.outside.floating.borrow() {
             f.set_any(!t.video_id.is_empty());
@@ -221,6 +239,10 @@ impl Ui {
         shell::cloak(window, !window.is_visible());
         if let Err(e) = self.window.show() {
             log::line(&format!("window not shown: {e}"));
+        }
+        // The window may be a new one.
+        if crate::Recap::get(&self.window).get_open() {
+            self.bare(true);
         }
         self.show_player();
         self.recolor(true);

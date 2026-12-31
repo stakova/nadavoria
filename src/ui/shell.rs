@@ -1,6 +1,14 @@
 //! What Windows shows of the app outside its window: media keys and flyout, tray, one instance.
 
-use std::{ffi::c_void, path::PathBuf, sync::OnceLock, time::Duration};
+use std::{
+    ffi::c_void,
+    path::PathBuf,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed},
+    },
+    time::Duration,
+};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -146,6 +154,102 @@ pub fn title_bar(window: &slint::Window, ground: Rgba, ink: Rgba) {
     for (what, [r, g, b, _]) in [(CAPTION_COLOR, ground), (TEXT_COLOR, ink)] {
         let color = u32::from_le_bytes([r, g, b, 0]);
         unsafe { DwmSetWindowAttribute(h, what, (&raw const color).cast(), 4) };
+    }
+}
+
+/// The window has no title bar of its own: what it shows reaches up to its edge.
+static BARE: AtomicBool = AtomicBool::new(false);
+/// The three buttons that lie there instead, before scaling. As in `ui/recap.slint`.
+const BUTTONS: i32 = 3 * 46;
+
+/// How high the title bar is, and the part of it that lies off the screen when the window is maximised.
+fn bar_of(h: windows::Win32::Foundation::HWND) -> (i32, i32) {
+    use windows::Win32::UI::{HiDpi::*, WindowsAndMessaging::*};
+    unsafe {
+        let of = |what| GetSystemMetricsForDpi(what, GetDpiForWindow(h));
+        (of(SM_CYCAPTION), of(SM_CYSIZEFRAME) + of(SM_CXPADDEDBORDER))
+    }
+}
+
+/// How much of the window's upper end was the title bar, 0 while it still has one.
+pub fn bar(window: &slint::Window) -> i32 {
+    let Some(h) = hwnd(window).filter(|_| BARE.load(Relaxed)) else { return 0 };
+    let h = windows::Win32::Foundation::HWND(h);
+    let (bar, edge) = bar_of(h);
+    if unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(h) }.as_bool() { bar } else { bar + edge }
+}
+
+/// Takes the title bar away, or gives it back. The window still moves, snaps and grows by its upper end.
+pub fn bare(window: &slint::Window, on: bool) {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::ScreenToClient,
+        UI::WindowsAndMessaging::*,
+    };
+    static WINITS: AtomicIsize = AtomicIsize::new(0);
+    unsafe extern "system" fn hear(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // SAFETY: this only runs once the window's own procedure is kept in `WINITS`, and Windows gives what the
+        // message is said to have.
+        unsafe {
+            type Hears = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+            let own = Some(std::mem::transmute::<isize, Hears>(WINITS.load(Relaxed)));
+            let bare = BARE.load(Relaxed) && !IsIconic(h).as_bool();
+            if bare && m == WM_NCCALCSIZE && wp.0 != 0 {
+                let p = lp.0 as *mut NCCALCSIZE_PARAMS;
+                let top = (*p).rgrc[0].top;
+                let r = CallWindowProcW(own, h, m, wp, lp);
+                (*p).rgrc[0].top = top + if IsZoomed(h).as_bool() { bar_of(h).1 } else { 0 };
+                return r;
+            }
+            let r = CallWindowProcW(own, h, m, wp, lp);
+            if bare && m == WM_NCHITTEST && r.0 == HTCLIENT as isize {
+                let mut at = POINT { x: lp.0 as i16 as i32, y: (lp.0 >> 16) as i16 as i32 };
+                let mut all = RECT::default();
+                let _ = (ScreenToClient(h, &mut at), GetClientRect(h, &mut all));
+                let ((bar, edge), large) = (bar_of(h), IsZoomed(h).as_bool());
+                let buttons = BUTTONS * windows::Win32::UI::HiDpi::GetDpiForWindow(h) as i32 / 96;
+                if !large && at.y < edge {
+                    return LRESULT(HTTOP as isize);
+                }
+                if at.y < bar + if large { 0 } else { edge } && at.x < all.right - buttons {
+                    return LRESULT(HTCAPTION as isize);
+                }
+            }
+            r
+        }
+    }
+    let Some(h) = hwnd(window).map(HWND) else { return };
+    unsafe {
+        let own = GetWindowLongPtrW(h, GWLP_WNDPROC);
+        let ours = hear as *const () as isize;
+        if on && own != ours {
+            if own == 0 {
+                return;
+            }
+            WINITS.store(own, Relaxed);
+            SetWindowLongPtrW(h, GWLP_WNDPROC, ours);
+        }
+        BARE.store(on, Relaxed);
+        let same = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        let _ = SetWindowPos(h, None, 0, 0, 0, 0, same);
+    }
+}
+
+/// A button of the title bar: 0 minimises, 1 maximises or not, 2 closes.
+pub fn press(window: &slint::Window, what: i32) {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        UI::WindowsAndMessaging::*,
+    };
+    let Some(h) = hwnd(window).map(HWND) else { return };
+    unsafe {
+        let what = match what {
+            0 => SC_MINIMIZE,
+            1 if IsZoomed(h).as_bool() => SC_RESTORE,
+            1 => SC_MAXIMIZE,
+            _ => SC_CLOSE,
+        };
+        let _ = PostMessageW(Some(h), WM_SYSCOMMAND, WPARAM(what as usize), LPARAM(0));
     }
 }
 

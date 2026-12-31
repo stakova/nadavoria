@@ -344,6 +344,8 @@ pub(super) struct Shown {
     waits: Timer,
     /// Rises when what is on its way is not wanted any more.
     visit: Arc<AtomicU64>,
+    /// The card stands still, by the user.
+    held: bool,
     /// The music knows when the next card comes.
     foretold: bool,
     small: HashMap<(SharedString, u32), Option<Image>>,
@@ -410,7 +412,12 @@ impl Ui {
         on!(on_turned, |ui, i| ui.turned(i as usize));
         on!(on_sized, |ui, w, h, head, foot| ui.sized((w, h), (head, foot)));
         on!(on_taken, |ui| ui.taken());
-        on!(on_hold, |ui, on| ui.direct(Say::Hold(on)));
+        on!(on_hold, |ui, on| {
+            ui.recaps.borrow_mut().held = on;
+            ui.direct(Say::Hold(on));
+            ui.app.player.hold_score(on);
+        });
+        on!(on_frame, |ui, what| ui.frame(what));
         on!(on_close, |ui| ui.close_recap());
         on!(on_save, |ui| ui.save_recap());
         on!(on_open_month, |ui| {
@@ -614,6 +621,7 @@ impl Ui {
                     s.stage = Some(Stage::open(ui.app.clone(), r.clone(), s.cards.clone(), look, shown));
                 }
                 ui.put_cards();
+                ui.bare(true);
                 w.set_open(true);
                 ui.play_recap();
                 if ui.asks_genres() {
@@ -692,6 +700,7 @@ impl Ui {
             });
         };
         self.app.player.open_score(music(r, &s.cards), w.get_at() as usize, cpal_output(), look, Box::new(tells));
+        self.app.player.hold_score(s.held);
     }
 
     /// The music waits, as the pictures do, while nobody sees them.
@@ -703,6 +712,7 @@ impl Ui {
 
     /// The window is this large, and the system has so much of it above and below.
     fn sized(&self, (w, h): (f32, f32), (head, foot): (f32, f32)) {
+        self.bar();
         let scale = self.window.window().scale_factor();
         // Two pixels of the screen are one of pixel art, and it is painted so.
         let scale = if self.dress.borrow().own.pixel_art { scale / 2.0 } else { scale };
@@ -767,7 +777,7 @@ impl Ui {
             s.visit.fetch_add(1, Relaxed);
             // Its thread ends, and the last picture fades with the window over it.
             (s.stage, s.past) = (None, None);
-            (s.recap, s.cards, s.away, s.foretold) = Default::default();
+            (s.recap, s.cards, s.away, s.foretold, s.held) = Default::default();
         }
         self.window.invoke_take_keys();
         Timer::single_shot(GONE, || {
@@ -776,6 +786,7 @@ impl Ui {
                 if !w.get_open() {
                     w.set_record(Image::default());
                     w.set_cards(ModelRc::default());
+                    ui.bare(false);
                 }
             })
         });

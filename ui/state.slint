@@ -329,6 +329,9 @@ export global Recap {
     in-out property <image> record;
     // It hides all that is beneath, which is then not drawn at all.
     in-out property <bool> covers;
+    // While it is open it lies under the window's title bar, too: how high that is, and whether the window is maximised.
+    in property <length> bar;
+    in property <bool> large;
     in property <bool> saving;
     // Where the picture is, or why there is none; for a moment.
     in-out property <string> note;
@@ -351,6 +354,8 @@ export global Recap {
     // The width and height of the picture, and what the system covers of it above and below.
     callback sized(length, length, length, length);
     callback hold(bool);
+    // What the title bar's buttons do: 0 minimises, 1 maximises or not, 2 closes.
+    callback frame(int);
     // The window has let go of the last picture.
     callback taken();
     callback close();

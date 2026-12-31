@@ -72,6 +72,36 @@ component Push inherits Rectangle {
     Ring { on: scope.has-focus; radius: root.border-radius; ink: #ffffff; }
 }
 
+// A button of the title bar.
+component FrameButton inherits Rectangle {
+    in property <int> what;
+    in property <string> label;
+    width: 46px;
+    background: touch.has-hover ? (root.what == 2 ? #c42b1c : #ffffff2a) : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { Recap.frame(root.what); }
+    touch := TouchArea { clicked => { Recap.frame(root.what); } }
+    if root.what == 0: Rectangle { width: 10px; height: 1px; background: #ffffff; }
+    if root.what == 1 && !Recap.large: Rectangle { width: 10px; height: 10px; border-width: 1px; border-radius: 1.5px; border-color: #ffffff; }
+    if root.what == 1 && Recap.large: Rectangle {
+        width: 10px;
+        height: 10px;
+        Rectangle { x: 2px; y: 0; width: 8px; height: 1px; background: #ffffff; }
+        Rectangle { x: 9px; y: 0; width: 1px; height: 8px; background: #ffffff; }
+        Rectangle { x: 0; y: 2px; width: 8px; height: 8px; border-width: 1px; border-radius: 1.5px; border-color: #ffffff; }
+    }
+    if root.what == 2: Path {
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: #ffffff;
+        stroke-width: 1px;
+        commands: "M0 0 L10 10 M10 0 L0 10";
+    }
+}
+
 component Shown inherits Rectangle {
     in property <length> head;
     in property <length> foot;
@@ -235,6 +265,15 @@ component Shown inherits Rectangle {
             if !Theme.still: Round { side: root.button; sign: root.held ? Sign.play : Sign.pause; label: root.held ? "Go on" : "Hold"; key: "Space"; enabled: Recap.at < root.end; clicked => { root.hold(); } }
             Round { side: root.button; sign: Sign.right; label: "Next"; key: "→"; enabled: Recap.at < root.end; clicked => { root.show(Recap.at + 1); } }
             Round { side: root.button; sign: Sign.close; label: "Close"; key: "Esc"; clicked => { Recap.close(); } }
+        }
+        if Recap.bar > 0: HorizontalLayout {
+            x: root.width - self.width;
+            y: 0;
+            width: self.preferred-width;
+            height: Recap.bar;
+            FrameButton { what: 0; label: "Minimize"; }
+            FrameButton { what: 1; label: Recap.large ? "Restore" : "Maximize"; }
+            FrameButton { what: 2; label: "Close window"; }
         }
         // After the last button the keyboard begins again.
         FocusScope {
