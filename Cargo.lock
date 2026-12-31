@@ -2282,9 +2282,11 @@ dependencies = [
  "android-build",
  "i-slint-common",
  "i-slint-core",
+ "i-slint-renderer-skia",
  "i-slint-renderer-software",
  "jni",
  "ndk",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -3398,7 +3400,7 @@ dependencies = [
 
 [[package]]
 name = "nadavoria"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "cpal",
  "flate2",

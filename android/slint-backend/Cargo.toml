@@ -1,4 +1,4 @@
-# Slint's own Android backend, 1.19.1, with its Skia renderer replaced by the software renderer (screen.rs).
+# Slint's own Android backend, 1.19.1. It paints with the GPU, or with the software renderer where that fails (screen.rs).
 # Everything else is as Slint made it. GPL-3.0-only, as this repository is.
 [package]
 name = "i-slint-backend-android-activity"
@@ -25,10 +25,12 @@ unstable-wgpu-30 = []
 [target.'cfg(target_os = "android")'.dependencies]
 i-slint-core = { version = "=1.19.1", default-features = false, features = ["std", "image-decoders", "svg"] }
 i-slint-common = { version = "=1.19.1", default-features = false }
+i-slint-renderer-skia = { version = "=1.19.1", default-features = false, features = ["opengl"] }
 i-slint-renderer-software = { version = "=1.19.1", default-features = false, features = ["std", "systemfonts"] }
 android-activity-06 = { package = "android-activity", version = "0.6.1", optional = true }
 jni = "0.22"
-ndk-09 = { package = "ndk", version = "0.9.0", default-features = false, optional = true }
+ndk-09 = { package = "ndk", version = "0.9.0", default-features = false, features = ["rwh_06"], optional = true }
+raw-window-handle = "0.6"
 
 [build-dependencies]
 android-build = "0.1.2"

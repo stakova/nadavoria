@@ -562,8 +562,8 @@ public class SlintAndroidJavaHelper {
         rootView().getWindowVisibleDisplayFrame(visibleRect);
         int top = windowRect.top - visibleRect.top;
         int left = windowRect.left - visibleRect.left;
-        int bottom = windowRect.bottom - visibleRect.bottom;
-        int right = windowRect.right - visibleRect.right;
+        int bottom = beyond(windowRect.bottom - visibleRect.bottom, safeArea.bottom);
+        int right = beyond(windowRect.right - visibleRect.right, safeArea.right);
 
         // only take the largest value (it's probably always going to be bottom)
         Rect keyboard = new Rect();
@@ -692,6 +692,11 @@ public class SlintAndroidJavaHelper {
         int color = a.getColor(0, 0);
         a.recycle();
         return color;
+    }
+
+    // What the navigation bar alone covers is no keyboard.
+    private static int beyond(int covered, int bar) {
+        return covered > bar ? covered : 0;
     }
 
     // Get the size of the window

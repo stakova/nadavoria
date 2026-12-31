@@ -63,7 +63,8 @@ src/ui/offline.rs         the phone's network: data saver, downloading a whole l
 ui/phone/*.slint          the phone's interface; it shares ui/state.slint and ui/theme.slint with Windows'
 ui/sleep.slint            the sleep timer's choices, for both
 android/                  manifest, Java (media session and service, sign-in, installing), resources, `app/` (the library
-                          that Android loads) and Slint's Android backend with the software renderer
+                          that Android loads) and Slint's Android backend, which paints with the GPU, or with the software
+                          renderer where that fails
 src/theme.rs, src/tone.rs a user's theme files, and the cover's colour for the window
 src/pack.rs               a `.theme` file: reads, checks, lists, installs and removes it
 src/shop.rs               asks GitHub for the optional themes and fetches one

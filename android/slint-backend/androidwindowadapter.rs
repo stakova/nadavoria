@@ -45,6 +45,8 @@ pub struct AndroidWindowAdapter {
     /// They are shown when taping, but hidden whenever keys are pressed
     pub(crate) show_cursor_handles: Cell<bool>,
 
+    /// Runs out when nobody has touched the screen for a while.
+    untouched: Timer,
     long_press: RefCell<Option<LongPressDetection>>,
     /// Whether a long press selected text and the text selection menu waits for the finger to lift.
     show_menu_on_release: Cell<bool>,
@@ -66,7 +68,7 @@ impl WindowAdapter for AndroidWindowAdapter {
         })
     }
     fn renderer(&self) -> &dyn i_slint_core::platform::Renderer {
-        &self.screen.renderer
+        self.screen.renderer()
     }
 
     fn request_redraw(&self) {
@@ -217,6 +219,7 @@ impl AndroidWindowAdapter {
             light_system_bars: Cell::new(None),
             offset: Default::default(),
             show_cursor_handles: Cell::new(false),
+            untouched: Timer::default(),
             long_press: RefCell::default(),
             show_menu_on_release: Cell::new(false),
             last_pressed_state: Cell::new(ButtonState(0)),
@@ -236,7 +239,7 @@ impl AndroidWindowAdapter {
         match event {
             PollEvent::Main(MainEvent::InputAvailable) => self.process_inputs()?,
             PollEvent::Main(MainEvent::InitWindow { .. }) => {
-                if self.app.native_window().is_some() {
+                if let Some(win) = self.app.native_window() {
                     let scale_factor =
                         self.app.config().density().map(|dpi| dpi as f32 / 160.0).unwrap_or(1.0);
 
@@ -246,9 +249,10 @@ impl AndroidWindowAdapter {
                         )?;
                     }
 
-                    self.screen.open();
+                    self.screen.open(&win);
                     self.resize()?;
                     self.request_redraw();
+                    self.wait_for_rest();
 
                     // Fixes a problem for old Android versions: the soft input always prompt out on startup.
                     #[cfg(feature = "native-activity")]
@@ -257,7 +261,7 @@ impl AndroidWindowAdapter {
                         .unwrap_or_else(|e| print_jni_error(&self.app, e));
                 }
             }
-            PollEvent::Main(MainEvent::LowMemory) => {}
+            PollEvent::Main(MainEvent::LowMemory) => self.screen.rest(),
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
                 self.screen.close();
             }
@@ -302,7 +306,16 @@ impl AndroidWindowAdapter {
         Ok(ControlFlow::Continue(()))
     }
 
+    fn wait_for_rest(&self) {
+        self.untouched.start(TimerMode::SingleShot, Duration::from_secs(4), || {
+            if let Some(adapter) = CURRENT_WINDOW.with_borrow(|w| w.upgrade()) {
+                adapter.screen.rest();
+            }
+        });
+    }
+
     fn process_inputs(&self) -> Result<(), PlatformError> {
+        self.wait_for_rest();
         let mut iter =
             self.app.input_events_iter().map_err(|e| PlatformError::Other(e.to_string()))?;
         loop {
