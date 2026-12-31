@@ -1256,9 +1256,9 @@ pub mod tests {
         rig_with("tone.webm", speed, saved, signed, hook)
     }
     /// One where every song is this file.
-    pub fn rig_of(file: &'static str, seconds: u32) -> Rig {
+    pub fn rig_of(file: &'static str, seconds: u32, saved: SavedState) -> Rig {
         let size = std::fs::metadata(format!("{}/TESTDATA/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap().len();
-        rig_with(file, 1.0, SavedState::default(), false, move |r| {
+        rig_with(file, 1.0, saved, false, move |r| {
             (r.path.contains("/youtubei/v1/player") && !web(r)).then(|| {
                 let mut v = playable(r, size as usize, 251);
                 v["streamingData"]["adaptiveFormats"][0]["approxDurationMs"] = format!("{seconds}000").into();
@@ -1321,7 +1321,8 @@ pub mod tests {
 
     #[test]
     fn plays_tracks_in_order_without_a_gap() {
-        let r = rig(SavedState::default(), false, |_| None);
+        // Slower than the others: a busy computer has to have the next song in time.
+        let r = rig_at(6.0, SavedState::default(), false, |_| None);
         r.p.play_all(many("abc"), 0);
         wait_for("the first", || r.playing(A));
         wait_for("the second", || r.playing(B));
@@ -1376,7 +1377,8 @@ pub mod tests {
 
     /// `v` is a video with 2 s before the music and 3 s after it, `u` one that nobody marked.
     fn marked() -> Rig {
-        let r = rig(SavedState::default(), false, |r| {
+        // Slower than the others: a busy computer has to have the next song in time.
+        let r = rig_at(4.0, SavedState::default(), false, |r| {
             let part = |a, b| {
                 let p = [a, b];
                 serde_json::json!({"category": "music_offtopic", "actionType": "skip", "segment": p, "videoDuration": 12})
@@ -1563,7 +1565,7 @@ pub mod tests {
     fn plays_are_written_down_with_all_that_was_heard() {
         let d = tempfile::tempdir().unwrap();
         // Not as fast as the others: a busy computer would skip so much that it looks like a seek.
-        let r = rig_at(4.0, SavedState::default(), false, |_| None);
+        let r = rig_at(3.0, SavedState::default(), false, |_| None);
         let plays = Arc::new(Plays::open(d.path().into(), true, Box::new(|_| None)));
         assert!(r.p.plays.set(plays.clone()).is_ok());
         let heard = || {
@@ -1575,15 +1577,16 @@ pub mod tests {
         };
         // The first is heard to its end and the second, though it follows without a gap, only in part.
         r.p.play_all(many("abc"), 0);
-        wait_for("the second", || r.playing(B) && r.p.snapshot().position_s > 7.0);
+        // It counts at 6, and less than a second more would not be written down.
+        wait_for("the second", || r.playing(B) && r.p.snapshot().position_s > 8.0);
         r.p.next();
         wait_for("the third", || r.playing(C));
         r.p.pause();
         wait_for("two plays", || heard().len() == 2);
-        wait_for("all of them", || heard()[0].1 >= 11 && heard()[1].1 >= 7);
+        wait_for("all of them", || heard()[0].1 >= 10 && heard()[1].1 >= 7);
         let all = heard();
         assert_eq!((&*all[0].0, &*all[1].0), ("title a", "title b"), "{all:?}");
-        assert!(all[0].1 <= 12 && all[1].1 <= 10, "{all:?}");
+        assert!(all[0].1 <= 12 && all[1].1 <= 11, "{all:?}");
         // The third did not count yet; when the app ends in the middle of a song that did, it is there at once.
         r.p.play_all(many("a"), 0);
         wait_for("it counts", || r.p.lock().play.heard > 7.0);

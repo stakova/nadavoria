@@ -969,7 +969,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        player::tests::{Rig, many, rig_at},
+        player::tests::{Rig, many, rig_of},
         store::SavedState,
         testserver::wait_for,
     };
@@ -1004,7 +1004,8 @@ mod tests {
     fn app(pipe: &Pipe, own: &str) -> App {
         let mut saved = SavedState { position_s: 3.0, ..SavedState::default() };
         saved.queue.set(many(own), 1);
-        let rig = rig_at(1.0, saved, false, |_| None);
+        // A long song: on a busy computer a short one is over before a test is done with it.
+        let rig = rig_of("beat-120.webm", 90, saved);
         let http = Arc::new(Http::new(None).unwrap());
         let room = Room::at(format!("ws://{}/", pipe.1), http, rig.p.clone(), Box::new(|| {}));
         App { rig, room }
@@ -1094,7 +1095,7 @@ mod tests {
         let s = sinta.rig.p.snapshot();
         assert_eq!((s.index, s.position_s, s.playing, s.guest), (Some(1), 3.0, false, None));
         wait_for("the host to see it", || rafi.room.view().people.len() == 1);
-        assert_eq!(rafi.plays(), "g");
+        wait_for("the host to play on", || rafi.plays() == "g");
     }
 
     #[test]

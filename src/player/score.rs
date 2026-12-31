@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn the_songs_follow_the_cards_and_the_users_own_waits() {
-        let r = rig_of("beat-120.webm", 90);
+        let r = rig_of("beat-120.webm", 90, SavedState::default());
         r.p.play_all(many("x"), 0);
         wait_for("the music", || r.playing(&"x".repeat(11)));
         let queue = r.p.queue();
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn what_cannot_be_played_leaves_the_users_own_alone() {
-        let r = rig_of("tone.webm", 12);
+        let r = rig_of("tone.webm", 12, SavedState::default());
         r.p.play_all(many("x"), 0);
         wait_for("the music", || r.playing(&"x".repeat(11)));
         // It is too short.
