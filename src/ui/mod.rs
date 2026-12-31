@@ -53,6 +53,7 @@ use crate::{
     os,
     pack::{self, Art},
     player::{Player, Snapshot},
+    plays::Plays,
     queue::Repeat,
     resolver::Resolver,
     romaji::{self, Reader},
@@ -121,6 +122,8 @@ pub struct App {
     pub spotify: Spotify,
     /// Finds the songs of Spotify on YouTube Music.
     pub matcher: Arc<Matcher>,
+    /// What was heard on this device.
+    pub plays: Arc<Plays>,
     pub resolver: Arc<Resolver>,
     pub http: Arc<Http>,
     pub yt: Arc<InnerTube>,
@@ -514,6 +517,7 @@ pub fn run(app: Arc<App>) -> Result<()> {
     let _ = ui.window.hide();
     UI.set(None);
     ui.app.room.quit();
+    ui.app.player.write_down_now();
     if let Err(e) = write_json(&ui.app.paths.state(), &ui.app.player.saved()) {
         log::line(&format!("state not saved: {e}"));
     }

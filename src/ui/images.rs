@@ -190,6 +190,13 @@ fn cover(http: &Http, covers: &Path, url: &str, px: u32) -> Option<Vec<u8>> {
     if px <= KEPT { kept().or_else(|| fetch(http, url, px)) } else { fetch(http, url, px).or_else(kept) }
 }
 
+/// The colour of a cover, from a small size of it.
+pub fn colour(http: &Http, covers: &Path, url: &str) -> Option<Tone> {
+    const SMALL: u32 = 64;
+    let bytes = cover(http, covers, Some(url).filter(|u| u.starts_with("https://"))?, SMALL)?;
+    Some(tone::of(decode(&bytes, SMALL)?.as_bytes()))
+}
+
 fn name(url: &str) -> Option<String> {
     Some(sha256(sized(url, KEPT).as_bytes()).ok()? + ".jpg")
 }

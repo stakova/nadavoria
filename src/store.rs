@@ -53,6 +53,11 @@ impl Paths {
         self.cache.with_file_name("covers")
     }
 
+    /// What was heard, month by month, for the recaps.
+    pub fn plays(&self) -> PathBuf {
+        self.data.join("plays")
+    }
+
     pub fn themes(&self) -> PathBuf {
         self.data.join("themes")
     }
@@ -141,6 +146,12 @@ pub struct Settings {
     pub romaji: bool,
     /// Ask GitHub for a newer version, when the app is opened and once a day.
     pub look_for_updates: bool,
+    /// Plays are written down on this device, for the recap of each month.
+    pub recap: bool,
+    /// Apple is asked which genre the artists of a recap are.
+    pub genres: bool,
+    /// The month whose recap was offered last, as `plays::Month::key`.
+    pub recap_offered: String,
     /// What friends call the user in a room; empty until they said it.
     pub room_name: String,
     /// The name of a file in `themes`; empty for the look that is built in.
@@ -183,6 +194,9 @@ impl Default for Settings {
             discord_names_app: false,
             romaji: false,
             look_for_updates: true,
+            recap: true,
+            genres: true,
+            recap_offered: String::new(),
             room_name: String::new(),
             theme: String::new(),
             floating: None,

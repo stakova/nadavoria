@@ -13,6 +13,20 @@ pub fn sign_in(site: Site, _data: &Path) -> Result<String> {
     bridge::sign_in(site)
 }
 
+/// How many minutes the clock here is ahead of UTC.
+#[cfg(target_os = "android")]
+pub fn utc_offset() -> i32 {
+    let now = crate::innertube::unix_now() as libc::time_t;
+    let mut here: libc::tm = unsafe { std::mem::zeroed() };
+    let told = unsafe { libc::localtime_r(&now, &mut here) };
+    if told.is_null() { 0 } else { (here.tm_gmtoff / 60) as i32 }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn utc_offset() -> i32 {
+    0
+}
+
 /// Deletes what the sign-in kept. `false` when something is left.
 pub fn forget(site: Site, data: &Path) -> bool {
     bridge::forget(site);

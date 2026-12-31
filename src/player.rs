@@ -17,8 +17,11 @@ use crate::{
     engine::{Cmd, Engine, Event, OutputFactory, Sound},
     error::{Error, Result},
     formats::Quality,
+    innertube::unix_now,
     log,
     model::Track,
+    os,
+    plays::Plays,
     queue::{Queue, Repeat},
     resolver::{Resolved, Resolver},
     room::say::Wish,
@@ -35,6 +38,8 @@ const MAX_FAILURES: u32 = 3;
 const REJOIN_AFTER: f64 = 60.0;
 /// Seconds heard after which a track that broke off may be started anew once more.
 const AGAIN_AFTER: f64 = 10.0;
+/// Seconds of a long play after which it is written down again, so that a crash costs no more.
+const WRITE_EVERY: f64 = 300.0;
 /// Skips faster than this are one: only the last is looked up.
 const SKIP_PAUSE: Duration = Duration::from_millis(250);
 /// The sleep timer's fade, at the longest, and how often it goes down a step.
@@ -157,7 +162,22 @@ struct Inner {
     /// Seconds of the current play that were heard, seeks left out.
     heard: f64,
     reported: bool,
+    /// The play as it is written down on this device.
+    play: Listen,
     loaded_at: Option<Instant>,
+}
+
+/// One play of a song, from its begin to its end, a new start after it broke off included.
+#[derive(Default)]
+struct Listen {
+    /// The song, once the play counts.
+    track: Option<Track>,
+    /// Unix seconds of its begin, and the minutes that the clock was ahead of UTC; 0 before that.
+    at: u64,
+    offset: i32,
+    heard: f64,
+    /// So much of it is written down.
+    told: f64,
 }
 
 /// Says which song on YouTube Music a track from elsewhere is.
@@ -173,6 +193,7 @@ pub struct Player {
     changed: Box<dyn Fn() + Send + Sync>,
     pub finder: OnceLock<Finder>,
     pub skips: OnceLock<Skips>,
+    pub plays: OnceLock<Arc<Plays>>,
 }
 
 type Here = Box<dyn Fn(&Track) -> bool + Send>;
@@ -250,6 +271,7 @@ impl Player {
                 failures: 0,
                 heard: 0.0,
                 reported: false,
+                play: Listen::default(),
                 loaded_at: None,
             };
             Player {
@@ -262,6 +284,7 @@ impl Player {
                 changed,
                 finder: OnceLock::new(),
                 skips: OnceLock::new(),
+                plays: OnceLock::new(),
             }
         })
     }
@@ -459,6 +482,8 @@ impl Player {
         } else {
             i.playing = false;
             self.engine.send(Cmd::Pause);
+            // A phone may end the app while it is silent.
+            self.write_down(i);
         }
     }
 
@@ -652,8 +677,30 @@ impl Player {
         });
     }
 
+    /// Writes down how long this play was heard so far, once it counts.
+    fn write_down(&self, i: &mut Inner) {
+        let p = &mut i.play;
+        let (Some(plays), Some(t)) = (self.plays.get(), &p.track) else { return };
+        if p.heard - p.told < 1.0 {
+            return;
+        }
+        p.told = p.heard;
+        let (plays, t, at, offset, heard) = (plays.clone(), t.clone(), p.at, p.offset, p.heard);
+        worker("plays", move || plays.add(&t, at, offset, heard));
+    }
+
+    /// The same before the app ends: it is written when this returns.
+    pub fn write_down_now(&self) {
+        let p = std::mem::take(&mut self.lock().play);
+        if let (Some(plays), Some(t)) = (self.plays.get(), &p.track) {
+            plays.add(t, p.at, p.offset, p.heard);
+        }
+    }
+
     fn stop(&self, i: &mut Inner) {
         self.engine.send(Cmd::Stop);
+        self.write_down(i);
+        i.play = Listen::default();
         i.stage = Stage::Idle;
         (i.playing, i.waiting, i.upcoming) = (false, false, None);
         i.generation = 0;
@@ -1012,6 +1059,8 @@ impl Player {
             return false;
         }
         i.generation = generation;
+        self.write_down(i);
+        i.play = Listen::default();
         (i.position, i.heard, i.reported, i.again) = (0.0, 0.0, false, false);
         i.duration = i.queue.current().map_or(0.0, |t| t.duration_s as f64);
         true
@@ -1057,6 +1106,7 @@ impl Player {
                 // Reports come 4 times a second; a longer step is a seek.
                 if (0.0..6.0).contains(&step) {
                     i.heard += step;
+                    self.listen(&mut i, step);
                 }
                 i.position = at;
                 i.again &= i.heard < AGAIN_AFTER;
@@ -1090,8 +1140,9 @@ impl Player {
                     // The network may be back since the download gave up.
                     log::line(&format!("started anew: {why}"));
                     let (at, reported) = (i.position, i.reported);
+                    let play = std::mem::take(&mut i.play);
                     self.start(&mut i, at);
-                    (i.again, i.reported) = (true, reported);
+                    (i.again, i.reported, i.play) = (true, reported, play);
                 } else {
                     self.failed(&mut i, &why, for_good);
                 }
@@ -1099,6 +1150,24 @@ impl Player {
         }
         drop(i);
         (self.changed)();
+    }
+
+    /// Goes on with the play that is written down on this device, by so many seconds.
+    fn listen(&self, i: &mut Inner, step: f64) {
+        // A live stream is no song, and never ends.
+        if i.live {
+            return;
+        }
+        if i.play.at == 0 {
+            (i.play.at, i.play.offset) = (unix_now(), os::utc_offset());
+        }
+        i.play.heard += step;
+        if i.play.track.is_none() && i.play.heard >= counts_after(i.duration) {
+            i.play.track = i.queue.current().cloned();
+            self.write_down(i);
+        } else if i.play.heard - i.play.told >= WRITE_EVERY {
+            self.write_down(i);
+        }
     }
 
     /// Adds the current track to the account's history.
@@ -1451,6 +1520,38 @@ pub mod tests {
         wait_for("two reports", || r.s.count("/api/stats") == 2);
         assert!(r.heard() > 15.0, "{}", r.heard());
         r.p.toggle();
+    }
+
+    #[test]
+    fn plays_are_written_down_with_all_that_was_heard() {
+        let d = tempfile::tempdir().unwrap();
+        let r = rig(SavedState::default(), false, |_| None);
+        let plays = Arc::new(Plays::open(d.path().into(), true, Box::new(|_| None)));
+        assert!(r.p.plays.set(plays.clone()).is_ok());
+        let heard = || {
+            let all: Vec<_> = plays.months().into_iter().map(|m| plays.read(m)).collect();
+            let of = |h: &crate::plays::Heard| {
+                h.plays.iter().map(|p| (h.songs[p.song].title.clone(), p.heard)).collect::<Vec<_>>()
+            };
+            all.iter().flat_map(of).collect::<Vec<_>>()
+        };
+        // The first is heard to its end and the second, though it follows without a gap, only in part.
+        r.p.play_all(many("abc"), 0);
+        wait_for("the second", || r.playing(B) && r.p.snapshot().position_s > 7.0);
+        r.p.next();
+        wait_for("the third", || r.playing(C));
+        r.p.pause();
+        wait_for("two plays", || heard().len() == 2);
+        wait_for("all of them", || heard()[0].1 >= 11 && heard()[1].1 >= 7);
+        let all = heard();
+        assert_eq!((&*all[0].0, &*all[1].0), ("title a", "title b"), "{all:?}");
+        assert!(all[0].1 <= 12 && all[1].1 <= 10, "{all:?}");
+        // The third did not count yet; when the app ends in the middle of a song that did, it is there at once.
+        r.p.play_all(many("a"), 0);
+        wait_for("it counts", || r.p.lock().play.heard > 7.0);
+        r.p.write_down_now();
+        assert_eq!(heard().len(), 3);
+        assert!(heard()[2].1 >= 7);
     }
 
     #[test]

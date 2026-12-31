@@ -93,6 +93,16 @@ pub fn open(what: &str) -> std::io::Result<()> {
     std::process::Command::new("explorer.exe").arg(what).spawn().map(drop)
 }
 
+/// How many minutes the clock here is ahead of UTC.
+pub fn utc_offset() -> i32 {
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    // 2 while it is summer time; Windows has no name for the constant here.
+    const DAYLIGHT: u32 = 2;
+    let mut zone = TIME_ZONE_INFORMATION::default();
+    let now = unsafe { GetTimeZoneInformation(&mut zone) };
+    -(zone.Bias + if now == DAYLIGHT { zone.DaylightBias } else { zone.StandardBias })
+}
+
 /// A desktop has no home screen to leave for.
 pub fn background() {}
 

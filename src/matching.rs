@@ -192,6 +192,11 @@ fn judge(want: &Track, got: &Track) -> Option<u32> {
     }
 }
 
+/// Whether both are the same recording by the same artist.
+pub fn same(a: &Track, b: &Track) -> bool {
+    judge(a, b).is_some()
+}
+
 /// A video's title without the artist, whom many have in it: `X - Song (Official Video)`, or the other way round.
 pub fn bare(video: &Track) -> String {
     let who = names(&video.artist);

@@ -15,6 +15,7 @@ use crate::{
     net::{Http, Origins, usable_proxy},
     os,
     player::Player,
+    plays::Plays,
     resolver::Resolver,
     room::live::Room,
     skips::Skips,
@@ -62,6 +63,10 @@ pub fn start(paths: Paths) -> Result<()> {
     if let Some(note) = proxy_note.map(String::from).or(cache_note) {
         player.say(&note);
     }
+    let (h, covers) = (http.clone(), paths.covers());
+    let colour = Box::new(move |url: &str| ui::images::colour(&h, &covers, url));
+    let plays = Arc::new(Plays::open(paths.plays(), settings.recap, colour));
+    let _ = player.plays.set(plays.clone());
     let catalog = Catalog::new(yt.clone(), account.clone());
     let ask = Catalog::new(yt.clone(), Arc::new(SignedOut));
     let search = Arc::new(move |q: &str| {
@@ -85,6 +90,7 @@ pub fn start(paths: Paths) -> Result<()> {
         account,
         spotify,
         matcher,
+        plays,
         resolver,
         http,
         yt,
