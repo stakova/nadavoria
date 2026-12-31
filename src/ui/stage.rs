@@ -333,6 +333,8 @@ pub(super) struct Frame {
     pub card: usize,
     /// How far through the card it is, 0 to 1.
     pub way: f32,
+    /// Seconds until the next one comes.
+    pub left: f32,
 }
 
 pub(super) enum Say {
@@ -454,7 +456,8 @@ impl Work {
             // Slowly, for an even pace is smoother than one that follows each picture.
             cost = (cost * 31 + last.elapsed()) / 32;
             (self.news, self.free) = (false, self.free - 1);
-            shown(Frame { pixels: p, card: self.at, way: if self.calm { 0.0 } else { self.show.way(scene) } });
+            let way = if self.calm { 0.0 } else { self.show.way(scene) };
+            shown(Frame { pixels: p, card: self.at, way, left: (1.0 - way) * scene.seconds });
         }
     }
 

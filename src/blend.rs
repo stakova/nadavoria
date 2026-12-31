@@ -610,8 +610,9 @@ const HEARD: f64 = 110.0;
 const FROM: f64 = 0.15;
 /// The best place to come in is looked for in this much of that.
 const COMES: f64 = 50.0;
-/// Both are heard at most this long when somebody waits for the next song.
+/// So much of both is looked at for that, and so long both are heard at most, in seconds.
 const QUICK: f64 = 6.0;
+const SWITCH: f64 = 2.6;
 
 /// The middle of a song. From any place in it the next song may follow, and it begins where it is at its strongest.
 pub struct Part {
@@ -642,17 +643,32 @@ impl Part {
         self.at + self.sketch.level.len() as f64 * STEP
     }
 
-    /// How it goes over into `next` within the first bar after the second `from`.
-    pub fn over_to(&self, from: f64, next: &Part) -> Blend {
+    /// How it goes over into `next`: the middle of that is on the beat nearest to the second `middle`, and it does not
+    /// begin before the second `from`.
+    pub fn over_to(&self, from: f64, middle: f64, next: &Part) -> Blend {
         let begins = (from - NEAR + QUICK).max(self.at);
         let end = self.sketch.part(begins - self.at, from + QUICK * 1.5 - self.at);
         let start = next.sketch.part(next.begins - next.at, next.begins - next.at + START);
-        let long = QUICK / 2.0;
-        let plain = Blend { out: from, into: next.begins, long, turn: long, speed: 1.0, level: 0.0, echo: 0.0 };
+        let out = |long: f64| (middle - long / 2.0).max(from);
+        let long = SWITCH;
+        let plain = Blend { out: out(long), into: next.begins, long, turn: long, speed: 1.0, level: 0.0, echo: 0.0 };
         let Some(how) = automatic(&end, begins, &start, QUICK) else { return plain };
-        // Any other bar does as well as the one that was chosen: the song goes on.
-        let out = end.last_beat().map_or(from, |b| from + (how.out - from).rem_euclid(b.period * 4.0));
-        Blend { out, into: next.begins + how.into, ..how }
+        let into = next.begins + how.into;
+        let Some(Beat { period: beat, .. }) = end.last_beat() else {
+            let long = how.long.min(SWITCH);
+            return Blend { out: out(long), into, long, turn: how.turn.min(long), ..how };
+        };
+        let long = how.long.min((SWITCH / beat).floor().max(1.0) * beat);
+        // Any other bar does as well as the one that was chosen: the song goes on. From there it goes back by whole
+        // beats, in both songs, so that their bars still meet.
+        let first = (out(long) - beat / 2.0).max(from);
+        let late = (how.out - first).rem_euclid(beat * 4.0);
+        let back = (late / beat).floor() * beat;
+        let mut into = if how.echo > 0.0 { into } else { into - back * how.speed };
+        if into < next.at {
+            into += beat * 4.0 * how.speed;
+        }
+        Blend { out: first + late - back, into, long, turn: how.turn.min(long), ..how }
     }
 }
 
@@ -931,16 +947,19 @@ mod tests {
     }
 
     #[test]
-    fn from_the_middle_the_next_comes_in_within_a_bar_and_on_the_beat() {
+    fn from_the_middle_the_next_comes_in_when_it_should_and_on_the_beat() {
         let path = format!("{}/TESTDATA/beat-120.webm", env!("CARGO_MANIFEST_DIR"));
         let f = TrackFile::finished(path.as_ref(), crate::formats::Container::WebM, 90_008);
         let p = part(&f, &Arc::default()).unwrap().unwrap();
         for from in [25.0, 40.3, 61.7] {
-            let how = p.over_to(from, &p);
-            assert!((from..from + 2.1).contains(&how.out), "{from}: {how:?}");
-            assert!(how.long <= QUICK && (how.speed - 1.0).abs() < 0.01, "{how:?}");
-            // Two a second in both, so they meet when the places are whole beats apart.
-            assert!(off(how.out - how.into, 0.5, 0.0) < 0.02, "{how:?}");
+            for wait in [0.0, 2.2, 3.1] {
+                let how = p.over_to(from, from + wait, &p);
+                assert!(how.long <= SWITCH && (how.speed - 1.0).abs() < 0.01, "{how:?}");
+                let best = (from + wait).max(from + how.long / 2.0);
+                assert!(how.out >= from && (how.out + how.long / 2.0 - best).abs() < 0.51, "{from} {wait}: {how:?}");
+                // Two a second in both, so they meet when the places are whole beats apart.
+                assert!(off(how.out - how.into, 0.5, 0.0) < 0.02, "{how:?}");
+            }
         }
     }
 

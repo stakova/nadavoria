@@ -279,6 +279,8 @@ fn cards(r: &Recap) -> Vec<Card> {
     out
 }
 
+/// So many seconds ahead the music is told of the next card, to change with it.
+const FORETOLD: f32 = 3.0;
 const NO_MUSIC: &str = "There is no music this time: none of these songs could be loaded.";
 
 /// The song that is heard at each card: one of those it is about, or else the one before goes on. A card that is not
@@ -342,6 +344,8 @@ pub(super) struct Shown {
     waits: Timer,
     /// Rises when what is on its way is not wanted any more.
     visit: Arc<AtomicU64>,
+    /// The music knows when the next card comes.
+    foretold: bool,
     small: HashMap<(SharedString, u32), Option<Image>>,
     /// The month that is offered.
     offered: Option<Month>,
@@ -656,7 +660,8 @@ impl Ui {
     /// Another card shows.
     fn turned(&self, i: usize) {
         self.direct(Say::Turn(i));
-        self.app.player.turn_score(i);
+        self.app.player.turn_score(i, Duration::ZERO);
+        self.recaps.borrow_mut().foretold = false;
     }
 
     /// Plays the month's songs behind the recap, or what was played before it.
@@ -738,7 +743,11 @@ impl Ui {
         w.set_record(Image::from_rgb8(f.pixels));
         if w.get_at() as usize == f.card {
             w.set_run(f.way);
-            if f.way >= 1.0 && f.card + 1 < self.recaps.borrow().cards.len() {
+            let more = f.card + 1 < self.recaps.borrow().cards.len();
+            if more && f.left < FORETOLD && !std::mem::replace(&mut self.recaps.borrow_mut().foretold, true) {
+                self.app.player.turn_score(f.card + 1, Duration::from_secs_f32(f.left.max(0.0)));
+            }
+            if f.way >= 1.0 && more {
                 w.set_run(0.0);
                 w.set_at(f.card as i32 + 1);
                 self.turned(f.card + 1);
@@ -758,7 +767,7 @@ impl Ui {
             s.visit.fetch_add(1, Relaxed);
             // Its thread ends, and the last picture fades with the window over it.
             (s.stage, s.past) = (None, None);
-            (s.recap, s.cards, s.away) = Default::default();
+            (s.recap, s.cards, s.away, s.foretold) = Default::default();
         }
         self.window.invoke_take_keys();
         Timer::single_shot(GONE, || {

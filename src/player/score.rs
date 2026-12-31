@@ -32,13 +32,16 @@ const REST: Duration = Duration::from_millis(200);
 const LEAD: f64 = 0.8;
 /// A song is left so long before the part of it that was heard is over.
 const LEFT: f64 = 16.0;
+/// A song that is not ready so soon after its card came waits for the next card.
+const LATE: Duration = Duration::from_secs(3);
 /// The songs of so many cards are made ready.
 const AHEAD: usize = 4;
 
 pub(super) enum Msg {
     /// The song of each card.
     Plan(Vec<Track>),
-    Turn(usize),
+    /// This card shows from then on.
+    Turn(usize, Instant),
     /// Nobody sees the recap.
     Hidden(bool),
     /// Silent, or not, or the other way round, by a key or the system.
@@ -120,6 +123,8 @@ struct Work {
     shows: Arc<Mutex<Option<(Track, bool)>>>,
     plan: Vec<Track>,
     card: usize,
+    /// When that card comes or came, until its song is heard.
+    turns: Option<Instant>,
     /// By the song's id; `None` for one that cannot be played.
     pieces: HashMap<String, Option<Arc<Piece>>>,
     loading: Option<Off>,
@@ -164,6 +169,7 @@ impl Player {
                 shows,
                 plan,
                 card,
+                turns: None,
                 pieces: HashMap::new(),
                 loading: None,
                 now: None,
@@ -190,8 +196,9 @@ impl Player {
         self.score(Msg::Plan(plan));
     }
 
-    pub fn turn_score(&self, card: usize) {
-        self.score(Msg::Turn(card));
+    /// Another card shows, or will after `wait`.
+    pub fn turn_score(&self, card: usize, wait: Duration) {
+        self.score(Msg::Turn(card, Instant::now() + wait));
     }
 
     pub fn hide_score(&self, on: bool) {
@@ -321,7 +328,12 @@ impl Work {
     fn hear(&mut self, what: Msg) {
         match what {
             Msg::Plan(plan) => (self.plan, self.gave_up) = (plan, false),
-            Msg::Turn(card) => self.card = card,
+            // Of a card that was foretold nothing is new when it comes.
+            Msg::Turn(card, when) => {
+                if card != self.card {
+                    (self.card, self.turns) = (card, Some(when));
+                }
+            }
             Msg::Hidden(on) => self.hidden = on,
             Msg::Quiet(on) => self.quiet = on.unwrap_or(!self.quiet),
             Msg::End => self.ends = true,
@@ -395,6 +407,14 @@ impl Work {
             });
         }
 
+        let still = self
+            .now
+            .as_ref()
+            .is_some_and(|n| n.told.1.elapsed().as_secs_f64() + n.told.0 < n.place.base() + n.place.hold);
+        if self.next.is_some() || still {
+            // While one comes in, a card that came meanwhile is not late.
+            self.turns = self.turns.map(|t| t.max(Instant::now()));
+        }
         if let Some((n, by)) = &self.next {
             // The engine could not open it, and went on.
             if self.playing && *by < Instant::now() {
@@ -427,13 +447,17 @@ impl Work {
             return;
         }
         let other = |p: &Arc<Piece>| p.track.video_id != now.piece.track.video_id;
-        let to = wanted.and_then(|t| self.ready(t)).filter(other).or_else(|| {
+        // It changes with the card, and not while one shows.
+        let turns = self.turns.filter(|t| t.elapsed() < LATE);
+        let to = wanted.filter(|_| turns.is_some()).and_then(|t| self.ready(t)).filter(other).or_else(|| {
             let over = now.place.at(t).0 > now.piece.part.until() - LEFT;
             let mut others = self.plan[from..].iter().chain(&self.plan[..from]).filter_map(|t| self.ready(t));
             others.find(other).filter(|_| over)
         });
         if let Some(to) = to {
-            self.go_over(to, t);
+            let wait = turns.map_or(0.0, |w| w.saturating_duration_since(Instant::now()).as_secs_f64());
+            self.turns = None;
+            self.go_over(to, t, wait);
         }
     }
 
@@ -451,10 +475,10 @@ impl Work {
         self.next = Some((Now { number: self.numbers, piece, place, told: (place.into, now) }, now));
     }
 
-    /// From the song that is heard since `t` seconds into `to`, within a bar.
-    fn go_over(&mut self, to: Arc<Piece>, t: f64) {
+    /// From the song that is heard since `t` seconds into `to`, half of it after `wait` seconds.
+    fn go_over(&mut self, to: Arc<Piece>, t: f64, wait: f64) {
         let Some(now) = &self.now else { return };
-        let how = now.piece.part.over_to(now.place.at(t + LEAD).0, &to.part);
+        let how = now.piece.part.over_to(now.place.at(t + LEAD).0, now.place.at(t + wait).0, &to.part);
         let out = now.place.when(how.out);
         // Both are heard at the speed that the first one has by then.
         let speed = now.place.at(out + how.long / 2.0).1;
@@ -510,10 +534,12 @@ mod tests {
         wait_for("the music", || *heard.lock().unwrap() == "a" && r.p.behind().is_some_and(|b| b.1));
         assert!(!r.p.snapshot().playing);
         // The same song goes on, and another one comes in soon.
-        r.p.turn_score(1);
+        r.p.turn_score(1, Duration::ZERO);
         std::thread::sleep(Duration::from_millis(1500));
         assert_eq!(*heard.lock().unwrap(), "a");
-        r.p.turn_score(2);
+        r.p.turn_score(2, Duration::from_secs(3));
+        std::thread::sleep(Duration::from_millis(1000));
+        assert_eq!(*heard.lock().unwrap(), "a", "not before the card comes");
         wait_for("the music", || *heard.lock().unwrap() == "ab");
         // The pause key means this music.
         r.p.pause();
