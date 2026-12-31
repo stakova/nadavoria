@@ -7,7 +7,7 @@
 
 **A small, native music player for Windows and Android, for YouTube Music and your Spotify library.**
 
-One 15 MB program with no background service and no open port.
+One 20 MB program with no background service and no open port.
 
 <a href="https://github.com/stakova/nadavoria/releases/latest/download/nadavoria-setup.exe"><img src="docs/buttons/installer.svg" alt="Download the installer for Windows" width="280"></a>
 &nbsp;
@@ -57,9 +57,9 @@ One 15 MB program with no background service and no open port.
   with the Nadavoria logo and a "Get Nadavoria" button that leads here. The short status under your name is the song, or
   Nadavoria if you prefer.
 - **Updates itself** when you say so: it tells you when a new version is out, and one click puts it in place.
-- **Your month as a record**: when a month ends, its Afterglow shows your top genre, artist, album and song, how long you
-  listened, and what you may not have noticed. Every turn of the record is a day and every light a song you played. Save
-  it as a picture to share. It is made on your device, from plays that never leave it.
+- **Your month in lights**: when a month ends, its Afterglow shows your top genre, artist, album and song, how long you
+  listened, and what you may not have noticed. Every song you played is a light, and they fly from one picture to the
+  next. Save the month as a picture to share. It is made on your device, from plays that never leave it.
 - **A window in the colour of the cover** that plays, and theme files to change everything about the look.
 - **Equalizer** — Under **Settings → Playback**, turn on the equalizer, then pick one of 18 presets by its curve or drag the six
   points from bass to treble. Every theme draws them in its own style. **Flat** brings back the original sound, and so

@@ -16,7 +16,7 @@ def cargo(*args):
 tree = "".join(cargo("tree", "-p", p, "-e", "normal", "--target", t, "--prefix", "none", "-f", "{p}") for p, t in BUILDS)
 used = {tuple(line.split()[:2]) for line in tree.splitlines() if line}
 packages = [p for p in json.loads(cargo("metadata", "--format-version", "1"))["packages"]
-            if (p["name"], "v" + p["version"]) in used and p["name"] not in dict(BUILDS)]
+            if (p["name"], "v" + p["version"]) in used and p["name"] not in (*dict(BUILDS), "lights")]
 assert packages, "cargo tree and cargo metadata do not agree"
 
 texts, without = collections.defaultdict(list), []
@@ -39,5 +39,7 @@ if without:
     out += ["", "These packages bring no licence text of their own; the licence named above applies: " + ", ".join(without)]
 for text, names in texts.items():
     out += ["", "=" * 80, ", ".join(dict.fromkeys(names)), "=" * 80, "", text]
+font = pathlib.Path("assets/sofia/OFL.txt").read_text("utf-8").strip()
+out += ["", "=" * 80, "The fonts Sofia Sans and Sofia Sans Extra Condensed, with fewer letters than the originals", "=" * 80, "", font]
 pathlib.Path("THIRD-PARTY-NOTICES.txt").write_text("\n".join(out) + "\n", "utf-8", newline="\n")
 print(f"{len(packages)} libraries, {len(texts)} texts, without a text: {without}")

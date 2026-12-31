@@ -44,9 +44,9 @@ jobs:
       matrix:
         include:
           - name: clippy
-            run: cargo fmt --check && cargo clippy --locked --all-targets $FAST -- -D warnings
+            run: cargo fmt --check -p nadavoria -p lights && cargo clippy --locked -p nadavoria -p lights --all-targets $FAST -- -D warnings
           - name: test
-            run: cargo test --locked $FAST
+            run: cargo test --locked -p nadavoria -p lights $FAST
           # The phone's interface, in a window of the desktop.
           - name: phone-clippy
             run: cargo clippy --locked --all-targets --features phone $FAST -- -D warnings

@@ -37,3 +37,9 @@ pub fn forget(site: Site, data: &Path) -> bool {
     let _ = fs::remove_dir_all(&folder);
     !folder.exists()
 }
+
+/// Waits until it is time for the next picture, at least `least` after `last`.
+pub fn beat(last: std::time::Instant, least: std::time::Duration) {
+    let one = std::time::Duration::from_micros(16_666);
+    std::thread::sleep((last + least.max(one)).saturating_duration_since(std::time::Instant::now()));
+}

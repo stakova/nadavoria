@@ -9,7 +9,7 @@ export component AppWindow inherits Window {
     title: "Nadavoria";
     preferred-width: 393px;
     preferred-height: 852px;
-    background: @linear-gradient(160deg, Theme.background, Theme.background-end);
+    background: Recap.covers ? #000000 : @linear-gradient(160deg, Theme.background, Theme.background-end);
     default-font-family: Theme.font;
     default-font-size: Theme.text-size;
 

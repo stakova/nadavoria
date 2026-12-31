@@ -24,6 +24,7 @@ tiny-skia = { version = "0.12", default-features = false, features = ["std", "si
 # As Slint has them: the words in the picture of a recap.
 parley = "0.12"
 skrifa = "0.44"
+lights = { path = "lights" }
 svgtypes = "0.16"
 flate2 = "1"
 # A room of "Listen with friends"; TLS is ureq's.
@@ -56,7 +57,7 @@ jni = "0.22"
 libc = "0.2"
 
 [workspace]
-members = ["android/app"]
+members = ["android/app", "lights"]
 default-members = ["."]
 exclude = ["android/slint-backend", "pipe"]
 
@@ -70,16 +71,22 @@ winresource = "0.1"
 [dev-dependencies]
 tiny_http = "0.12"
 tempfile = "3"
+# Without LTO: with it, the last step goes by the "s" of this crate and makes no vector instructions for any of them, so
+# that all that draws takes up to four times as long. The exe is 2 MB larger for it.
 [profile.release]
 opt-level = "s"
-lto = "fat"
+lto = "off"
 codegen-units = 1
 panic = "abort"
 strip = true
 [profile.dev.package."*"]
 opt-level = 2
+[profile.dev.package.lights]
+opt-level = 2
 # Draws every frame, so speed counts there for more than size.
 [profile.release.package.i-slint-renderer-software]
+opt-level = 3
+[profile.release.package.lights]
 opt-level = 3
 [profile.release.package.tiny-skia]
 opt-level = 3

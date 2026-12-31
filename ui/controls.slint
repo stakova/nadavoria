@@ -185,6 +185,7 @@ export component Mark inherits VerticalLayout {
 export component Ring inherits Rectangle {
     in property <bool> on;
     in property <length> radius;
+    in property <color> ink: Theme.text;
     Rectangle {
         x: -3px;
         y: -3px;
@@ -192,7 +193,7 @@ export component Ring inherits Rectangle {
         height: root.height + 6px;
         border-radius: root.radius + 3px;
         border-width: 2px;
-        border-color: Theme.text;
+        border-color: root.ink;
         opacity: root.on ? 1 : 0;
         animate opacity { duration: Theme.quick; }
     }

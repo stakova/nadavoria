@@ -3097,6 +3097,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lights"
+version = "0.1.0"
+
+[[package]]
 name = "lindera"
 version = "7.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3402,6 +3406,7 @@ dependencies = [
  "image",
  "jni",
  "libc",
+ "lights",
  "lindera",
  "parley",
  "raw-window-handle",

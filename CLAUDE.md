@@ -35,7 +35,10 @@ src/plays.rs              the plays on this device, for the monthly recap: one s
                           a thread of its own; src/recap.rs sums a month up (its name, Afterglow, is `recap::NAME`)
 src/genres.rs             an artist's genre, from Apple's music search; none rather than a wrong one
 src/ui/recaps.rs          the recap in the window: its words, colours, notice and saving; ui/recap.slint shows it, for both;
-                          ui/glow.rs paints the record of a month, ui/poster.rs the picture to share
+                          ui/stage.rs lays each card out and has it painted on a thread, ui/letters.rs its words,
+                          ui/glow.rs the small record of a month, ui/poster.rs the picture to share
+lights/                   the painter of the recap's moving pictures, a crate of its own so that it is compiled for speed;
+                          assets/sofia/ holds the recap's fonts (OFL)
 src/discord.rs            what plays, on the user's Discord profile, through Discord's named pipe; off by default
 src/browser.rs            the WebView2 window that the sign-ins share
 src/spotify.rs            Spotify: signing in keeps the sp_dc cookie sealed (DPAPI) in spotify/session.dpapi;

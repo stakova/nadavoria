@@ -144,7 +144,7 @@ export component AppWindow inherits Window {
     preferred-height: 720px;
     min-width: 720px;
     min-height: 480px;
-    background: mist.covers || Theme.pixel || Theme.drawn ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
+    background: Recap.covers ? #000000 : mist.covers || Theme.pixel || Theme.drawn ? Theme.background : @linear-gradient(160deg, Theme.background, Theme.background-end);
     default-font-family: Theme.font;
     default-font-size: Theme.text-size;
 
@@ -212,8 +212,9 @@ export component AppWindow inherits Window {
             if (e.text == "r" || e.text == "R") { Backend.repeat(); return accept; }
             reject
         }
-        mist := Mist { width: 100%; height: 100%; }
+        mist := Mist { width: 100%; height: 100%; visible: !Recap.covers; }
         backdrop := Rectangle {
+            visible: !Recap.covers;
             // The words keep to the left of it. As in `tools/stage.html` of `nadavoria-themes`.
             property <length> room: min((root.width - Theme.sidebar-width) * 0.45, (root.height - Theme.player-height - 28px) * 670 / 604);
             out property <length> column: Theme.drawn && !Theme.light && self.room >= 380px ? self.room : 0px;
@@ -242,18 +243,19 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        if Theme.pixel: Scene { width: 100%; height: 100%; beat: Math.floor(Now.position); }
+        if Theme.pixel && !Recap.covers: Scene { width: 100%; height: 100%; beat: Math.floor(Now.position); }
         // The title bar has the colour of the upper left corner, all along.
         Rectangle {
             x: 0;
             y: 0;
             width: root.width - backdrop.column;
             height: 96px;
-            visible: !Theme.pixel;
+            visible: !Theme.pixel && !Recap.covers;
             background: @linear-gradient(180deg, Theme.background, Theme.background.with-alpha(0));
         }
-        Rail { x: 0; y: 0; width: Theme.sidebar-width; height: root.height; }
+        Rail { x: 0; y: 0; width: Theme.sidebar-width; height: root.height; visible: !Recap.covers; }
         content := Content {
+            visible: !Recap.covers;
             x: Theme.sidebar-width;
             y: 0;
             width: root.width - self.x - backdrop.column;
@@ -262,6 +264,7 @@ export component AppWindow inherits Window {
             landed: art.landed;
         }
         player := PlayBar {
+            visible: !Recap.covers;
             x: 12px;
             y: root.height - self.height - 12px;
             width: root.width - 24px;
@@ -284,7 +287,7 @@ export component AppWindow inherits Window {
             y: self.mix(self.slot-y, content.top);
             width: self.mix(player.slot-side, content.side);
             height: self.width;
-            visible: Now.any;
+            visible: Now.any && !Recap.covers;
             border-radius: min(Theme.cover-radius, self.width * (0.19 - 0.05 * self.way));
             background: Theme.raised;
             drop-shadow-blur: 40px;

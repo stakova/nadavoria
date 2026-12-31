@@ -49,6 +49,7 @@ export component Screens inherits Rectangle {
     public function focus-search() { pages.focus-search(); }
 
     Frame {
+        visible: !Recap.covers;
         head: 0px;
         foot: root.floor;
         typing: root.keyboard > 0px;

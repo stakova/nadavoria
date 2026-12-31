@@ -10,6 +10,7 @@ mod outside;
 
 mod glow;
 pub mod images;
+mod letters;
 mod marks;
 mod mine;
 pub mod offline;
@@ -21,6 +22,7 @@ pub mod scene;
 #[cfg(windows)]
 pub mod shell;
 mod sleep;
+mod stage;
 mod theirs;
 mod videos;
 pub mod views;
@@ -1226,7 +1228,7 @@ impl Ui {
         let mut d = self.dress.borrow_mut();
         // Until a new cover is there the colour of the last one stays.
         d.tone = self.images.borrow().tone(&url).unwrap_or(d.tone);
-        let to = self.recaps.borrow().tone.or(d.tone).map_or_else(|| d.own.clone(), |t| tone::tinted(&d.own, t));
+        let to = d.tone.map_or_else(|| d.own.clone(), |t| tone::tinted(&d.own, t));
         if to == d.to && !at_once {
             return;
         }

@@ -315,35 +315,20 @@ export global Together {
 }
 
 // `share` is how much of a line under it is full; none without it.
-export struct RecapLine { name: string, about: string, thumb: string, round: bool, share: float }
-export struct RecapCard {
-    before: string,
-    // What it is about, and the longest word of that.
-    big: string,
-    long: string,
-    after: string,
-    lines: [RecapLine],
-    // `about` of the lines says what they are, and not how much.
-    labels: bool,
-    // The cover of an album, which the record comes out of.
-    sleeve: string,
-    // The record's label is the plain one.
-    sun: bool,
-    // Where the record stands: 0 it rises, 1 it is beside the words, 2 it is whole at the end; and how far it sank.
-    place: int,
-    sunk: float,
-}
-
 // The recap of a month.
 export global Recap {
     // What it is called.
     in property <string> name;
     in property <bool> open;
-    in property <[RecapCard]> cards;
+    // What each card says, to be read out: the words are part of the picture.
+    in property <[string]> cards;
     in-out property <int> at;
-    in property <image> record;
-    // It is on its way to being whole, day by day.
-    in property <bool> grows;
+    // How far through the card it is, 0 to 1.
+    in-out property <float> run;
+    // The picture of this moment, which `src/ui/stage.rs` paints.
+    in-out property <image> record;
+    // It hides all that is beneath, which is then not drawn at all.
+    in-out property <bool> covers;
     in property <bool> saving;
     // Where the picture is, or why there is none.
     in property <string> note;
@@ -356,8 +341,11 @@ export global Recap {
     in property <string> settings-note;
     // Another card shows.
     callback turned(int);
-    // How large the record is.
-    callback sized(length);
+    // The width and height of the picture, and what the system covers of it above and below.
+    callback sized(length, length, length, length);
+    callback hold(bool);
+    // The window has let go of the last picture.
+    callback taken();
     callback close();
     callback save();
     callback look();

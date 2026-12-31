@@ -1,25 +1,28 @@
 //! The recap of a month in the window: what its cards say, the record that goes with each, and where it is found.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
-use slint::{ComponentHandle, Global, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use lights::Shape;
+use slint::{ComponentHandle, Global, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use super::{
     App, Ui,
-    glow::{self, LABEL, Paint, Picture, Shine},
-    images, later, poster, spawn,
+    glow::{self, Paint, Picture},
+    images::Pixels,
+    later, poster, spawn,
+    stage::{Frame, Say, Stage, View},
     views::Loaded,
 };
 use crate::{
-    Backend, RecapCard, RecapLine,
+    Backend,
     genres::AT_ONCE,
     model::{Card as Link, CardKind, Item, Shelf},
     os,
@@ -30,10 +33,10 @@ use crate::{
 
 /// How the pages call a month; its key follows.
 pub(super) const LINK: &str = "recap:";
-/// The record is painted no larger, and shown larger where it has to be.
-const MOST: u32 = 1100;
-/// A day of the record as it grows on the first card.
-const DAY: Duration = Duration::from_millis(42);
+/// While the window is minimized it is looked at again so often.
+const AGAIN: Duration = Duration::from_millis(300);
+/// With so many plays each has a spoke around the cover, and one that can be counted.
+const SPOKES: std::ops::RangeInclusive<usize> = 36..=110;
 /// The window has faded out what it showed.
 const GONE: Duration = Duration::from_millis(900);
 /// Small pictures of months that stay.
@@ -41,28 +44,46 @@ const SMALL: usize = 40;
 /// The first page comes first, and what is new in the app.
 const SOON: Duration = Duration::from_secs(6);
 
+/// What a card shows, with what of the month that needs.
 #[derive(Default, Debug, PartialEq)]
-struct Line {
-    name: String,
-    about: String,
-    thumb: String,
-    round: bool,
-    share: f32,
+pub(super) enum Kind {
+    /// The month as a sun.
+    #[default]
+    Intro,
+    /// The number of its hours.
+    Time(String),
+    /// The share of each genre.
+    Genres(Vec<f32>),
+    Artist,
+    Album,
+    /// The song's place among the tracks, and its plays.
+    Song(u32, usize),
+    /// So often in one day.
+    Again(usize),
+    /// The days of one song.
+    Days(u32),
+    Night,
+    Month,
 }
 
-/// What a card says, and which lights go with it.
+impl Kind {
+    /// What has a cover of the same size.
+    pub fn like(&self) -> Shape {
+        if *self == Kind::Artist { Shape::Artist } else { Shape::Album }
+    }
+}
+
+/// What a card says.
 #[derive(Default, Debug, PartialEq)]
-struct Card {
-    before: String,
-    big: String,
-    after: String,
-    lines: Vec<Line>,
-    labels: bool,
-    /// The song whose cover is its picture, and whether that is a sleeve, not the label.
-    cover: Option<usize>,
-    sleeve: bool,
-    own: Option<HashSet<usize>>,
-    night: bool,
+pub(super) struct Card {
+    pub kind: Kind,
+    pub before: String,
+    pub big: String,
+    pub after: String,
+    /// What stands on the left of a line, and on its right.
+    pub lines: Vec<(String, String)>,
+    /// The song whose cover it shows.
+    pub cover: Option<usize>,
 }
 
 /// "51 h 12 min".
@@ -96,131 +117,127 @@ pub(super) fn percent(share: f32) -> String {
     }
 }
 
-fn label(what: &str, value: impl Into<String>) -> Line {
-    Line { name: value.into(), about: what.into(), ..Line::default() }
+fn line(what: &str, value: impl Into<String>) -> (String, String) {
+    (what.into(), value.into())
 }
 
 fn cards(r: &Recap) -> Vec<Card> {
     let month = r.month.name();
-    let thumb = |t: &Top| r.songs[t.cover].thumb.clone();
-    let after_first = |all: &[Top]| all.iter().skip(1).take(NAMED - 1).cloned().collect::<Vec<_>>();
-    let own = |t: &Top| Some(t.own.clone());
+    let others = |all: &[Top], value: fn(&Top) -> String| {
+        all.iter().skip(1).take(NAMED - 2).map(|t| line(short(&t.name), value(t))).collect::<Vec<_>>()
+    };
+    let place = |t: &Top| r.tracks.iter().position(|o| o.own == t.own).unwrap_or_default() as u32;
 
-    let mut begins = String::from("Each turn is a day, from midnight to midnight, and each light a song.");
+    let mut begins = String::from("Every song you played is a light.");
     if let Some(day) = r.since {
         begins += &format!(" It begins on {}, when Nadavoria began to remember.", r.month.day(day));
     }
     if r.today.is_some() {
         begins += &format!(" {month} is not over, so there is more to come.");
     }
-    let mut out = vec![Card { big: format!("Your {month} {NAME}"), after: begins, ..Card::default() }];
+    let mut out = vec![Card { before: format!("Your {month}"), big: NAME.into(), after: begins, ..Card::default() }];
 
     let (h, m) = (r.seconds / 3600, r.seconds / 60 % 60);
-    let big = if h > 0 { many(h as usize, "hour") } else { many(m.max(1) as usize, "minute") };
-    let and = if h > 0 && m > 0 { format!("and {}. ", many(m as usize, "minute")) } else { String::new() };
-    let days = format!("on {} of {} days", r.days, r.last_day());
+    let (number, what) = if h > 0 { (h, "hour") } else { (m.max(1), "minute") };
+    let and = if h > 0 && m > 0 { format!("And {}. ", many(m as usize, "minute")) } else { String::new() };
+    let days = if r.days as u32 == r.last_day() {
+        format!("music on all {} days", r.days)
+    } else {
+        format!("music on {} of {} days", r.days, r.last_day())
+    };
     let hour = |h: u32| format!("{:02}:00", h % 24);
     let mut lines = vec![
-        label("Longest day", format!("{}, {}", r.month.day(r.best_day.0), spent(r.best_day.1))),
-        label("Your hours", format!("{} to {}", hour(r.best_hour), hour(r.best_hour + 3))),
+        line(&format!("Longest day, {}", r.month.day(r.best_day.0)), spent(r.best_day.1)),
+        line("Your hours", format!("{} to {}", hour(r.best_hour), hour(r.best_hour + 3))),
     ];
     if let Some(before) = r.before.filter(|b| *b > 0) {
+        let last = r.month.previous().name();
         let (more, less) = (r.seconds.saturating_sub(before), before.saturating_sub(r.seconds));
-        let how = match (more / 60, less / 60) {
-            (0, 0) => "As long as",
-            (0, _) => &format!("{} less than", spent(less)),
-            _ => &format!("{} more than", spent(more)),
-        };
-        lines.push(label("Change", format!("{how} {}", r.month.previous().name())));
+        lines.push(match (more / 60, less / 60) {
+            (0, 0) => line(&format!("Against {last}"), "the same"),
+            (0, _) => line(&format!("Less than {last}"), spent(less)),
+            _ => line(&format!("More than {last}"), spent(more)),
+        });
     }
     out.push(Card {
+        kind: Kind::Time(number.to_string()),
         before: "You listened for".into(),
-        big,
-        after: format!("{and}{} of {}, {days}.", many(r.lights.len(), "play"), many(r.song_count, "song")),
+        big: many(number as usize, what),
+        after: format!("{and}{} of {}, and {days}.", many(r.lights.len(), "play"), many(r.song_count, "song")),
         lines,
-        labels: true,
         ..Card::default()
     });
 
-    if let Some((name, share, own)) = r.genres.first() {
-        let most = share.max(0.01);
-        let others = r.genres.iter().skip(1).take(NAMED - 1);
-        let line = |(n, s, _): &(String, f32, _)| Line {
-            name: n.clone(),
-            about: percent(*s),
-            share: s / most,
-            ..Line::default()
-        };
+    if let Some((name, ..)) = r.genres.first() {
+        let named = || r.genres.iter().take(NAMED);
         let unknown = if r.unknown >= 0.01 {
-            format!(" For {} nobody could tell the genre.", percent(r.unknown))
+            format!("For {} of the time nobody could tell the genre.", percent(r.unknown))
         } else {
             String::new()
         };
         out.push(Card {
+            kind: Kind::Genres(named().map(|g| g.1).collect()),
             before: "Your month sounded like".into(),
             big: name.clone(),
-            after: format!("{} of your time.{unknown}", percent(*share)),
-            lines: others.map(line).collect(),
-            own: Some(own.clone()),
+            after: unknown,
+            lines: named().map(|g| line(&g.0, percent(g.1))).collect(),
             ..Card::default()
         });
     }
     if let Some(t) = r.artists.first() {
-        let line =
-            |t: Top| Line { thumb: thumb(&t), about: spent(t.seconds), name: t.name, round: true, ..Line::default() };
         out.push(Card {
+            kind: Kind::Artist,
             before: "Nobody was with you longer than".into(),
             big: t.name.clone(),
-            after: format!("{}, {} of {}.", spent(t.seconds), many(t.plays, "play"), many(t.songs, "song")),
-            lines: after_first(&r.artists).into_iter().map(line).collect(),
+            after: format!(
+                "{} together, over {} of {}.",
+                spent(t.seconds),
+                many(t.plays, "play"),
+                many(t.songs, "song")
+            ),
+            lines: others(&r.artists, |t| spent(t.seconds)),
             cover: Some(t.cover),
-            own: own(t),
-            ..Card::default()
         });
     }
     if let Some(t) = r.albums.first() {
         out.push(Card {
+            kind: Kind::Album,
             before: "The album you lived in".into(),
             big: short(&t.name).into(),
-            after: format!("By {}. {}, {} of it.", t.artist, spent(t.seconds), many(t.songs, "song")),
+            after: format!("{} with {}, and {} of it.", spent(t.seconds), t.artist, many(t.songs, "song")),
             cover: Some(t.cover),
-            sleeve: true,
-            own: own(t),
             ..Card::default()
         });
     }
     if let Some(t) = r.tracks.first() {
-        let line = |t: Top| Line {
-            thumb: thumb(&t),
-            about: many(t.plays, "play"),
-            name: short(&t.name).into(),
-            ..Line::default()
-        };
+        let spokes = if SPOKES.contains(&t.plays) { ", one spoke for each" } else { "" };
         out.push(Card {
+            kind: Kind::Song(0, t.plays),
             before: if t.plays > 2 { "You kept going back to" } else { "The song of the month" }.into(),
             big: short(&t.name).into(),
-            after: format!("By {}. {}, {}.", t.artist, many(t.plays, "play"), spent(t.seconds)),
-            lines: after_first(&r.tracks).into_iter().map(line).collect(),
+            after: format!("By {}. {}{spokes}.", t.artist, many(t.plays, "play")),
+            lines: others(&r.tracks, |t| many(t.plays, "play")),
             cover: Some(t.cover),
-            own: own(t),
-            ..Card::default()
         });
     }
     for m in &r.moments {
-        let of = |t: &Top| Card { big: short(&t.name).into(), cover: Some(t.cover), own: own(t), ..Card::default() };
+        let of = |t: &Top| Card { big: short(&t.name).into(), cover: Some(t.cover), ..Card::default() };
         out.push(match m {
             Moment::Repeat { song, day, times } => Card {
+                kind: Kind::Again(*times),
                 before: format!("{}, on repeat", r.month.day(*day)),
                 after: format!("By {}. {times} times in one day.", song.artist),
                 ..of(song)
             },
             Moment::Night { artist, seconds } => Card {
+                kind: Kind::Night,
                 before: "After midnight you turned to".into(),
-                after: format!("{} between midnight and five.", spent(*seconds)),
-                night: true,
+                after: format!("{}, all between midnight and five.", spent(*seconds)),
+                cover: None,
                 ..of(artist)
             },
             Moment::Found { artist, day } => Card {
+                kind: Kind::Artist,
                 before: "Somebody new".into(),
                 after: format!(
                     "You first played {} here on {}. Since then, {}.",
@@ -231,6 +248,7 @@ fn cards(r: &Recap) -> Vec<Card> {
                 ..of(artist)
             },
             Moment::Dropped { song, last } => Card {
+                kind: Kind::Days(place(song)),
                 before: "Loved, then let go".into(),
                 after: format!(
                     "By {}. {}, and none after {}.",
@@ -238,63 +256,35 @@ fn cards(r: &Recap) -> Vec<Card> {
                     many(song.plays, "play"),
                     r.month.day(*last)
                 ),
+                cover: None,
                 ..of(song)
             },
         });
     }
-
-    out.push(Card {
-        big: if r.today.is_some() { format!("Your {month} so far") } else { format!("That was {month}") },
-        lines: facts(r).into_iter().map(|(what, value)| label(what, value)).collect(),
-        labels: true,
-        ..Card::default()
-    });
+    out.push(whole(r, if r.today.is_some() { format!("Your {month} so far") } else { format!("That was {month}") }));
     out
 }
 
-/// The month in a few words, for the last card and the picture.
-pub(super) fn facts(r: &Recap) -> Vec<(&'static str, String)> {
-    let mut out = vec![("Time", spent(r.seconds))];
+/// The whole month in a few words.
+pub(super) fn whole(r: &Recap, big: String) -> Card {
+    Card { kind: Kind::Month, big, lines: facts(r), ..Card::default() }
+}
+
+fn facts(r: &Recap) -> Vec<(String, String)> {
+    let mut out = vec![line("Time", spent(r.seconds))];
     let top = |all: &[Top]| all.first().map(|t| short(&t.name).to_string());
-    out.extend(r.genres.first().map(|g| ("Genre", g.0.clone())));
-    out.extend(top(&r.artists).map(|n| ("Artist", n)));
-    out.extend(top(&r.albums).map(|n| ("Album", n)));
-    out.extend(top(&r.tracks).map(|n| ("Song", n)));
+    out.extend(r.genres.first().map(|g| line("Genre", g.0.clone())));
+    out.extend(top(&r.artists).map(|n| line("Artist", n)));
+    out.extend(top(&r.albums).map(|n| line("Album", n)));
+    out.extend(top(&r.tracks).map(|n| line("Song", n)));
     out
 }
 
 impl Card {
-    fn shown(&self, r: &Recap, i: usize, count: usize) -> RecapCard {
-        let lines = self.lines.iter().map(|l| RecapLine {
-            name: l.name.as_str().into(),
-            about: l.about.as_str().into(),
-            thumb: l.thumb.as_str().into(),
-            round: l.round,
-            share: l.share,
-        });
-        let long = self.big.split_whitespace().max_by_key(|w| w.chars().count()).unwrap_or_default();
-        let sleeve = self.cover.filter(|_| self.sleeve).map(|c| &*r.songs[c].thumb).unwrap_or_default();
-        RecapCard {
-            before: self.before.as_str().into(),
-            big: self.big.as_str().into(),
-            long: long.into(),
-            after: self.after.as_str().into(),
-            lines: ModelRc::new(VecModel::from_iter(lines)),
-            labels: self.labels,
-            sleeve: sleeve.into(),
-            sun: self.label().is_none(),
-            place: if i == 0 { 0 } else { 1 + i32::from(i + 1 == count) },
-            sunk: if i + 1 == count { 0.0 } else { i.saturating_sub(1) as f32 / (count.max(5) - 3) as f32 },
-        }
-    }
-
-    fn label(&self) -> Option<usize> {
-        self.cover.filter(|_| !self.sleeve)
-    }
-
-    /// Cards with the same lights have the same picture.
-    fn key(&self) -> String {
-        if self.own.is_none() { String::new() } else { format!("{}\n{}", self.before, self.big) }
+    /// All of it, for who has the screen read out.
+    fn said(&self) -> SharedString {
+        let lines: String = self.lines.iter().map(|(a, b)| format!(" {a}: {b}.")).collect();
+        format!("{} {}. {}{lines}", self.before, self.big, self.after).trim().into()
     }
 }
 
@@ -302,17 +292,12 @@ impl Card {
 #[derive(Default)]
 pub(super) struct Shown {
     recap: Option<Arc<Recap>>,
-    cards: Vec<Card>,
-    model: Rc<VecModel<RecapCard>>,
-    /// Of the record, in pixels.
-    side: u32,
-    paint: Option<Paint>,
-    pictures: HashMap<String, Image>,
-    asked: HashSet<String>,
-    /// The record was seen growing.
-    grown: bool,
-    /// The colour that the window takes meanwhile.
-    pub tone: Option<Tone>,
+    cards: Arc<Vec<Card>>,
+    stage: Option<Stage>,
+    /// The last picture, until the window has the next one in its place.
+    past: Option<Pixels>,
+    /// Waits until the window is there again to show it.
+    waits: Timer,
     /// Rises when what is on its way is not wanted any more.
     visit: Arc<AtomicU64>,
     small: HashMap<(SharedString, u32), Option<Image>>,
@@ -341,7 +326,7 @@ fn month_tone(r: &Recap) -> Option<Tone> {
 /// A small one, painted larger and brought down, for its rings are finer than its pixels.
 fn small(r: &Recap, side: u32, paint: &Paint) -> Picture {
     let k = if paint.blocks { 1 } else { (600 / side.max(1)).clamp(1, 8) };
-    let large = glow::record(r, side * k, paint, &Shine::default());
+    let large = glow::record(r, side * k, paint);
     if k == 1 {
         return large;
     }
@@ -366,7 +351,6 @@ impl Ui {
     pub(super) fn connect_recap(self: &Rc<Self>) {
         let w = crate::Recap::get(&self.window);
         w.set_name(NAME.into());
-        w.set_cards(ModelRc::from(self.recaps.borrow().model.clone()));
         macro_rules! on {
             ($set:ident, |$ui:ident $(, $arg:ident)*| $body:expr) => {
                 let me = Rc::downgrade(self);
@@ -378,11 +362,9 @@ impl Ui {
             };
         }
         on!(on_turned, |ui, i| ui.turned(i as usize));
-        on!(on_sized, |ui, side| {
-            let scale = ui.window.window().scale_factor();
-            let fine = if ui.dress.borrow().own.pixel_art { 0.5 } else { scale };
-            ui.sized((side * fine).round().clamp(1.0, MOST as f32) as u32);
-        });
+        on!(on_sized, |ui, w, h, head, foot| ui.sized((w, h), (head, foot)));
+        on!(on_taken, |ui| ui.taken());
+        on!(on_hold, |ui, on| ui.direct(Say::Hold(on)));
         on!(on_close, |ui| ui.close_recap());
         on!(on_save, |ui| ui.save_recap());
         on!(on_look, |ui| {
@@ -540,19 +522,18 @@ impl Ui {
                 }
                 let w = crate::Recap::get(&ui.window);
                 w.set_at(0);
+                w.set_run(0.0);
                 w.set_note(SharedString::new());
                 w.set_record(Image::default());
+                let look = (ui.dress.borrow().own.pixel_art, super::Look::get(&ui.window).get_still());
                 {
                     let mut s = ui.recaps.borrow_mut();
-                    let s = &mut *s;
-                    (s.pictures, s.asked, s.grown) = Default::default();
+                    s.cards = Arc::new(cards(&r));
                     s.recap = Some(r.clone());
-                    s.tone = ui.tone_of(&r, None);
-                    let own = &ui.dress.borrow().own;
-                    s.paint = Some(Paint::of(&s.tone.map_or_else(|| own.clone(), |t| tone::tinted(own, t))));
+                    let shown = move |f| later(move |ui| ui.framed(visit, f));
+                    s.stage = Some(Stage::open(ui.app.clone(), r.clone(), s.cards.clone(), look, shown));
                 }
                 ui.put_cards();
-                ui.recolor(false);
                 w.set_open(true);
                 if ui.asks_genres() {
                     ui.learn_genres(r, visit);
@@ -570,144 +551,81 @@ impl Ui {
                 let Some(r) = r else { return };
                 let here = ui.recaps.borrow().visit.load(Relaxed) == visit;
                 if here && crate::Recap::get(&ui.window).get_at() < 2 {
-                    ui.recaps.borrow_mut().recap = Some(Arc::new(r));
+                    let r = Arc::new(r);
+                    {
+                        let mut s = ui.recaps.borrow_mut();
+                        (s.cards, s.recap) = (Arc::new(cards(&r)), Some(r.clone()));
+                    }
                     ui.put_cards();
+                    let cards = ui.recaps.borrow().cards.clone();
+                    ui.direct(Say::Cards(r, cards));
                 }
             },
         );
     }
 
-    /// Shows the cards of the recap. Those that are there stay, so that what shows does not come in again.
     fn put_cards(&self) {
-        let mut s = self.recaps.borrow_mut();
-        let Some(r) = s.recap.clone() else { return };
-        s.cards = cards(&r);
-        let shown: Vec<_> = s.cards.iter().enumerate().map(|(i, c)| c.shown(&r, i, s.cards.len())).collect();
-        while s.model.row_count() > shown.len() {
-            s.model.remove(s.model.row_count() - 1);
-        }
-        for (i, c) in shown.into_iter().enumerate() {
-            if i < s.model.row_count() { s.model.set_row_data(i, c) } else { s.model.push(c) }
-        }
+        let said: Vec<_> = self.recaps.borrow().cards.iter().map(Card::said).collect();
+        crate::Recap::get(&self.window).set_cards(ModelRc::new(VecModel::from(said)));
     }
 
-    /// The colour of a card's cover, or that of the month's song. Pixel art and drawn themes keep theirs.
-    fn tone_of(&self, r: &Recap, cover: Option<usize>) -> Option<Tone> {
-        let d = self.dress.borrow();
-        let fixed = d.own.pixel_art || d.scene.is_some();
-        let colourful = |t: &Tone| t.strength > 0.25;
-        cover.and_then(|s| r.songs[s].tone()).filter(colourful).or_else(|| month_tone(r)).filter(|_| !fixed)
+    fn direct(&self, what: Say) {
+        if let Some(s) = &self.recaps.borrow().stage {
+            s.say(what);
+        }
     }
 
     /// Another card shows.
-    fn turned(self: &Rc<Self>, i: usize) {
-        {
-            let mut s = self.recaps.borrow_mut();
-            let Some((r, c)) = s.recap.clone().zip(s.cards.get(i)) else { return };
-            s.tone = self.tone_of(&r, c.cover);
-        }
-        self.recolor(false);
-        self.press(i);
-        self.press(i + 1);
+    fn turned(&self, i: usize) {
+        self.direct(Say::Turn(i));
     }
 
-    /// The record has this size now.
-    fn sized(self: &Rc<Self>, side: u32) {
-        let first = {
-            let mut s = self.recaps.borrow_mut();
-            if s.side != side {
-                s.side = side;
-                (s.pictures, s.asked) = Default::default();
-            }
-            !std::mem::replace(&mut s.grown, true)
-        };
-        let w = crate::Recap::get(&self.window);
-        if first && !super::Look::get(&self.window).get_still() {
-            self.grow();
-        } else {
-            self.press(w.get_at() as usize);
+    /// The window is this large, and the system has so much of it above and below.
+    fn sized(&self, (w, h): (f32, f32), (head, foot): (f32, f32)) {
+        let scale = self.window.window().scale_factor();
+        // Two pixels of the screen are one of pixel art, and it is painted so.
+        let scale = if self.dress.borrow().own.pixel_art { scale / 2.0 } else { scale };
+        let px = |v: f32| (v * scale).round().max(1.0) as usize;
+        self.direct(Say::Room(View { w: px(w), h: px(h), scale, head, foot }));
+    }
+
+    /// The window shows the new picture. Before this it would still hold the last one, and to paint that means to
+    /// copy it first.
+    fn taken(&self) {
+        // Reading it lets go of what this end of the property had.
+        let _ = crate::Recap::get(&self.window).get_record();
+        let past = self.recaps.borrow_mut().past.take();
+        if let Some(p) = past {
+            self.direct(Say::Back(p));
         }
     }
 
-    /// Lets the record of the first card grow, day by day.
-    fn grow(self: &Rc<Self>) {
-        let s = self.recaps.borrow();
-        let (Some(r), Some(paint)) = (s.recap.clone(), s.paint.clone()) else { return };
-        let (side, now, visit) = (s.side, s.visit.load(Relaxed), s.visit.clone());
-        drop(s);
-        crate::Recap::get(&self.window).set_grows(true);
-        let work = move || {
-            for day in 0..=r.last_day() {
-                let began = Instant::now();
-                let p = glow::record(&r, side, &paint, &Shine { until: Some(day), ..Shine::default() });
-                if visit.load(Relaxed) != now {
-                    return;
-                }
-                later(move |ui| ui.grew(p, side));
-                std::thread::sleep(DAY.saturating_sub(began.elapsed()));
-            }
-        };
-        spawn(work, |ui, ()| {
-            crate::Recap::get(&ui.window).set_grows(false);
-            let at = crate::Recap::get(&ui.window).get_at() as usize;
-            ui.press(at);
-            ui.press(at + 1);
-        });
-    }
-
-    fn grew(&self, p: Picture, side: u32) {
+    /// Shows a picture of the recap, and gives the last one back to be painted anew.
+    fn framed(self: &Rc<Self>, visit: u64, f: Frame) {
         let w = crate::Recap::get(&self.window);
-        // Somebody went on already.
-        if w.get_open() && w.get_at() == 0 && self.recaps.borrow().side == side {
-            w.set_record(Image::from_rgba8_premultiplied(p));
-        }
-    }
-
-    /// Shows the record of a card, once it is painted.
-    fn press(self: &Rc<Self>, i: usize) {
-        let w = crate::Recap::get(&self.window);
-        let mut s = self.recaps.borrow_mut();
-        let s = &mut *s;
-        let (Some(r), Some(paint), Some(card)) = (s.recap.clone(), s.paint.clone(), s.cards.get(i)) else { return };
-        let (key, side) = (card.key(), s.side);
-        if let Some(p) = s.pictures.get(&key) {
-            // The first one is still growing.
-            if w.get_at() as usize == i && !(i == 0 && w.get_grows()) {
-                w.set_record(p.clone());
-            }
+        if self.recaps.borrow().visit.load(Relaxed) != visit {
             return;
         }
-        if side == 0 || !s.asked.insert(key.clone()) {
+        // Nobody sees it. Without a picture that comes back no more are painted.
+        if self.window.window().is_minimized() || self.hidden.get() {
+            let (me, f) = (Rc::downgrade(self), std::cell::Cell::new(Some(f)));
+            self.recaps.borrow().waits.start(TimerMode::SingleShot, AGAIN, move || {
+                if let Some((ui, f)) = me.upgrade().zip(f.take()) {
+                    ui.framed(visit, f);
+                }
+            });
             return;
         }
-        let (own, night, cover) = (card.own.clone(), card.night, card.label().map(|c| r.songs[c].thumb.clone()));
-        let (app, now) = (self.app.clone(), s.visit.load(Relaxed));
-        spawn(
-            move || {
-                let px = ((side as f32 * LABEL) as u32).max(8);
-                let cover = cover.and_then(|url| images::square(&app.http, &app.paths.covers(), &url, px));
-                glow::record(&r, side, &paint, &Shine { own, night, until: None, cover })
-            },
-            move |ui, p| {
-                let at = crate::Recap::get(&ui.window).get_at() as usize;
-                {
-                    let mut s = ui.recaps.borrow_mut();
-                    let s = &mut *s;
-                    if s.visit.load(Relaxed) != now || s.side != side {
-                        return;
-                    }
-                    s.asked.remove(&key);
-                    // Only those around the one that shows stay.
-                    let near: Vec<String> = s.cards.iter().skip(at.saturating_sub(1)).take(3).map(Card::key).collect();
-                    s.pictures.retain(|k, _| near.contains(k));
-                    s.pictures.insert(key.clone(), Image::from_rgba8_premultiplied(p));
-                    if s.cards.get(at).map(Card::key).as_ref() != Some(&key) {
-                        return;
-                    }
-                }
-                ui.press(at);
-            },
-        );
+        self.recaps.borrow_mut().past = w.get_record().to_rgb8();
+        w.set_record(Image::from_rgb8(f.pixels));
+        if w.get_at() as usize == f.card {
+            w.set_run(f.way);
+            if f.way >= 1.0 && f.card + 1 < self.recaps.borrow().cards.len() {
+                w.set_run(0.0);
+                w.set_at(f.card as i32 + 1);
+                self.turned(f.card + 1);
+            }
+        }
     }
 
     fn close_recap(self: &Rc<Self>) {
@@ -719,39 +637,31 @@ impl Ui {
         {
             let mut s = self.recaps.borrow_mut();
             s.visit.fetch_add(1, Relaxed);
-            s.tone = None;
+            // Its thread ends, and the last picture fades with the window over it.
+            (s.stage, s.past) = (None, None);
+            (s.recap, s.cards) = Default::default();
         }
-        self.recolor(false);
         self.window.invoke_take_keys();
-        // Once it is out of sight, nothing of it stays.
         Timer::single_shot(GONE, || {
             later(|ui| {
                 let w = crate::Recap::get(&ui.window);
                 if !w.get_open() {
                     w.set_record(Image::default());
-                    let mut s = ui.recaps.borrow_mut();
-                    s.model.set_vec(vec![]);
-                    (s.recap, s.pictures, s.asked) = Default::default();
-                    s.cards.clear();
+                    w.set_cards(ModelRc::default());
                 }
             })
         });
     }
 
     fn save_recap(self: &Rc<Self>) {
-        let (r, own) = (self.recaps.borrow().recap.clone(), self.dress.borrow().own.clone());
+        let (r, pixel) = (self.recaps.borrow().recap.clone(), self.dress.borrow().own.pixel_art);
         let Some(r) = r else { return };
         let w = crate::Recap::get(&self.window);
         w.set_saving(true);
         w.set_note(SharedString::new());
-        let theme = self.tone_of(&r, None).map_or_else(|| own.clone(), |t| tone::tinted(&own, t));
-        let app = self.app.clone();
         spawn(
             move || {
-                let url = r.artists.first().map(|t| r.songs[t.cover].thumb.clone()).unwrap_or_default();
-                let px = if theme.pixel_art { poster::COVER / 4 } else { poster::COVER };
-                let cover = images::square(&app.http, &app.paths.covers(), &url, px);
-                let png = poster::png(&r, &theme, &Shine { cover, ..Shine::default() })?;
+                let png = poster::png(&r, pixel)?;
                 os::keep_picture(&format!("{NAME} {}.png", r.month.key()), &png)
             },
             |ui, done| {
@@ -765,7 +675,10 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::{letters::Letters, stage},
+        *,
+    };
     use crate::{
         plays::{Heard, Play, Song},
         recap::Earlier,
@@ -814,40 +727,74 @@ mod tests {
         let r = november(&[("Diri", "Tulus", "")], &[(0, 3, 9, 200)]);
         let cards = cards(&r);
         let big: Vec<&str> = cards.iter().map(|c| &*c.big).collect();
-        assert_eq!(big, ["Your November Afterglow", "3 minutes", "Tulus", "Diri", "That was November"]);
-        assert_eq!(cards[1].after, "1 play of 1 song, on 1 of 30 days.");
+        assert_eq!(big, ["Afterglow", "3 minutes", "Tulus", "Diri", "That was November"]);
+        assert_eq!(cards[0].before, "Your November");
+        assert_eq!(cards[1].after, "1 play of 1 song, and music on 1 of 30 days.");
         assert_eq!(cards[3].before, "The song of the month");
         assert!(cards[2].lines.is_empty() && cards[3].lines.is_empty());
-        let what: Vec<&str> = facts(&r).iter().map(|f| f.0).collect();
+        let what: Vec<String> = facts(&r).into_iter().map(|f| f.0).collect();
         assert_eq!(what, ["Time", "Artist", "Song"]);
+        assert_eq!(cards[4].said(), "That was November.  Time: 3\u{a0}min. Artist: Tulus. Song: Diri.");
     }
 
     #[test]
-    fn a_play_shines_on_the_record_and_others_step_back() {
-        let r = november(&[("Diri", "Tulus", "")], &[(0, 3, 9, 200)]);
-        let paint = Paint::of(&crate::theme::Theme::default());
-        let light = |shine: &Shine| -> u64 {
-            let p = glow::record(&r, 300, &paint, shine);
+    fn a_play_shines_on_the_small_record() {
+        let r = november(&[("Diri", "Tulus", "")], &[(0, 3, 9, 3000)]);
+        let mut none = r.clone();
+        none.lights.clear();
+        let light = |r: &Recap| -> u64 {
+            let p = glow::record(r, 300, &Paint::of(&crate::theme::Theme::default()));
             assert_eq!(p.as_slice()[0].a, 0);
             p.as_slice().iter().map(|p| u64::from(p.r) + u64::from(p.g) + u64::from(p.b)).sum()
         };
-        let (all, aside) = (light(&Shine::default()), light(&Shine { own: Some([].into()), ..Shine::default() }));
-        let before = light(&Shine { until: Some(0), ..Shine::default() });
-        assert!(all > aside && aside > before, "{all} {aside} {before}");
+        assert!(light(&r) > light(&none));
+    }
+
+    /// Whatever the names are and however small the window is, the words of a card stay in it and off each other.
+    #[test]
+    fn words_find_their_place_in_every_window() {
+        let long = "いつまでも終わらない夏の夜に、君と聴いた歌をもう一度だけ聴かせてほしい という とても長い題名";
+        let name = "The Extraordinarily Long Named Orchestra of Llanfairpwllgwyngyll";
+        let r = november(
+            &[(long, name, "A"), ("Diri", "Tulus", "A"), ("C", name, "A")],
+            &[(0, 3, 9, 9000), (1, 4, 9, 500), (2, 5, 1, 400)],
+        );
+        let cards = cards(&r);
+        for (w, h, scale, pixel) in [
+            (1200, 760, 1.0, false),
+            (640, 480, 1.0, false),
+            (1080, 2400, 2.75, false),
+            (800, 360, 1.0, false),
+            (600, 380, 0.5, true),
+        ] {
+            let mut letters = Letters::new(pixel);
+            let v = View { w, h, scale, head: 0.0, foot: 0.0 };
+            for (i, c) in cards.iter().enumerate() {
+                let s = stage::scene(&r, c, i + 1 == cards.len(), &v, &mut letters);
+                let all: Vec<[f32; 4]> = s.words.iter().map(|w| w.bounds()).collect();
+                assert!(!all.is_empty());
+                for (n, a) in all.iter().enumerate() {
+                    let edge = 12.0 * scale;
+                    assert!(a[0] >= -edge && a[2] <= w as f32 + edge, "{w}: {} {a:?}", c.big);
+                    assert!(a[1] >= 0.0 && a[3] <= h as f32 + edge, "{w}x{h}: {} {a:?}", c.big);
+                    for b in &all[n + 1..] {
+                        // The room below a line is part of it, so a little is shared.
+                        let shared = (a[2].min(b[2]) - a[0].max(b[0])).min(a[3].min(b[3]) - a[1].max(b[1]));
+                        assert!(shared < 26.0 * scale, "{w}x{h}: {} {a:?} {b:?}", c.big);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
     fn the_picture_is_whole_in_every_kind_of_look() {
-        let long = "いつまでも終わらない夏の夜に、君と聴いた歌をもう一度だけ聴かせてほしい という とても長い題名";
-        let r = november(&[(long, "Tulus", "")], &[(0, 3, 9, 200), (0, 30, 23, 200)]);
-        for pixel_art in [false, true] {
-            let theme = crate::theme::Theme { pixel_art, ..Default::default() };
-            let png = poster::png(&r, &theme, &Shine::default()).unwrap();
-            let img = image::load_from_memory(&png).unwrap().to_rgb8();
+        let r = november(&[("Diri", "Tulus", "")], &[(0, 3, 9, 200), (0, 30, 23, 200)]);
+        for pixel in [false, true] {
+            let img = image::load_from_memory(&poster::png(&r, pixel).unwrap()).unwrap().to_rgb8();
             assert_eq!(img.dimensions(), (1080, 1920));
-            // Something is written below the record.
-            let first = *img.get_pixel(20, 1500);
-            assert!((88..900).any(|x| img.get_pixel(x, 1215)[0].abs_diff(first[0]) > 80));
+            // Its title is there.
+            assert!(img.enumerate_pixels().any(|(_, y, p)| y < 700 && p.0.iter().all(|c| *c > 240)));
         }
     }
 }

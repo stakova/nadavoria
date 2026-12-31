@@ -1,9 +1,9 @@
-// The recap of a month, for both: cards over the whole window, with the month as a record that goes on from one to the
-// next. It rises on the first card like a sun, and sinks until the last. `src/ui/recaps.rs` fills it.
+// The recap of a month, for both: moving pictures over the whole window, painted by `src/ui/stage.rs` with their words.
+// Here are only the ways through them. They lie on a dark sky whatever the theme is, so they are white.
 import { Theme } from "theme.slint";
-import { Button, Cover, Edge, Hint, Ring } from "controls.slint";
+import { Button, Edge, Hint, Ring } from "controls.slint";
 import { Glyph, Sign } from "phone/icons.slint";
-import { Recap, RecapCard, RecapLine } from "state.slint";
+import { Recap } from "state.slint";
 
 component Round inherits Rectangle {
     in property <Sign> sign;
@@ -15,7 +15,7 @@ component Round inherits Rectangle {
     width: root.side;
     height: root.side;
     border-radius: min(self.height / 2, Theme.corner-radius * 2);
-    background: touch.pressed ? Theme.pressed : root.enabled && touch.has-hover ? Theme.hover : Theme.hover.with-alpha(0);
+    background: touch.pressed ? #ffffff40 : root.enabled && touch.has-hover ? #ffffff26 : #ffffff00;
     animate background { duration: Theme.quick; }
     opacity: root.enabled ? 1 : 0.35;
     animate opacity { duration: Theme.quick; }
@@ -32,155 +32,44 @@ component Round inherits Rectangle {
         }
         touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
     }
-    Glyph { x: (root.width - self.width) / 2; y: (root.height - self.height) / 2; sign: root.sign; ink: Theme.text; size: root.side > 40px ? 24px : 20px; }
+    Glyph { x: (root.width - self.width) / 2; y: (root.height - self.height) / 2; sign: root.sign; ink: #ffffff; size: root.side > 40px ? 24px : 20px; }
     Hint { on: touch.has-hover && !touch.pressed; text: root.label + "  (" + root.key + ")"; }
-    Ring { on: scope.has-focus; radius: root.border-radius; }
+    Ring { on: scope.has-focus; radius: root.border-radius; ink: #ffffff; }
 }
 
-component Line inherits HorizontalLayout {
-    in property <RecapLine> line;
-    // What it is stands before it, instead of how much after it.
-    in property <bool> labels;
-    spacing: 12px;
-    if root.labels: Text {
-        width: 104px;
-        text: root.line.about;
-        color: Theme.dim;
-        font-size: Theme.text-size;
-        wrap: word-wrap;
-        accessible-role: text;
-    }
-    if root.line.thumb != "": VerticalLayout {
-        alignment: center;
-        Cover { width: 36px; height: 36px; url: root.line.thumb; round: root.line.round; }
-    }
-    VerticalLayout {
-        alignment: center;
-        horizontal-stretch: 1;
-        spacing: 6px;
-        Text {
-            text: root.line.name;
-            color: Theme.text;
+// A button on the sky.
+component Push inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: label.preferred-width + 36px;
+    border-radius: min(self.height / 2, Theme.corner-radius);
+    background: root.primary ? (touch.has-hover ? #ffffffd0 : #ffffff) : touch.has-hover ? #ffffff40 : #ffffff26;
+    animate background { duration: Theme.quick; }
+    opacity: root.enabled ? 1 : 0.6;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    scope := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+        touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+        label := Text {
+            text: root.text;
             font-size: Theme.text-size;
             font-weight: 600;
-            wrap: word-wrap;
-            accessible-role: text;
-        }
-        if root.line.share > 0: share := Rectangle {
-            height: 4px;
-            border-radius: min(2px, Theme.corner-radius);
-            background: Theme.text.with-alpha(0.12);
-            Rectangle {
-                x: 0;
-                width: max(4px, parent.width * root.line.share);
-                border-radius: min(2px, Theme.corner-radius);
-                background: Theme.accent;
-            }
+            color: root.primary ? #1a1030 : #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
-    if !root.labels && root.line.about != "": VerticalLayout {
-        alignment: center;
-        Text { text: root.line.about; color: Theme.dim; font-size: Theme.text-size; accessible-role: text; }
-    }
-}
-
-// The words of a card. They come in one after the other, and leave together.
-component Words inherits Rectangle {
-    in property <RecapCard> card;
-    in property <bool> on;
-    in property <bool> tall;
-    in property <bool> centred;
-    in property <bool> last;
-    // The side that it waits at: 1 for one that is still to come.
-    in property <int> side;
-    in property <length> most;
-    callback again();
-    property <length> gap: Theme.still ? 0px : root.side * 28px;
-    property <float> first: root.on ? 1 : 0;
-    property <float> second: root.on ? 1 : 0;
-    property <float> third: root.on ? 1 : 0;
-    animate first { duration: Theme.place * 1.4; easing: ease-out; }
-    animate second { duration: Theme.place * 1.4; delay: root.on && !Theme.still ? 90ms : 0ms; easing: ease-out; }
-    animate third { duration: Theme.place * 1.4; delay: root.on && !Theme.still ? 220ms : 0ms; easing: ease-out; }
-    visible: root.first > 0 || root.third > 0;
-
-    // As large as its words allow: the longest one stays whole, and all of it takes no more than its part.
-    all := Text { visible: false; text: root.card.big; font-family: Theme.title-font; font-size: 100px; font-weight: Theme.title-weight; accessible-role: none; }
-    long := Text { visible: false; text: root.card.long; font-family: Theme.title-font; font-size: 100px; font-weight: Theme.title-weight; accessible-role: none; }
-    property <float> fits: min(root.width / long.preferred-width, Math.sqrt((root.most / 1px) * (root.width / 1px) / (all.preferred-width / 1px) / 122));
-    property <length> free: clamp(root.fits * 98px, 24px, root.tall ? 64px : 84px);
-    property <length> large: Theme.pixel ? max(16px, Math.floor(root.free / 16px) * 16px) : root.free;
-    property <length> rest: root.height - top.preferred-height - 24px - (root.last ? 60px : 0px);
-    property <int> room: max(0, Math.floor(root.rest / (root.card.labels ? Theme.text-size * 1.4 + 12px : 48px)));
-    property <length> begins: root.tall || root.centred ? 0px : max(0px, (root.height - top.preferred-height - (list.preferred-height > 0 ? list.preferred-height + 24px : 0px)) / 2);
-
-    top := VerticalLayout {
-        x: root.gap * (1 - root.first);
-        y: root.begins;
-        width: root.width;
-        height: self.preferred-height;
-        spacing: 10px;
-        if root.card.before != "": Text {
-            opacity: root.first;
-            text: root.card.before;
-            color: Theme.text;
-            font-size: Theme.text-size * 1.3;
-            wrap: word-wrap;
-            horizontal-alignment: root.centred ? center : left;
-            accessible-role: text;
-        }
-        Rectangle {
-            preferred-height: big.preferred-height;
-            big := Text {
-                // The close lines would cut off what hangs below the last one.
-                height: self.preferred-height + self.font-size * 0.2;
-                width: parent.width;
-                opacity: root.second;
-                text: root.card.big;
-                color: Theme.text;
-                font-family: Theme.title-font;
-                font-size: root.large;
-                font-weight: Theme.title-weight;
-                letter-spacing: Theme.pixel ? 0px : self.font-size * -0.025;
-                line-height-factor: Theme.pixel ? 0.8 : 0.84;
-                wrap: word-wrap;
-                horizontal-alignment: root.centred ? center : left;
-                accessible-role: text;
-            }
-        }
-        if root.card.after != "": Text {
-            opacity: root.third;
-            text: root.card.after;
-            color: Theme.dim;
-            font-size: Theme.text-size * 1.1;
-            wrap: word-wrap;
-            horizontal-alignment: root.centred ? center : left;
-            accessible-role: text;
-        }
-    }
-    list := VerticalLayout {
-        x: root.gap * (1 - root.third);
-        y: root.begins + top.preferred-height + 24px;
-        width: root.width;
-        height: self.preferred-height;
-        spacing: 12px;
-        opacity: root.third;
-        for l[i] in root.card.lines: Rectangle {
-            visible: i < root.room;
-            // Where names wrap there is room for fewer.
-            opacity: self.y + self.height <= root.rest ? 1 : 0;
-            height: self.visible ? line.preferred-height : 0px;
-            line := Line { width: root.width; height: self.preferred-height; line: l; labels: root.card.labels; }
-        }
-        if root.last: HorizontalLayout {
-            alignment: start;
-            spacing: 8px;
-            padding-top: 12px;
-            Button { height: root.tall ? 48px : 40px; text: Recap.saving ? "Saving…" : "Save picture"; primary: true; enabled: root.on && !Recap.saving; clicked => { Recap.save(); } }
-            Button { height: root.tall ? 48px : 40px; text: "See it again"; enabled: root.on; clicked => { root.again(); } }
-        }
-        if root.last && Recap.note != "": Text { text: Recap.note; color: Theme.dim; font-size: Theme.small-size; wrap: word-wrap; accessible-role: text; }
-    }
+    Ring { on: scope.has-focus; radius: root.border-radius; ink: #ffffff; }
 }
 
 component Shown inherits Rectangle {
@@ -188,49 +77,36 @@ component Shown inherits Rectangle {
     in property <length> foot;
     in property <length> button: 36px;
     in property <bool> open;
-    property <int> count: Recap.cards.length;
-    property <int> end: root.count - 1;
+    property <int> end: Recap.cards.length - 1;
     property <bool> tall: root.width < 600px || root.width < root.height;
-    // A phone on its side.
-    property <bool> low: !root.tall && root.height < 440px;
-    property <RecapCard> card: Recap.cards[Recap.at];
-    // Of the record.
-    property <length> r: root.tall ? min(root.width * 0.6, root.height * 0.32) : min(root.height * 0.46, root.width * 0.36);
-    property <length> side: Math.round(root.r / 1px) * 2px;
-    property <length> margin: root.tall ? 24px : max(32px, root.width * 0.07);
-    property <length> begins: root.head + (root.tall ? 84px : root.low ? 36px : 64px);
-
     property <bool> held;
-    property <float> run;
-    property <bool> goes: root.open && !Theme.still && !root.held && !touch.pressed && Recap.at < root.end;
+    // Also while a finger rests on it, to look.
+    property <bool> stands: root.held || (touch.pressed && touch.rests);
+    changed stands => { Recap.hold(root.stands); }
 
     function show(i: int) {
         if (i < 0 || i > root.end) { return; }
-        root.run = 0;
+        root.held = false;
         if (i != Recap.at) {
+            Recap.run = 0;
             Recap.at = i;
             Recap.turned(i);
         }
     }
     function hold() { root.held = !root.held; }
+    function measure() { Recap.sized(root.width, root.height, root.head, root.foot); }
 
-    Timer {
-        interval: 100ms;
-        running: root.goes;
-        triggered => {
-            root.run += 0.1 / 9;
-            if (root.run >= 1) { root.show(Recap.at + 1); }
-        }
-    }
-    changed side => { Recap.sized(root.side); }
+    changed width => { root.measure(); }
+    changed height => { root.measure(); }
+    changed head => { root.measure(); }
+    changed foot => { root.measure(); }
     init => {
-        Recap.sized(root.side);
+        root.measure();
         scope.focus();
     }
-    changed open => { if (root.open) { root.run = 0; root.held = false; scope.focus(); } }
+    changed open => { if (root.open) { root.held = false; root.measure(); scope.focus(); } }
 
-    background: Theme.pixel || Theme.drawn ? Theme.background
-        : @linear-gradient(180deg, Theme.background, Theme.background-end);
+    background: Recap.record.width > 0 ? transparent : #0b0813;
 
     scope := FocusScope {
         focus-on-click: false;
@@ -266,113 +142,31 @@ component Shown inherits Rectangle {
             }
         }
 
-        record := Rectangle {
-            property <bool> rises: root.card.place == 0 && !root.low;
-            // Where it stands: half risen, then lower with each card, and whole at the end.
-            property <length> to-x: self.rises || root.tall ? root.width / 2 : root.width - root.r * 0.86;
-            property <length> to-y: self.rises ? root.height + (root.tall ? -0.55 : 0.02) * root.r
-                : root.tall ? root.height - root.foot + root.r * (root.card.place == 2 ? 0.35 : -0.42 + 0.34 * root.card.sunk)
-                : root.height * (0.53 + 0.3 * root.card.sunk);
-            property <length> mid-x: self.to-x;
-            property <length> mid-y: self.to-y;
-            animate mid-x, mid-y { duration: Theme.flight * 2.2; easing: cubic-bezier(0.45, 0, 0.15, 1); }
-            x: self.mid-x - root.r;
-            y: self.mid-y - root.r;
-            width: root.side;
-            height: root.side;
-            // The light around it.
-            if !Theme.pixel && !Theme.drawn: Rectangle {
-                x: -root.r * 0.4;
-                y: -root.r * 0.4;
-                width: root.r * 2.8;
-                height: self.width;
-                background: @radial-gradient(circle, Theme.accent.with-alpha(0.34) 48%, Theme.accent.with-alpha(0.13) 57%, Theme.accent.with-alpha(0) 71%);
-            }
-            property <image> want: Recap.record;
-            property <image> last;
-            property <image> now;
-            property <bool> cut;
-            property <float> mix: 1;
-            animate mix { duration: record.cut ? 0ms : Theme.place * 2; }
-            init => { self.now = self.want; }
-            changed want => {
-                self.last = self.now;
-                self.now = self.want;
-                self.cut = true;
-                self.mix = Recap.grows ? 1 : 0;
-                self.cut = false;
-                self.mix = 1;
-            }
-            // The last one stays whole beneath, so that the ground never shines through both.
-            if record.mix < 1: Image {
-                width: 100%;
-                height: 100%;
-                image-fit: fill;
-                image-rendering: Theme.pixel ? pixelated : smooth;
-                source: record.last;
-                opacity: min(1, 2 - 2 * record.mix);
-            }
-            Image {
-                width: 100%;
-                height: 100%;
-                image-fit: fill;
-                image-rendering: Theme.pixel ? pixelated : smooth;
-                source: record.now;
-                opacity: min(1, record.mix * 2);
-            }
-            // The label is a clock while it is nobody's cover: midnight is at the top.
-            for hour[i] in ["0", "6", "12", "18"]: Text {
-                property <length> far: root.r * 0.29;
-                x: root.r + (i == 1 ? self.far : i == 3 ? -self.far : 0px) - self.width / 2;
-                y: root.r + (i == 0 ? -self.far : i == 2 ? self.far : 0px) - self.height / 2;
-                text: hour;
-                color: Theme.on-accent;
-                opacity: root.card.sun && root.card.sleeve == "" ? 0.75 : 0;
-                animate opacity { duration: Theme.place; }
-                font-size: max(Theme.small-size, Theme.pixel ? 0px : root.r * 0.05);
-                font-weight: 600;
-                accessible-role: none;
-            }
+        Image {
+            width: 100%;
+            height: 100%;
+            image-fit: fill;
+            image-rendering: Theme.pixel ? pixelated : smooth;
+            source <=> Recap.record;
+            changed source => { Recap.taken(); }
+            accessible-role: text;
+            accessible-label: Recap.cards[Recap.at];
         }
 
-        // The album leaves its sleeve.
-        sleeve := Rectangle {
-            property <string> url: root.card.sleeve;
-            property <string> last;
-            changed url => { if (self.url != "") { self.last = self.url; } }
-            init => { self.last = self.url; }
-            property <float> out: self.url != "" ? 1 : 0;
-            animate out { duration: Theme.place * 1.6; easing: ease-out; }
-            visible: self.out > 0;
-            opacity: self.out;
-            width: Math.round(root.r * (root.tall ? 1.05 : 1.12) / 1px) * 1px;
-            height: self.width;
-            x: record.mid-x - (root.tall ? self.width / 2 : root.r * 0.98) - (Theme.still ? 0px : (1 - self.out) * 40px);
-            y: record.mid-y - (root.tall ? root.r * 0.55 : self.height / 2);
-            border-radius: min(Theme.cover-radius, self.width * 0.05);
-            background: Theme.raised;
-            drop-shadow-blur: 40px;
-            drop-shadow-offset-y: 14px;
-            drop-shadow-color: Theme.shadow;
-            if Theme.pixel: Edge { }
-            Cover { width: 100%; height: 100%; url: sleeve.last; border-radius: sleeve.border-radius; }
-        }
-
-        for card[i] in Recap.cards: Words {
-            property <bool> rises: card.place == 0 && !root.low;
-            x: self.rises ? (root.width - self.width) / 2 : root.margin;
-            y: root.begins;
-            width: self.rises ? min(root.width - 48px, 820px) : root.tall ? root.width - 48px
-                : root.width - root.r * 1.86 - root.margin - 28px;
-            height: root.height - self.y - root.foot - (root.low ? 16px : 32px);
-            most: (root.height - root.begins) * (root.tall ? 0.2 : root.low && self.last ? 0.12 : 0.42);
-            card: card;
-            on: i == Recap.at;
-            side: i < Recap.at ? -1 : 1;
-            tall: root.tall;
-            centred: self.rises;
-            last: i == root.end;
-            again => { root.show(0); }
+        if Recap.at == root.end && root.end > 0: VerticalLayout {
+            x: root.tall ? 22px : root.width * 0.065;
+            y: root.height - root.foot - 24px - self.height;
+            width: root.width - 2 * self.x;
+            height: self.preferred-height;
+            spacing: 8px;
+            if root.tall && Recap.note != "": Text { text: Recap.note; color: #ffffff; font-size: Theme.text-size; wrap: word-wrap; accessible-role: text; }
+            HorizontalLayout {
+                alignment: root.tall || Recap.note == "" ? start : stretch;
+                spacing: 8px;
+                Push { height: root.tall ? 48px : 40px; text: Recap.saving ? "Saving…" : "Save picture"; primary: true; enabled: !Recap.saving; clicked => { Recap.save(); } }
+                Push { height: root.tall ? 48px : 40px; text: "See it again"; clicked => { root.show(0); } }
+                if !root.tall && Recap.note != "": Text { horizontal-stretch: 1; text: Recap.note; color: #ffffff; font-size: Theme.text-size; overflow: elide; vertical-alignment: center; accessible-role: text; }
+            }
         }
 
         // How far it is, a piece for each card.
@@ -384,13 +178,13 @@ component Shown inherits Rectangle {
             spacing: 4px;
             for card[i] in Recap.cards: Rectangle {
                 horizontal-stretch: 1;
-                border-radius: min(1.5px, Theme.corner-radius);
-                background: Theme.text.with-alpha(0.2);
+                border-radius: 1.5px;
+                background: #ffffff42;
                 Rectangle {
                     x: 0;
-                    width: i < Recap.at || (i == Recap.at && (i == root.end || Theme.still)) ? parent.width : i == Recap.at ? parent.width * min(1, root.run) : 0px;
+                    width: i < Recap.at || (i == Recap.at && Theme.still) ? parent.width : i == Recap.at ? parent.width * Recap.run : 0px;
                     border-radius: parent.border-radius;
-                    background: Theme.text;
+                    background: #ffffff;
                 }
             }
         }
@@ -422,6 +216,8 @@ export component RecapView inherits Rectangle {
     animate out { duration: Theme.place * 1.4; easing: ease-out; }
     visible: root.out > 0;
     opacity: root.out;
+    property <bool> covers: root.out == 1 && Recap.record.width > 0;
+    changed covers => { Recap.covers = root.covers; }
     if Recap.open || root.out > 0: Shown {
         width: 100%;
         height: 100%;

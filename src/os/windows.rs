@@ -166,3 +166,30 @@ pub fn hide() {}
 pub fn awake(_on: bool) {}
 
 pub fn share(_text: &str) {}
+
+/// Waits until the screen takes its next picture that is at least `least` after `last`.
+pub fn beat(last: std::time::Instant, least: std::time::Duration) {
+    use std::time::Duration;
+    use windows::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmFlush, DwmGetCompositionTimingInfo};
+    let mut info = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+    let known = unsafe { DwmGetCompositionTimingInfo(Default::default(), &mut info) }.is_ok();
+    let rate = info.rateRefresh;
+    let one = if known && rate.uiNumerator >= 20 * rate.uiDenominator && rate.uiDenominator > 0 {
+        rate.uiDenominator as f32 / rate.uiNumerator as f32
+    } else {
+        1.0 / 60.0
+    };
+    let pictures = (least.as_secs_f32() / one - 0.1).ceil().max(1.0);
+    // Half of one before it, for the last wait ends with the picture itself.
+    let until = last + Duration::from_secs_f32(one * (pictures - 0.5));
+    loop {
+        let began = std::time::Instant::now();
+        // While the screen is off it does not wait.
+        if unsafe { DwmFlush() }.is_err() || began.elapsed() < Duration::from_micros(100) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        if std::time::Instant::now() >= until {
+            return;
+        }
+    }
+}

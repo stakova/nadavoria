@@ -1,11 +1,8 @@
 //! The month as a record: its groove runs inwards from the first day to the last, a turn for each, with midnight at
 //! the top. Each song leaves a light in its cover's colour where it was played, which fades behind it.
 
-use std::collections::HashSet;
-
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
-use super::images::Pixels;
 use crate::{
     recap::Recap,
     theme::{Rgba, Theme},
@@ -17,30 +14,15 @@ pub type Picture = SharedPixelBuffer<Rgba8Pixel>;
 /// Where the rings begin and end, and the label within them, as shares of the record's radius.
 const OUTER: f32 = 0.965;
 const INNER: f32 = 0.44;
-pub const LABEL: f32 = 0.375;
+const LABEL: f32 = 0.375;
 /// The turn is told in half minutes.
 const TURN: usize = 2880;
 /// So long, in minutes, until a light has lost two thirds of itself.
 const FADES: f32 = 75.0;
 /// Half minutes on each side that a colour runs into.
 const SOFT: usize = 2;
-/// What is left of the lights that a card is not about.
-const ASIDE: f32 = 0.15;
 /// How far the light of a ring falls on those beside it.
 const NEAR: i32 = 3;
-
-/// What of the month shines, and what lies in the middle.
-#[derive(Clone, Default)]
-pub struct Shine {
-    /// The songs whose lights shine, or all.
-    pub own: Option<HashSet<usize>>,
-    /// Only those after midnight.
-    pub night: bool,
-    /// The last day, or all.
-    pub until: Option<u32>,
-    /// A cover for the label, which is plain without one.
-    pub cover: Option<Pixels>,
-}
 
 /// The colours of the record on a theme's ground.
 #[derive(Clone, PartialEq, Debug)]
@@ -80,7 +62,7 @@ impl Paint {
 }
 
 /// The light on the rings, red, green, blue and how much, for each half minute of each day.
-fn lights(r: &Recap, paint: &Paint, shine: &Shine) -> Vec<[f32; 4]> {
+fn lights(r: &Recap, paint: &Paint) -> Vec<[f32; 4]> {
     let days = r.month.days() as usize;
     let mut out = vec![[0.0f32; 4]; days * TURN];
     let fade = (-0.5 / FADES).exp();
@@ -95,13 +77,11 @@ fn lights(r: &Recap, paint: &Paint, shine: &Shine) -> Vec<[f32; 4]> {
     for l in &r.lights {
         let begins = (l.day as usize - 1) * TURN + l.minute as usize * 2;
         go(&mut at, &mut left, color, begins);
-        let lit = shine.own.as_ref().is_none_or(|own| own.contains(&l.song)) && (!shine.night || l.minute < 5 * 60);
         color = paint.colour(r.songs[l.song].tone());
-        let full = if lit { 1.0 } else { ASIDE };
         // As long as it was heard; two songs in a row do not overlap.
         let ends = (begins + (l.heard as usize).div_ceil(30)).min(days * TURN);
-        out_fill(&mut go, begins, ends, color, full);
-        (at, left) = (ends, full * 0.6);
+        out_fill(&mut go, begins, ends, color);
+        (at, left) = (ends, 0.6);
     }
     go(&mut at, &mut left, color, usize::MAX);
     if !paint.blocks { soft(&out) } else { out }
@@ -130,28 +110,20 @@ fn soft(all: &[[f32; 4]]) -> Vec<[f32; 4]> {
 }
 
 /// Lights a stretch evenly.
-fn out_fill(
-    go: &mut impl FnMut(&mut usize, &mut f32, [f32; 3], usize),
-    from: usize,
-    to: usize,
-    color: [f32; 3],
-    full: f32,
-) {
+fn out_fill(go: &mut impl FnMut(&mut usize, &mut f32, [f32; 3], usize), from: usize, to: usize, color: [f32; 3]) {
     for i in from..to {
-        go(&mut { i }, &mut { full }, color, i + 1);
+        go(&mut { i }, &mut { 1.0 }, color, i + 1);
     }
 }
 
 /// Paints the record `side` pixels wide.
-pub fn record(r: &Recap, side: u32, paint: &Paint, shine: &Shine) -> Picture {
+pub fn record(r: &Recap, side: u32, paint: &Paint) -> Picture {
     let mut out = Picture::new(side, side);
     let days = r.month.days() as i32;
     let (radius, label) = (side as f32 / 2.0, side as f32 / 2.0 * LABEL);
     let pitch = radius * (OUTER - INNER) / (days + 1) as f32;
-    let lights = lights(r, paint, shine);
+    let lights = lights(r, paint);
     let last = r.last_day() as i32;
-    let until = shine.until.map_or(days, |d| d as i32);
-    let cover = shine.cover.as_ref().map(|c| (c.as_slice(), c.width() as f32));
     let edge = |d: f32| (d + 0.5).clamp(0.0, 1.0);
     let body = floats(paint.body);
     let blocks = paint.blocks;
@@ -178,12 +150,12 @@ pub fn record(r: &Recap, side: u32, paint: &Paint, shine: &Shine) -> Picture {
             let day = ring.round() as i32;
             let off = ring - day as f32;
             if (0..days).contains(&day) {
-                let quiet = if day < last && day < until { 0.12 } else { 0.05 };
+                let quiet = if day < last { 0.12 } else { 0.05 };
                 let line = if blocks { f32::from(off.abs() < 0.3) } else { (1.0 - off.abs() * 2.4).max(0.0) };
                 over(paint.groove, quiet * line);
             }
             let at = ((turn * TURN as f32) as usize).min(TURN - 1);
-            for d in (day - NEAR).max(0)..=(day + NEAR).min(days - 1).min(until - 1) {
+            for d in (day - NEAR).max(0)..=(day + NEAR).min(days - 1) {
                 let [red, green, blue, much] = lights[d as usize * TURN + at];
                 if much == 0.0 {
                     continue;
@@ -202,14 +174,7 @@ pub fn record(r: &Recap, side: u32, paint: &Paint, shine: &Shine) -> Picture {
         }
         let much = if blocks { f32::from(from_middle < label) } else { edge(label - from_middle) };
         if much > 0.0 {
-            let on_label = |v: f32, side: f32| (((v / label + 1.0) / 2.0 * side) as usize).min(side as usize - 1);
-            over(
-                cover.map_or(paint.plain, |(c, side)| {
-                    let p = c[on_label(y, side) * side as usize + on_label(x, side)];
-                    [p.r, p.g, p.b].map(f32::from)
-                }),
-                much,
-            );
+            over(paint.plain, much);
             // The hole.
             let hole = label * 0.055;
             over(body, if blocks { f32::from(from_middle < hole.max(1.0)) } else { edge(hole - from_middle) });
