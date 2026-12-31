@@ -279,6 +279,8 @@ fn cards(r: &Recap) -> Vec<Card> {
     out
 }
 
+const NO_MUSIC: &str = "There is no music this time: none of these songs could be loaded.";
+
 /// The song that is heard at each card: one of those it is about, or else the one before goes on. A card that is not
 /// about one song leaves that to those that are, for a month has more than one good song.
 fn music(r: &Recap, cards: &[Card]) -> Vec<Track> {
@@ -672,12 +674,15 @@ impl Ui {
         let s = self.recaps.borrow();
         let Some(r) = &s.recap else { return };
         let visit = s.visit.load(Relaxed);
-        let tells = move |t: &Track| {
-            let said = SharedString::from(format!("{} · {}", short(&t.title), t.artist));
+        let tells = move |t: Option<&Track>| {
+            let said = t.map(|t| SharedString::from(format!("{} · {}", short(&t.title), t.artist)));
             later(move |ui| {
                 let w = crate::Recap::get(&ui.window);
                 if ui.recaps.borrow().visit.load(Relaxed) == visit && w.get_music() {
-                    w.set_heard(said);
+                    match said {
+                        Some(said) => w.set_heard(said),
+                        None => w.set_note(NO_MUSIC.into()),
+                    }
                 }
             });
         };

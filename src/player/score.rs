@@ -54,8 +54,8 @@ pub(super) struct Piece {
     part: Part,
 }
 
-/// Says which song is heard.
-pub type Tells = Box<dyn Fn(&Track) + Send>;
+/// Says which song is heard, or `None` when none of them can be played.
+pub type Tells = Box<dyn Fn(Option<&Track>) + Send>;
 
 /// The music, until this is dropped.
 pub(super) struct Score {
@@ -131,6 +131,8 @@ struct Work {
     hidden: bool,
     quiet: bool,
     ends: bool,
+    /// That none can be played was told.
+    gave_up: bool,
     /// 0 to 1, and what the engine was told.
     loud: f32,
     volume: f32,
@@ -171,6 +173,7 @@ impl Player {
                 hidden: false,
                 quiet: false,
                 ends: false,
+                gave_up: false,
                 loud: 0.0,
                 volume: 0.0,
             };
@@ -317,7 +320,7 @@ impl Work {
 
     fn hear(&mut self, what: Msg) {
         match what {
-            Msg::Plan(plan) => self.plan = plan,
+            Msg::Plan(plan) => (self.plan, self.gave_up) = (plan, false),
             Msg::Turn(card) => self.card = card,
             Msg::Hidden(on) => self.hidden = on,
             Msg::Quiet(on) => self.quiet = on.unwrap_or(!self.quiet),
@@ -329,7 +332,7 @@ impl Work {
             Msg::Engine(Event::Started { generation, .. }) => {
                 if let Some((mut n, _)) = self.next.take_if(|n| n.0.number == generation) {
                     n.told = (n.place.base(), Instant::now());
-                    (self.tells)(&n.piece.track);
+                    (self.tells)(Some(&n.piece.track));
                     self.now = Some(n);
                     self.show();
                 }
@@ -402,6 +405,11 @@ impl Work {
         }
         let wanted = self.plan.get(from);
         let Some(now) = &self.now else {
+            let lost = |t: &Track| self.pieces.get(&t.video_id).is_some_and(Option::is_none);
+            if !self.gave_up && !self.plan.is_empty() && self.plan.iter().all(lost) {
+                self.gave_up = true;
+                (self.tells)(None);
+            }
             // While the wanted one is on its way, nothing takes its place.
             let first = wanted.filter(|t| !self.pieces.get(&t.video_id).is_some_and(Option::is_none));
             let any = || self.plan[from..].iter().chain(&self.plan[..from]).find_map(|t| self.ready(t));
@@ -497,7 +505,7 @@ mod tests {
         let queue = r.p.queue();
         let heard = Arc::new(Mutex::new(String::new()));
         let h = heard.clone();
-        let tells = Box::new(move |t: &Track| h.lock().unwrap().push_str(&t.video_id[..1]));
+        let tells = Box::new(move |t: Option<&Track>| h.lock().unwrap().push_str(t.map_or("-", |t| &t.video_id[..1])));
         r.p.open_score(many("aab"), 0, output_at(r.card.clone(), 1.0), Default::default(), tells);
         wait_for("the music", || *heard.lock().unwrap() == "a" && r.p.behind().is_some_and(|b| b.1));
         assert!(!r.p.snapshot().playing);
@@ -524,8 +532,11 @@ mod tests {
         r.p.play_all(many("x"), 0);
         wait_for("the music", || r.playing(&"x".repeat(11)));
         // It is too short.
-        r.p.open_score(many("a"), 0, output_at(r.card.clone(), 1.0), Default::default(), Box::new(|_| {}));
+        let (tell, told) = channel();
+        let tells = Box::new(move |t: Option<&Track>| tell.send(t.is_none()).unwrap());
+        r.p.open_score(many("ab"), 0, output_at(r.card.clone(), 1.0), Default::default(), tells);
         std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(told.try_iter().collect::<Vec<_>>(), [true], "it is said, and once");
         assert!(r.p.behind().is_none() && r.p.snapshot().playing);
     }
 }
