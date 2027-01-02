@@ -216,7 +216,7 @@ A deep plum ground, pale rose ink and a light pink accent, all of which take on 
 
 **Display Font:** Segoe UI Variable Display (setting `title_font`)
 **Body Font:** Segoe UI Variable Text (setting `font`)
-**Icon Font:** Segoe Fluent Icons (setting `icon_font`)
+**Icon Font:** Segoe Fluent Icons (setting `icon_font`). Where it is missing, as on Windows 10, Segoe MDL2 Assets stands in, then Nadavoria Pixel, which comes with the app.
 
 **Character:** Heavy, tightly set titles against plain, small working text. The defaults are the faces Windows 11 brings along; they are replaceable settings and not a brand commitment.
 

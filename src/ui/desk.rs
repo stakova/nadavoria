@@ -9,7 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use slint::{CloseRequestResponse, ComponentHandle, Global, Timer, TimerMode};
+use slint::{
+    CloseRequestResponse, ComponentHandle, Global, Timer, TimerMode,
+    fontique_012::fontique::{Collection, GenericFamily},
+};
 
 pub(super) use super::shell::{in_front, still};
 use super::{
@@ -52,6 +55,7 @@ pub(super) struct Outside {
 impl Outside {
     /// Call once the window is made.
     pub(super) fn new(app: &Arc<App>) -> Outside {
+        lend_icons(&mut slint::fontique_012::shared_collection());
         let s = app.settings.lock().unwrap();
         let discord = s.discord.then(|| Discord::start(s.discord_names_app, s.discord_room));
         drop(s);
@@ -68,6 +72,17 @@ impl Outside {
             reveal: Timer::default(),
         }
     }
+}
+
+/// Fonts with the app's symbols, for a PC without the theme's own: Windows 11's, Windows 10's, and the one in the app.
+const ICONS: [&str; 3] = ["Segoe Fluent Icons", "Segoe MDL2 Assets", "Nadavoria Pixel"];
+
+/// Lets symbols come from `ICONS` where no other font has them.
+fn lend_icons(fonts: &mut Collection) {
+    // Set as a whole, since what is appended goes before the system's own.
+    let mut all: Vec<_> = fonts.generic_families(GenericFamily::SansSerif).collect();
+    all.extend(ICONS.iter().filter_map(|n| fonts.family_id(n)));
+    fonts.set_generic_families(GenericFamily::SansSerif, all.into_iter());
 }
 
 /// Every theme fits a desktop as it is.
@@ -501,5 +516,27 @@ impl Ui {
         if let Some(d) = &mut *self.outside.discord.borrow_mut() {
             d.show(s, &self.app.room.view());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slint::fontique_012::fontique::{Collection, CollectionOptions, GenericFamily};
+
+    #[test]
+    fn a_missing_icon_font_has_others_behind_it() {
+        // As on Windows 10, and after all letters, so that no word changes.
+        let mut fonts = Collection::new(CollectionOptions { shared: false, system_fonts: true });
+        let pixel = include_bytes!("../../assets/pixel/pixel.ttf");
+        fonts.register_fonts(pixel.to_vec().into(), None);
+        let letters: Vec<_> = fonts.generic_families(GenericFamily::SansSerif).collect();
+        let icons: Vec<_> = super::ICONS.iter().filter_map(|n| fonts.family_id(n)).collect();
+        super::lend_icons(&mut fonts);
+        let all: Vec<_> = fonts.generic_families(GenericFamily::SansSerif).collect();
+        assert!(all.starts_with(&[letters, icons.clone()].concat()));
+        // Comes with the app, so it is there on every PC.
+        assert_eq!(icons.last(), fonts.family_id("Nadavoria Pixel").as_ref());
+        let old = fonts.family_id("Segoe MDL2 Assets").expect("a font of Windows 10 and 11");
+        assert!(all.contains(&old));
     }
 }

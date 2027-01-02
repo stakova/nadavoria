@@ -242,7 +242,7 @@ Themes are `.json` files in `%APPDATA%\Nadavoria\themes`. To use somebody else's
 | `text`, `dim`, `accent`, `on_accent`, `error` | Words, quieter words, what is on, words on it, problems |
 | `shadow` | Under covers, the player and messages; `#00000000` for none |
 | `cover_tint` | How much of the cover's colour the window takes on, 0 to 1 |
-| `font`, `title_font`, `icon_font` | Names of installed fonts; the last needs the symbols of Segoe Fluent Icons |
+| `font`, `title_font`, `icon_font` | Names of installed fonts; the last needs the symbols of Segoe Fluent Icons, and others stand in for what it lacks |
 | `text_size`, `title_size`, `title_weight` | Size and weight of the type |
 | `corner_radius`, `cover_radius` | 0 for square corners |
 | `row_height`, `card_size`, `sidebar_width` | From a `sidebar_width` of 150, names stand beside the icons |

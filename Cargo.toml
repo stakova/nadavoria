@@ -38,7 +38,7 @@ unicode-normalization = "0.1"
 phone = []
 
 [target.'cfg(windows)'.dependencies]
-slint = { version = "1.19.1", default-features = false, features = ["backend-winit", "accessibility", "system-tray", "raw-window-handle-06"] }
+slint = { version = "1.19.1", default-features = false, features = ["backend-winit", "accessibility", "system-tray", "raw-window-handle-06", "unstable-fontique-012"] }
 ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
 souvlaki = "0.9"
 raw-window-handle = "0.6"
